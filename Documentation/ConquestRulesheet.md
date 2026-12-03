@@ -1,5 +1,5 @@
 # MES: Conquest — Campaign rulesheet
-*Shogun-inspired design summary of Core Ruleset v0.7 and CampaignArchitecture; proposed balance values, not a claim of implemented features.*
+*Shogun-inspired design summary of Core Ruleset v0.8 and CampaignArchitecture; proposed balance values, not a claim of implemented features.*
 
 **1. Factions.** Up to 12 NPC factions begin with one Level I headquarters, a 5 km surface-radius territory and a proposed 500,000 SC treasury. Most of the planet is unclaimed. Each faction has its own personality, objectives, assets, forces, relationships and intelligence.
 
@@ -7,7 +7,7 @@
 
 **3. Economy.** Operational assets earn revenue. Every new installation, unit, upgrade and operation costs resources; upkeep and losses reduce wealth. Example: HQ earns 50,000 SC/round; a mine costs 250,000 SC, takes two rounds and earns 100,000 SC/round gross; a freighter costs 600,000 SC and requires a valid trade route to earn trade income. No free reinforcements or duplicate payments.
 
-**4. Infrastructure.** Buildings upgrade through Levels I–IV, increasing capability without using extra installation slots. Proposed faction-wide caps: HQ 1; frontier forts 12; military bases 6; mines 16; refineries 6; trading stations 4; industrial complexes 4; shipyards 3; logistics depots 6. Construct, upgrade, outfit, relocate or deconstruct according to need. Pending projects reserve capacity.
+**4. Infrastructure.** Buildings develop through Levels I–IV with no fixed faction-wide category counts. HQs provide administration and command; frontier forts establish control; military bases recruit and support forces; mines extract resources; refineries process them; trading stations enable commerce; industrial complexes provide manufacturing and construction; shipyards build/repair ships; logistics depots supply operations. Growth is governed by expandable economic, administrative, industrial, logistical and military capacity. Establish regional HQs as needed; retain one primary command designation, not a one-HQ building cap. Build, upgrade, specialise, relocate or retire assets according to strategic value. Pending projects reserve capacity; dormant assets still consume strategic resources.
 
 **5. Territory.** The HQ establishes the initial claim. Commissioned frontier forts form closed geographical boundaries; add or relocate forts to expand. No overlapping claims or territory granted by movement alone. Secure replacement frontiers before retiring redundant forts. Losing a control point compromises the boundary; occupation and valid control infrastructure determine new ownership.
 
@@ -19,6 +19,6 @@
 
 **9. Conquest.** Reconnoitre, mobilise, travel, engage, occupy and consolidate. Capturing or destroying installations changes control only after validated outcomes. Factions lose income and strength as holdings are lost; surrender or loss of their last viable holding removes them from the campaign. Planetary and system victory follow control or negotiated outcomes.
 
-**10. Simulation and presentation.** One shared strategic engine governs all factions. Distant assets persist as records/snapshots; relevant nearby assets materialise through Space Engineers, MES and AiEnabled. Physical and strategic combat never resolve the same encounter twice. Separate territory, military movement and intelligence overlays; administrator sees truth, faction perspectives show fog. Admin forecast advances/rewinds isolated history and exports decisions and rejection reasons. Save ownership, assets, projects, forces, intelligence and events. Protect player property and bound active grids/bots.
+**10. Simulation and presentation.** One shared strategic engine governs all factions. Distant assets remain strategically active as records/snapshots without loaded grids or bots. Materialise relevant assets near any player, subject to global physical budgets, through Space Engineers, MES and AiEnabled; unload safely with persistent state and hysteresis. Protected/player-owned or occupied grids and unresolved physical encounters are not forcibly removed. Physical and strategic combat never resolve the same encounter twice. Separate territory, military movement and intelligence overlays; administrator sees truth, faction perspectives show fog. Admin forecast advances/rewinds isolated history and exports decisions and rejection reasons. Save ownership, assets, projects, forces, intelligence and events. Protect player property and bound active grids/bots.
 
 **Campaign loop:** Explore → Discover → Assess → Earn → Build/Recruit → Expand/Negotiate → Fight → Occupy → Consolidate.

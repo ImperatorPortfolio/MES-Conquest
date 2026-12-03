@@ -16,3 +16,6 @@ Independent reference model (12 Fibonacci starter positions, radius 60 km; not t
 
 ## Decision audit
 AI choices toggles the per-round decision list. Export log writes `ConquestDecisionAudit.txt` under `%APPDATA%/SpaceEngineers/Storage/` in the mod assembly scope. Export contains every generated round, not just the current view, including candidates and rejection reasons, financial settlements, diplomacy and initial HQ vectors. Attach the text file for analysis. Clipboard is not exposed by the documented ModAPI; no unsupported call added. See [CampaignArchitecture.md](CampaignArchitecture.md) for the shared strategic kernel plan. Military remains unimplemented.
+
+## Superseding design (v0.8)
+The existing forecast still implements 12-fort and 16-mine limits as historical test parameters. The approved direction removes fixed faction-wide building counts in favor of scalable economic, administrative, industrial, logistical and military capacity and separate physical residency budgets. See ConquestRulesheet.md and CampaignArchitecture.md. The documentation revision does not change current forecast code.
