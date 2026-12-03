@@ -1,0 +1,37 @@
+using System;
+using VRageMath;
+
+namespace Conquest
+{
+    // Immutable records shared by historical snapshots. IDs never reused within a timeline.
+    // Level zero = paid construction; TargetLevel>Level = upgrade in progress.
+    internal sealed class Installation
+    {
+        public readonly long Id,OwnerId,PaidCost;
+        public readonly InstallationKind Kind;
+        public readonly Vector3D Direction,Position;
+        public readonly int Level,TargetLevel,Remaining;
+        public readonly bool Retiring;
+        public Installation(long id,long owner,InstallationKind kind,Vector3D direction,Vector3D position,
+            int level,int target,int remaining,long paid,bool retiring=false)
+        {Id=id;OwnerId=owner;Kind=kind;Direction=direction;Position=position;Level=level;TargetLevel=target;Remaining=remaining;PaidCost=paid;Retiring=retiring;}
+        public InstallationDefinition Definition {get{return AssetCatalogue.Get(Kind);}}
+        public string Name {get{return Definition.Name+" "+Id;}}
+        public bool Operational {get{return Level>0&&!Retiring;}}
+        public int ReservedLevel {get{return Math.Max(Level,TargetLevel);}}
+        public Installation Progress()
+        {
+            int remaining=Remaining-1;
+            return new Installation(Id,OwnerId,Kind,Direction,Position,remaining==0&&!Retiring?TargetLevel:Level,TargetLevel,remaining,PaidCost,Retiring);
+        }
+        public Installation Upgrade(long cost)
+        {return new Installation(Id,OwnerId,Kind,Direction,Position,Level,Level+1,Definition.Hours+Level,PaidCost+cost);}
+        public Installation Retire()
+        {return new Installation(Id,OwnerId,Kind,Direction,Position,Level,Level,1,PaidCost,true);}
+        public string AuditLine()
+        {
+            return "asset="+Id+" owner="+OwnerId+" kind="+Kind+" level="+Level+" targetLevel="+TargetLevel+
+                " remaining="+Remaining+" retiring="+Retiring+" paid="+PaidCost+" position="+CampaignRules.Number(Position.X)+","+CampaignRules.Number(Position.Y)+","+CampaignRules.Number(Position.Z);
+        }
+    }
+}

@@ -13,7 +13,7 @@ namespace Conquest
         private readonly PoliticalSimulation simulation;
         private readonly CampaignData data;
         private readonly FactionRegistry factions;
-        private readonly Action<int> focusFaction;
+        private readonly Action<CampaignEvent> focusEvent;
         private readonly List<CampaignEvent> news=new List<CampaignEvent>();
         private int revision=-1,page;
         private bool audit;
@@ -24,8 +24,8 @@ namespace Conquest
             FilterButton=new ConquestRect(.70f,.252f,.25f,.032f),
             Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
         private static readonly Color CriticalColor=new Color(244,111,100);
-        public CampaignNewsView(PoliticalSimulation simulation,CampaignData data,FactionRegistry factions,Action<int> focusFaction)
-        {this.simulation=simulation;this.data=data;this.factions=factions;this.focusFaction=focusFaction;}
+        public CampaignNewsView(PoliticalSimulation simulation,CampaignData data,FactionRegistry factions,Action<CampaignEvent> focusEvent)
+        {this.simulation=simulation;this.data=data;this.factions=factions;this.focusEvent=focusEvent;}
         public void Reset(){revision=-1;page=0;exportFeedback="";news.Clear();}
         private bool Matches(CampaignEvent e)
         {
@@ -72,7 +72,7 @@ namespace Conquest
                     if(Row(i).Contains(cursor))
                     {
                         var e=news[page*PageSize+i];
-                        if(e.ActorSlot>=0)focusFaction(e.ActorSlot);
+                        if(e.ActorSlot>=0)focusEvent(e);
                         return true;
                     }
             return false;
@@ -126,7 +126,7 @@ namespace Conquest
             }
             c.Button(Previous,"< Newer page",false,page>0);c.Button(Next,"Older >",false,page<LastPage);
             c.Text("Page "+(page+1)+"/"+(LastPage+1),.70f,.84f,.25f,.62f,ConquestCanvas.Muted);
-            c.Text(string.IsNullOrEmpty(exportFeedback)?(audit?"Complete decisions in export.":"Select news to focus faction HQ."):exportFeedback,
+            c.Text(string.IsNullOrEmpty(exportFeedback)?(audit?"Complete decisions in export.":"Select news to focus installation/HQ."):exportFeedback,
                 .70f,.877f,.25f,.58f,ConquestCanvas.Gold);
         }
     }

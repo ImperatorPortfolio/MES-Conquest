@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Conquest
 {
-    internal enum CampaignTransactionKind { OpeningGrant, Income, Upkeep, MineConstruction, FrontierConstruction, Salvage, ScoutConstruction }
+    internal enum CampaignTransactionKind { OpeningGrant, Income, Upkeep, InstallationConstruction, InstallationUpgrade, Salvage, ScoutConstruction }
     internal sealed class CampaignTransaction
     {
         public readonly string Id;
@@ -14,15 +14,14 @@ namespace Conquest
         public string AuditLine(){return "id="+Id+" actor="+ActorId+" kind="+Kind+" delta="+Delta+" before="+Before+" after="+After;}
     }
 
-    // All treasury changes enter here. One transaction per faction/kind/hour in
-    // the current construction model. Future parallel projects require project IDs.
+    // All treasury changes enter here. Installation transactions include the stable asset ID.
     internal static class TreasuryLedger
     {
-        public static string TransactionId(int hour,long actor,CampaignTransactionKind kind)
-        {return hour+":"+actor+":"+kind;}
-        public static void Post(CampaignState state,CampaignColony colony,CampaignTransactionKind kind,long delta)
+        public static string TransactionId(int hour,long actor,CampaignTransactionKind kind,long subject=0)
+        {return hour+":"+actor+":"+kind+(subject==0?"":":"+subject);}
+        public static void Post(CampaignState state,CampaignColony colony,CampaignTransactionKind kind,long delta,long subject=0)
         {
-            string id=TransactionId(state.Hour,colony.Id,kind);
+            string id=TransactionId(state.Hour,colony.Id,kind,subject);
             foreach(var t in state.Transactions)if(t.Id==id)throw new InvalidOperationException("Duplicate treasury transaction "+id);
             long before=colony.Credits,after=checked(before+delta);
             if(after<0)throw new InvalidOperationException("Insufficient funds "+id);

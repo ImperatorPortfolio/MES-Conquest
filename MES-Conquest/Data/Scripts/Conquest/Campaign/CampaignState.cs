@@ -8,7 +8,9 @@ namespace Conquest
     // completed snapshots; shared frontier geometry is immutable by contract.
     internal sealed class CampaignColony
     {
-        public int Slot, Mines, MineRemaining, FrontierRemaining, RetiringForts, RetireRemaining, PendingForts, PendingRetire;
+        public int Slot,SiteCursor;
+        public double PlanetRadius;
+        public readonly List<Installation> Assets=new List<Installation>();
         public long Id,Credits;
         public FactionDoctrine Doctrine;
         public int NextSector;
@@ -21,24 +23,22 @@ namespace Conquest
         public CampaignColony Copy()
         {
             var copy=new CampaignColony{Doctrine=Doctrine,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
-                Mines=Mines,MineRemaining=MineRemaining,FrontierRemaining=FrontierRemaining,
-                RetiringForts=RetiringForts,RetireRemaining=RetireRemaining,PendingForts=PendingForts,PendingRetire=PendingRetire,
+                SiteCursor=SiteCursor,PlanetRadius=PlanetRadius,
                 Holding=Holding,PendingHolding=PendingHolding,FrontierStatus=FrontierStatus};
+            foreach(var a in Assets)copy.Assets.Add(a);
             foreach(var scout in Scouts)copy.Scouts.Add(scout.Copy());
             foreach(var contact in Contacts)copy.Contacts.Add(contact);
             return copy;
         }
-        public int Forts {get{return Holding.Points.Length+RetiringForts;}}
-        public int TargetForts {get{return PendingForts;}}
+        public int Mines {get{int n=0;foreach(var a in Assets)if(a.Kind==InstallationKind.Mine&&a.Operational)n++;return n;}}
         public double Radius {get{return Holding.Radius;}}
-        public long Income {get{return CampaignRules.HqIncome+Mines*CampaignRules.MineIncome;}}
-        public long Upkeep {get{long cost=Mines*CampaignRules.MineUpkeep+Forts*CampaignRules.FortUpkeep;foreach(var scout in Scouts)if(scout.Remaining==0)cost+=ReconnaissanceSystem.Upkeep;return cost;}}
     }
 
     internal sealed class CampaignState
     {
         public readonly int Hour;
         public readonly long Seed;
+        public long NextAssetId=1;
         public readonly double PlanetRadius;
         public readonly List<CampaignColony> Colonies=new List<CampaignColony>();
         public readonly List<CampaignEvent> Events=new List<CampaignEvent>();
@@ -49,16 +49,16 @@ namespace Conquest
         {Hour=hour;Seed=seed;PlanetRadius=planetRadius;}
         public CampaignState Next()
         {
-            var next=new CampaignState(checked(Hour+1),Seed,PlanetRadius);
+            var next=new CampaignState(checked(Hour+1),Seed,PlanetRadius);next.NextAssetId=NextAssetId;
             foreach(var c in Colonies)next.Colonies.Add(c.Copy());
             int n=Colonies.Count;next.Relations=new int[n,n];
             for(int i=0;i<n;i++)for(int j=0;j<n;j++)next.Relations[i,j]=Relations[i,j];
             return next;
         }
         public void Record(CampaignEventKind kind,CampaignColony actor=null,CampaignColony target=null,
-            int count=0,long amount=0,double area=0)
+            int count=0,long amount=0,double area=0,Installation asset=null)
         {
-            Events.Add(new CampaignEvent(Hour,Events.Count,kind,actor,target,count,amount,area));
+            Events.Add(new CampaignEvent(Hour,Events.Count,kind,actor,target,count,amount,area,asset));
         }
     }
 }

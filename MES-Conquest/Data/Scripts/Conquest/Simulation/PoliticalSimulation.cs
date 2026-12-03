@@ -29,7 +29,7 @@ namespace Conquest
         public bool CanBack {get{return Authorized&&cursor>0;}}
 
         public PoliticalSimulation(CampaignData live,SphericalTerritories geometry,FactionRegistry factions,Func<bool> canAdmin,Action<string> log)
-        {this.live=live;this.geometry=geometry;this.factions=factions;this.canAdmin=canAdmin;this.log=log;engine=new CampaignEngine(live.Radius);}
+        {this.live=live;this.geometry=geometry;this.factions=factions;this.canAdmin=canAdmin;this.log=log;engine=new CampaignEngine(live.Radius,new Vector3D(live.CentreX,live.CentreY,live.CentreZ));}
 
         public bool Reset()
         {
@@ -41,9 +41,11 @@ namespace Conquest
                 if(!geometry.Claimed(i)||factions.Relationship(record)==Relation.Missing)continue;
                 Vector3D d=geometry.Centre(i),axis=Math.Abs(d.Y)<.9?Vector3D.Up:Vector3D.Right;
                 Vector3D u=Vector3D.Normalize(Vector3D.Cross(d,axis));
-                initial.Colonies.Add(new CampaignColony{Slot=i,Id=record.FactionId,Tag=record.AssignedTag,Name=factions.Label(record),
+                var colony=new CampaignColony{PlanetRadius=live.Radius,Slot=i,Id=record.FactionId,Tag=record.AssignedTag,Name=factions.Label(record),
                     Type=factions.Details(record),Centre=d,U=u,V=Vector3D.Cross(d,u),
-                    Holding=ForecastFrontier.Starter(d,live.Radius)});
+                    Holding=ForecastFrontier.Starter(d,live.Radius)};
+                colony.Assets.Add(new Installation(initial.NextAssetId++,colony.Id,InstallationKind.Headquarters,d,record.Headquarters(),1,1,0,0));
+                initial.Colonies.Add(colony);
             }
             int n=initial.Colonies.Count;
             if(n==0)return false;
@@ -110,11 +112,13 @@ namespace Conquest
             {
                 using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
                 {
-                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v3 | live world unchanged");
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v4 | live world unchanged");
                     writer.WriteLine("planet="+live.PlanetId+" seed="+Current.Seed+" radiusM="+CampaignRules.Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
-                    writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" HQ="+CampaignRules.HqIncome+" mineCost="+CampaignRules.MineCost+" mineIncome="+CampaignRules.MineIncome+" mineUpkeep="+CampaignRules.MineUpkeep+" fortCost="+CampaignRules.FortCost+" fortUpkeep="+CampaignRules.FortUpkeep+" mineCap="+CampaignRules.MineLimit+" fortCap="+CampaignRules.FortLimit+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink);
+                    writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink+" no category caps; virtual sites on reference sphere");
+                    foreach(var d in AssetCatalogue.Entries)writer.WriteLine("CATALOGUE "+d.Kind+" cost="+d.Cost+" income="+d.Income+" upkeep="+d.Upkeep+" hours="+d.Hours+" admin="+d.Admin+" supply="+d.Supply+" security="+d.Security+" output="+d.AdminOutput+","+d.SupplyOutput+","+d.SecurityOutput+","+d.WorkOutput);
+                    foreach(var c in history[0].Colonies)foreach(var a in c.Assets)writer.WriteLine("INITIAL "+a.AuditLine());
                     writer.WriteLine("recon: scoutCost=75000 scoutUpkeep=2000 speedMPerHour=20000 sensorM=5000 sampleM=2500 sectors=48 maxOutboundM=100000");
-                    writer.WriteLine("Paid scouts and first-contact knowledge implemented; full fog, military combat, occupation and dynamic diplomacy are NOT implemented. Native baseline relations held; no artificial war timer. Seed determines doctrine and exploration bearings.");
+                    writer.WriteLine("Individual virtual installations, capacity, paid scouts and first-contact knowledge implemented; full fog, military combat, occupation and dynamic diplomacy are NOT implemented. Native baseline relations held; no artificial war timer. Seed determines doctrine and exploration bearings.");
                     for(int i=0;i<history.Count;i++)
                     {
                         writer.WriteLine("=== ROUND "+i+" ===");

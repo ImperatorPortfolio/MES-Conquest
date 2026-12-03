@@ -82,10 +82,11 @@ namespace Conquest
         public void Plan(CampaignState state,CampaignColony c)
         {
             // Support is the starter HQ's production capability, not a global unit cap.
-            bool eligible=c.Scouts.Count<c.Doctrine.ScoutSupport&&(c.Scouts.Count==0||c.Mines>=c.Doctrine.EconomyFirst);
+            var cap=new InfrastructureCapacity(c);
+            bool eligible=c.Scouts.Count<cap.Scouts&&(c.Scouts.Count==0||cap.MineLevels>=c.Doctrine.EconomyFirst)&&cap.WorkUsed<cap.Work&&cap.AdminUsed<cap.Admin&&cap.SupplyUsed<cap.Supply&&cap.ReservedUpkeep+Upkeep<=cap.Income;
             long reserve=c.Doctrine.Reserve;
             bool affordable=c.Credits>=Cost+reserve;
-            state.Decisions.Add(c.Tag+" SCOUT PROCUREMENT "+(!eligible?"reject: starter HQ support or income priority":!affordable?"reject: reserve":"accept")+" count="+c.Scouts.Count+" support="+c.Doctrine.ScoutSupport+" cash="+c.Credits+" reserve="+reserve);
+            state.Decisions.Add(c.Tag+" SCOUT PROCUREMENT "+(!eligible?"reject: support, capacity or income priority":!affordable?"reject: reserve":"accept")+" count="+c.Scouts.Count+" support="+cap.Scouts+" cash="+c.Credits+" reserve="+reserve);
             if(eligible&&affordable)
             {
                 TreasuryLedger.Post(state,c,CampaignTransactionKind.ScoutConstruction,-Cost);
