@@ -178,7 +178,7 @@ namespace Conquest
             foreach (var r in data.Territories)
                 Log("REGION " + r.Id + " | " + factions.Label(r) + " | " + factions.Relationship(r) +
                     " | HQ=" + r.HasHeadquarters + " | PRIMARY=" + r.PrimaryEnemy + " | STRATEGIC=" + r.StrategicHeadquarters);
-            MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+F9 map | /cq border for test GPS", 8000, "Green");
+            MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+Q map | /cq border for test GPS", 8000, "Green");
             Say("Earth ready. " + factions.Shortfall() + ". /cq diag for health.");
             EvaluateVictory();
         }
@@ -213,7 +213,7 @@ namespace Conquest
                 MyAPIGateway.Gui.ChatEntryVisible || MyAPIGateway.Gui.IsCursorVisible ||
                 MyAPIGateway.Session == null || MyAPIGateway.Session.Player == null) return;
             if (!MyAPIGateway.Input.IsAnyCtrlKeyPressed() || !MyAPIGateway.Input.IsAnyShiftKeyPressed()) return;
-            if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F9)) RequestMap();
+            if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.Q)) RequestMap();
             else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F10)) Diagnostics();
             else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F8)) ToggleBorders();
             else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F7))
@@ -262,7 +262,7 @@ namespace Conquest
                         { planner = null; Say("No eligible missing HQs to survey. Existing HQs and captures are unchanged."); }
                         else Say("HQ survey resumed from saved progress. Existing HQs and captures are unchanged.");
                         break;
-                    default: Say("/cq map | diag | walls | border | hq [01-08|clear] | hqs | resurvey | victory. Ctrl+Shift+F7 HQ, F8 walls, F9 map, F10 diag."); break;
+                    default: Say("/cq map | diag | walls | border | hq [01-08|clear] | hqs | resurvey | victory. Ctrl+Shift+F7 HQ, F8 walls, Q map, F10 diag."); break;
                 }
             }
             catch (Exception ex) { Log("COMMAND FAILED " + ex); Say("Command failed: " + ex.Message); }
