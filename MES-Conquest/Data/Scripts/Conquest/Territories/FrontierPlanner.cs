@@ -1,0 +1,91 @@
+using System;
+using VRageMath;
+
+namespace Conquest
+{
+    // Provisional peaceful frontier policy, isolated from transaction orchestration.
+    // Stage 04 replaces fixed counts with capacity and individual installation records.
+    internal sealed class FrontierPlanner
+    {
+        private readonly double radius;
+        public FrontierPlanner(double planetRadius){radius=planetRadius;}
+        private double Distance(Vector3D a,Vector3D b)
+        {return ForecastFrontier.Distance(a,b,radius);}
+        private bool Available(CampaignState state,int index,ForecastFrontier target,string candidate)
+        {
+            string tag=state.Colonies[index].Tag;
+            if(target==null)
+            {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: invalid geometry/link");return false;}
+            if(!target.Encloses(state.Colonies[index].Holding,radius))
+            {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: does not preserve/increase holding");return false;}
+            for(int j=0;j<state.Colonies.Count;j++)
+            {
+                if(j==index)continue;
+                var other=state.Colonies[j];
+                if(!target.Disjoint(other.PendingHolding??other.Holding,radius,CampaignRules.Clearance))
+                {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: clearance against "+other.Tag);return false;}
+            }
+            state.Decisions.Add(tag+" CANDIDATE "+candidate+" valid areaKm2="+CampaignRules.Number(target.Area));
+            return true;
+        }
+        public ForecastFrontier ChooseExpansion(CampaignState state,int index,out int build,out int retire)
+        {
+            var c=state.Colonies[index];var old=c.Holding;
+            build=retire=0;
+            ForecastFrontier best=null;
+            if(old.IsCap)
+            {
+                // Initial four-point loop must enclose the 5 km HQ cap.
+                // Try different orientations and sizes, not a single preset chain.
+                for(int rotation=0;rotation<4;rotation++)
+                for(int size=0;size<2;size++)
+                {
+                    var points=new Vector3D[4];
+                    double extent=7500+size*1000;
+                    for(int i=0;i<4;i++)
+                    {
+                        double t=(i+rotation/4.0)*Math.PI/2;
+                        points[i]=ForecastFrontier.AtDistance(c.Centre,c.U*Math.Cos(t)+c.V*Math.Sin(t),extent,radius);
+                    }
+                    var target=ForecastFrontier.Create(c.Centre,points,radius,CampaignRules.MaxLink);
+                    if(Available(state,index,target,"initial rotation="+rotation+" extent="+extent)&&(best==null||target.Area>best.Area))best=target;
+                }
+                if(best!=null)build=4;
+                return best;
+            }
+            int count=old.Points.Length;
+            // Explicit ordered edits: replace one vertex or insert one along an
+            // existing edge. No hull over unrelated bases or automatic annexation.
+            for(int i=0;i<count;i++)
+            for(int scale=0;scale<3;scale++)
+            {
+                double step=CampaignRules.FrontierStep/(1<<scale);
+                var moved=(Vector3D[])old.Points.Clone();
+                moved[i]=ForecastFrontier.AtDistance(c.Centre,moved[i],Distance(c.Centre,moved[i])+step,radius);
+                var target=ForecastFrontier.Create(c.Centre,moved,radius,CampaignRules.MaxLink);
+                if(Available(state,index,target,"relocate vertex="+i+" step="+step)&&(best==null||target.Area>best.Area))
+                {best=target;build=1;retire=1;}
+                if(count>=CampaignRules.FortLimit)continue;
+                // Split a frontier link with a new point slightly beyond its midpoint.
+                var inserted=new Vector3D[count+1];
+                for(int j=0;j<=i;j++)inserted[j]=old.Points[j];
+                Vector3D mid=Vector3D.Normalize(old.Points[i]+old.Points[(i+1)%count]);
+                inserted[i+1]=ForecastFrontier.AtDistance(c.Centre,mid,Distance(c.Centre,mid)+step,radius);
+                for(int j=i+1;j<count;j++)inserted[j+1]=old.Points[j];
+                target=ForecastFrontier.Create(c.Centre,inserted,radius,CampaignRules.MaxLink);
+                if(Available(state,index,target,"insert edge="+i+" step="+step)&&(best==null||target.Area>best.Area))
+                {best=target;build=1;retire=0;}
+            }
+            // A single replacement reservation may temporarily exceed 12 by one.
+            // No further work is ordered until the old point has been retired.
+            return best;
+        }
+        private static string Coordinates(Vector3D d){return CampaignRules.Number(d.X)+","+CampaignRules.Number(d.Y)+","+CampaignRules.Number(d.Z);}
+        public static string Vertices(ForecastFrontier f)
+        {
+            var text=new System.Text.StringBuilder();
+            foreach(var p in f.Points){if(text.Length>0)text.Append(";");text.Append(Coordinates(p));}
+            return text.ToString();
+        }
+    }
+}
