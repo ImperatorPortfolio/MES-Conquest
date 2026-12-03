@@ -10,12 +10,24 @@ namespace Conquest
         private readonly double radius;
         private readonly Vector3D origin;
         private readonly FrontierPlanner frontier;
-        public ConstructionSystem(double radius,Vector3D origin){this.radius=radius;this.origin=origin;frontier=new FrontierPlanner(radius);}
+        private readonly SphericalIndex<Installation> siteIndex;
+        private readonly List<Installation> nearby=new List<Installation>();
+        public ConstructionSystem(double radius,Vector3D origin){this.radius=radius;this.origin=origin;siteIndex=new SphericalIndex<Installation>(radius,1200);frontier=new FrontierPlanner(radius,siteIndex);}
+        public void BeginPlanning(CampaignState s)
+        {siteIndex.Clear();foreach(var c in s.Colonies)foreach(var a in c.Assets)siteIndex.Add(a.Direction,a);}
         public void Advance(CampaignState state,CampaignColony c)
         {
+            if(c.Defeated)return;
             for(int i=c.Assets.Count-1;i>=0;i--)
             {
-                var a=c.Assets[i];if(a.Remaining==0)continue;
+                var a=c.Assets[i];if(BattleSystem.UnderSiege(state,a.Id))continue;
+                if(a.Integrity<100&&a.Level>0&&!a.Retiring)
+                {
+                    int repair=Math.Min(10,100-a.Integrity);long cost=Math.Max(1000,a.Definition.Cost*a.Level*repair/200);
+                    if(c.Credits>=cost+c.Doctrine.Reserve){TreasuryLedger.Post(state,c,CampaignTransactionKind.InstallationRepair,-cost,a.Id);c.Assets[i]=a.WithIntegrity(a.Integrity+repair);state.Record(CampaignEventKind.InstallationRepaired,c,amount:cost,asset:c.Assets[i]);}
+                    continue;
+                }
+                if(a.Remaining==0)continue;
                 var next=a.Progress();
                 if(next.Remaining==0&&a.Retiring)
                 {
@@ -42,7 +54,7 @@ namespace Conquest
                 {
                     // Retain valuable upgraded interior forts rather than destroy them.
                     bool assigned=false;foreach(var f in c.Forces)if(f.TargetId==a.Id||f.HomeId==a.Id){assigned=true;break;}
-                    if(!assigned&&a.Level==1&&a.Remaining==0)
+                    if(!assigned&&a.Level==1&&a.Remaining==0&&!BattleSystem.UnderSiege(state,a.Id))
                     {
                         var available=new InfrastructureCapacity(c);
                         if(available.SecurityUsed<=available.Security-a.Definition.SecurityOutput*a.Level&&available.WorkUsed<available.Work)c.Assets[i]=a.Retire();
@@ -57,12 +69,6 @@ namespace Conquest
             foreach(var a in c.Assets)if(a.Kind==InstallationKind.FrontierFort&&!a.Retiring&&Same(a.Direction,p)&&(!operational||a.Operational))return a;
             return null;
         }
-        public static bool SiteClear(CampaignColony c,Vector3D p,double spacing)
-        {
-            double threshold=Math.Cos(spacing/c.PlanetRadius);
-            foreach(var a in c.Assets)if(Vector3D.Dot(a.Direction,p)>threshold)return false;
-            return true;
-        }
         private bool Site(CampaignColony c,out Vector3D p)
         {
             // Deterministic rotating spiral; finite work per proposal, not a category limit.
@@ -72,7 +78,7 @@ namespace Conquest
                 double angle=c.Doctrine.Bearing+k*2.399963229728653;
                 double fraction=((k%97)+.5)/97;
                 p=ForecastFrontier.AtDistance(c.Centre,c.U*Math.Cos(angle)+c.V*Math.Sin(angle),Math.Sqrt(fraction)*c.Holding.Radius*.96,radius);
-                if(c.Holding.Contains(p)&&SiteClear(c,p,1200))return true;
+                if(c.Holding.Contains(p)){siteIndex.Query(p,nearby);if(nearby.Count==0)return true;}
             }
             p=Vector3D.Zero;return false;
         }
@@ -81,7 +87,7 @@ namespace Conquest
             long id=state.NextAssetId++;
             var a=new Installation(id,c.Id,d.Kind,p,origin+p*radius,0,1,d.Hours,d.Cost,InfrastructureCapacity.SupplyDemand(c,p,d,1));
             TreasuryLedger.Post(state,c,CampaignTransactionKind.InstallationConstruction,-d.Cost,id);
-            c.Assets.Add(a);state.Record(CampaignEventKind.InstallationOrdered,c,amount:d.Cost,asset:a);
+            c.Assets.Add(a);siteIndex.Add(a.Direction,a);state.Record(CampaignEventKind.InstallationOrdered,c,amount:d.Cost,asset:a);
         }
         private double Preference(CampaignColony c,InstallationKind kind)
         {
@@ -114,10 +120,16 @@ namespace Conquest
         }
         public void Plan(CampaignState state,int index)
         {
-            var c=state.Colonies[index];long reserve=c.Doctrine.StrategicReserve(state,index);
+            var c=state.Colonies[index];if(c.Defeated)return;long reserve=c.Doctrine.StrategicReserve(state,index);
+            if(c.Holding.IsEmpty)
+            {
+                var capClaim=ForecastFrontier.Starter(c.Centre,radius);bool clear=true;
+                foreach(var other in state.Colonies)if(other!=c&&!capClaim.Disjoint(other.PendingHolding??other.Holding,radius,CampaignRules.Clearance)){clear=false;break;}
+                if(clear){c.Holding=capClaim;state.Record(CampaignEventKind.FrontierCommissioned,c,area:capClaim.Area,detail:"Command centre restored a legal starter claim");}
+            }
             var cap=new InfrastructureCapacity(c);
             // Reserve frontier first once the faction has its doctrine-specific economic foundation.
-            if(cap.MineLevels>=c.Doctrine.EconomyFirst)PlanFrontier(state,index,cap,reserve);
+            if(!c.Holding.IsEmpty&&cap.MineLevels>=c.Doctrine.EconomyFirst)PlanFrontier(state,index,cap,reserve);
             cap=new InfrastructureCapacity(c);
             Vector3D site;bool hasSite=Site(c,out site);
             int formationDemand=ForceSystem.Demand(state,index);
@@ -136,7 +148,7 @@ namespace Conquest
             var groups=new Dictionary<string,StringBuilder>();var order=new List<string>();
             foreach(var a in c.Assets)
             {
-                if(!a.Operational||a.Remaining>0||a.Level>=4)continue;
+                if(!a.Operational||a.Remaining>0||a.Level>=4||a.Integrity<100||BattleSystem.UnderSiege(state,a.Id))continue;
                 int kind=(int)a.Kind,level=a.Level;
                 if(!scoreKnown[kind,level]){upgradeScores[kind,level]=Value(c,cap,a.Definition,level,formationDemand);scoreKnown[kind,level]=true;}
                 double score=upgradeScores[kind,level];
@@ -223,14 +235,13 @@ namespace Conquest
                 }
                 foreach(var a in c.Assets)
                 {
-                    if(!ids.Add(a.Id)||a.OwnerId!=c.Id||a.Level<0||a.Level>4||a.TargetLevel<1||a.TargetLevel>4||a.Remaining<0||a.Id>=state.NextAssetId||a.TargetLevel<a.Level||a.Level==0&&a.Remaining==0)
+                    if(!ids.Add(a.Id)||a.OwnerId!=c.Id||a.Level<0||a.Level>4||a.TargetLevel<1||a.TargetLevel>4||a.Remaining<0||a.Id>=state.NextAssetId||a.TargetLevel<a.Level||a.Level==0&&a.Remaining==0||a.Integrity<0||a.Integrity>100)
                         throw new InvalidOperationException("Invalid installation "+a.Id);
-                    if(a.Kind!=InstallationKind.FrontierFort&&!c.Holding.Contains(a.Direction))
-                        throw new InvalidOperationException("Installation outside holding "+a.Id);
+                    // Captured or isolated installations may be outside jurisdiction.
                 }
-                var cap=new InfrastructureCapacity(c);
-                if(cap.AdminUsed>cap.Admin||cap.SupplyUsed>cap.Supply||cap.SecurityUsed>cap.Security||cap.WorkUsed>cap.Work||cap.ReservedUpkeep>cap.Income)
-                    throw new InvalidOperationException("Infrastructure reservation exceeds capacity: "+c.Tag);
+                // Capacity deficits are legitimate consequences of conquest. All new
+                // reservations still pass existing affordability/capacity gates.
+                if(c.Defeated&&(!c.Holding.IsEmpty||c.PendingHolding!=null))throw new InvalidOperationException("Defeated faction holds territory");
                 foreach(var p in c.Holding.Points)if(FindFort(c,p,true)==null)throw new InvalidOperationException("Uncommissioned frontier");
                 if(c.PendingHolding!=null)foreach(var p in c.PendingHolding.Points)if(FindFort(c,p,false)==null)throw new InvalidOperationException("Unreserved frontier");
             }

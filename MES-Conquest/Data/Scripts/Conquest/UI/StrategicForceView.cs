@@ -22,7 +22,7 @@ namespace Conquest
             source=colony;observed=intelligence;sightings.Clear();
             if(observed)
             {
-                foreach(var s in colony.Knowledge.Observations())sightings.Add(s);
+                foreach(var s in colony.Knowledge.Observations())if(s.OwnerId!=colony.Id)sightings.Add(s);
                 sightings.Sort((a,b)=>a.Hour==b.Hour?a.Id.CompareTo(b.Id):b.Hour.CompareTo(a.Hour));
             }
             page=Math.Min(page,LastPage);

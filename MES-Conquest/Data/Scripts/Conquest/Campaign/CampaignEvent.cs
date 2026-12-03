@@ -7,9 +7,9 @@ namespace Conquest
     internal enum CampaignEventKind
     {
         Initialized, Income, InstallationOrdered, InstallationCommissioned, InstallationUpgradeOrdered, InstallationUpgraded, InstallationRetired, FrontierOrdered, FrontierRelocationOrdered,
-        FrontierCommissioned, FrontierBlocked, TestHostility, TestPeace, TestFriendly, ScoutOrdered, ScoutCommissioned, ScoutDeparted, ScoutReturned, ContactDiscovered, ObjectDiscovered, FormationOrdered, FormationCommissioned, FormationDeployed, FormationArrived, FormationReturning, FormationReturned, BorderIncident, ScoutChallenged, ScoutIntercepted, AccessAgreed, WarDeclared, PeaceAgreed, PursuitOrdered, InvestigationArrived, ExpeditionOrdered, ExpeditionArrived, ExpeditionRecalled, PursuitRedirected, PursuitEnded
+        FrontierCommissioned, FrontierBlocked, TestHostility, TestPeace, TestFriendly, ScoutOrdered, ScoutCommissioned, ScoutDeparted, ScoutReturned, ContactDiscovered, ObjectDiscovered, FormationOrdered, FormationCommissioned, FormationDeployed, FormationArrived, FormationReturning, FormationReturned, BorderIncident, ScoutChallenged, ScoutIntercepted, AccessAgreed, WarDeclared, PeaceAgreed, PursuitOrdered, InvestigationArrived, ExpeditionOrdered, ExpeditionArrived, ExpeditionRecalled, PursuitRedirected, PursuitEnded, BattleStarted, BattleJoined, BattleProgress, OccupationStarted, BattleWon, BattleEnded, InstallationCaptured, FrontierLost, FormationLost, ScoutLost, CommandRelocated, FactionSurrendered, WarConcluded, ReinforcementOrdered, InstallationRepaired, FormationRebased
     }
-    internal enum CampaignEventCategory { System, Economy, Construction, Territory, Diplomacy, Intelligence, Military }
+    internal enum CampaignEventCategory { System, Economy, Construction, Territory, Diplomacy, Intelligence, Military, Battle }
     internal enum CampaignEventSeverity { Routine, Significant, Critical }
 
     // Stable IDs are unique inside a timeline, and do not change on rewind/replay.
@@ -48,6 +48,11 @@ namespace Conquest
                     case CampaignEventKind.FormationOrdered:case CampaignEventKind.FormationCommissioned:case CampaignEventKind.FormationDeployed:case CampaignEventKind.FormationArrived:case CampaignEventKind.FormationReturning:case CampaignEventKind.FormationReturned:return CampaignEventCategory.Military;
                     case CampaignEventKind.BorderIncident:case CampaignEventKind.ScoutChallenged:case CampaignEventKind.ScoutIntercepted:case CampaignEventKind.AccessAgreed:case CampaignEventKind.WarDeclared:case CampaignEventKind.PeaceAgreed:return CampaignEventCategory.Diplomacy;
                     case CampaignEventKind.PursuitRedirected:case CampaignEventKind.PursuitEnded:case CampaignEventKind.PursuitOrdered:case CampaignEventKind.InvestigationArrived:case CampaignEventKind.ExpeditionOrdered:case CampaignEventKind.ExpeditionArrived:case CampaignEventKind.ExpeditionRecalled:return CampaignEventCategory.Military;
+                    case CampaignEventKind.BattleStarted:case CampaignEventKind.BattleJoined:case CampaignEventKind.BattleProgress:case CampaignEventKind.OccupationStarted:case CampaignEventKind.BattleWon:case CampaignEventKind.BattleEnded:case CampaignEventKind.InstallationCaptured:case CampaignEventKind.ReinforcementOrdered:return CampaignEventCategory.Battle;
+                    case CampaignEventKind.FormationLost:case CampaignEventKind.FormationRebased:return CampaignEventCategory.Military;
+                    case CampaignEventKind.ScoutLost:return CampaignEventCategory.Intelligence;
+                    case CampaignEventKind.FactionSurrendered:case CampaignEventKind.WarConcluded:return CampaignEventCategory.Diplomacy;
+                    case CampaignEventKind.InstallationRepaired:case CampaignEventKind.CommandRelocated:return CampaignEventCategory.Construction;
                     case CampaignEventKind.Income:return CampaignEventCategory.Economy;
                     case CampaignEventKind.InstallationOrdered:case CampaignEventKind.InstallationCommissioned:case CampaignEventKind.InstallationUpgradeOrdered:case CampaignEventKind.InstallationUpgraded:case CampaignEventKind.InstallationRetired:return CampaignEventCategory.Construction;
                     case CampaignEventKind.TestHostility:case CampaignEventKind.TestPeace:case CampaignEventKind.TestFriendly:return CampaignEventCategory.Diplomacy;
@@ -56,14 +61,15 @@ namespace Conquest
             }
         }
         public bool VisibleTo(int slot)
-        {return slot<0||ActorSlot==slot||TargetSlot==slot&&Category==CampaignEventCategory.Diplomacy;}
+        {return slot<0||ActorSlot==slot||TargetSlot==slot&&(Category==CampaignEventCategory.Diplomacy||Category==CampaignEventCategory.Battle&&Kind!=CampaignEventKind.ReinforcementOrdered||Kind==CampaignEventKind.FrontierLost);}
         public CampaignEventSeverity Severity
         {
             get
             {
                 switch(Kind)
                 {
-                    case CampaignEventKind.WarDeclared:case CampaignEventKind.PeaceAgreed:return CampaignEventSeverity.Critical;
+                    case CampaignEventKind.BattleWon:case CampaignEventKind.InstallationCaptured:case CampaignEventKind.FactionSurrendered:case CampaignEventKind.WarConcluded:case CampaignEventKind.WarDeclared:case CampaignEventKind.PeaceAgreed:return CampaignEventSeverity.Critical;
+                    case CampaignEventKind.BattleStarted:case CampaignEventKind.OccupationStarted:case CampaignEventKind.BattleEnded:case CampaignEventKind.FrontierLost:case CampaignEventKind.FormationLost:case CampaignEventKind.CommandRelocated:case CampaignEventKind.ReinforcementOrdered:case CampaignEventKind.FormationRebased:
                     case CampaignEventKind.BorderIncident:case CampaignEventKind.ScoutIntercepted:case CampaignEventKind.AccessAgreed:case CampaignEventKind.ExpeditionOrdered:case CampaignEventKind.ExpeditionArrived:case CampaignEventKind.ExpeditionRecalled:case CampaignEventKind.PursuitOrdered:
                     case CampaignEventKind.ContactDiscovered:case CampaignEventKind.ObjectDiscovered:case CampaignEventKind.FormationCommissioned:case CampaignEventKind.FormationDeployed:
                     case CampaignEventKind.ScoutCommissioned:
@@ -92,14 +98,30 @@ namespace Conquest
                     case CampaignEventKind.PursuitEnded:return ActorTag+" ended its pursuit and ordered a return to base.";
                     case CampaignEventKind.InvestigationArrived:return ActorTag+" reached the last reported scout position.";
                     case CampaignEventKind.ExpeditionOrdered:return ActorTag+" dispatched "+Force.Value.Name+" toward "+TargetTag+"'s "+Sight.Name+".";
-                    case CampaignEventKind.ExpeditionArrived:return ActorTag+" reached its last reported reconnaissance objective near "+TargetTag+".";
-                    case CampaignEventKind.ExpeditionRecalled:return ActorTag+" recalled "+Force.Value.Name+" after access changed.";
+                    case CampaignEventKind.ExpeditionArrived:return ActorTag+" reached its reported assault objective near "+TargetTag+".";
+                    case CampaignEventKind.ExpeditionRecalled:return ActorTag+" recalled "+Force.Value.Name+" from its expedition.";
+                    case CampaignEventKind.BattleStarted:return ActorTag+" launched an assault on "+TargetTag+"'s "+Asset.Name+".";
+                    case CampaignEventKind.BattleJoined:return ActorTag+"'s "+Force.Value.Name+" joined battle #"+SubjectId+".";
+                    case CampaignEventKind.BattleProgress:return "Battle #"+SubjectId+": "+Asset.Name+" integrity "+Asset.Integrity+"%.";
+                    case CampaignEventKind.OccupationStarted:return ActorTag+" is securing "+TargetTag+"'s "+Asset.Name+".";
+                    case CampaignEventKind.BattleWon:return ActorTag+" won battle #"+SubjectId+" after securing its objective.";
+                    case CampaignEventKind.BattleEnded:return "Battle #"+SubjectId+" ended without a capture.";
+                    case CampaignEventKind.InstallationCaptured:return ActorTag+" has captured "+TargetTag+"'s "+Asset.Name+".";
+                    case CampaignEventKind.FrontierLost:return ActorTag+" lost frontier control; remaining area "+Area.ToString("N1",CultureInfo.InvariantCulture)+" km2.";
+                    case CampaignEventKind.FormationRebased:return ActorTag+" withdrew "+Force.Value.Name+" to "+Asset.Name+" after losing its base.";
+                    case CampaignEventKind.FormationLost:return ActorTag+" lost "+Force.Value.Name+".";
+                    case CampaignEventKind.ScoutLost:return ActorTag+" lost reconnaissance asset "+SubjectId+".";
+                    case CampaignEventKind.CommandRelocated:return ActorTag+" transferred command to "+Asset.Name+".";
+                    case CampaignEventKind.FactionSurrendered:return ActorTag+" surrendered.";
+                    case CampaignEventKind.WarConcluded:return ActorTag+"'s war against "+TargetTag+" ended in surrender.";
+                    case CampaignEventKind.ReinforcementOrdered:return ActorTag+" dispatched "+Force.Value.Name+" to reinforce battle #"+SubjectId+".";
+                    case CampaignEventKind.InstallationRepaired:return ActorTag+" repaired "+Asset.Name+" to "+Asset.Integrity+"% integrity.";
                     case CampaignEventKind.ContactDiscovered:return ActorTag+" has discovered "+TargetTag+".";
                     case CampaignEventKind.ObjectDiscovered:return ActorTag+" has sighted "+TargetTag+"'s "+Sight.Name+".";
                     case CampaignEventKind.FormationOrdered:return ActorTag+" has recruited "+Force.Value.Name+" (training).";
                     case CampaignEventKind.FormationCommissioned:return ActorTag+" has commissioned "+Force.Value.Name+".";
                     case CampaignEventKind.FormationDeployed:return ActorTag+" has deployed "+Force.Value.Name+" to patrol "+Asset.Name+".";
-                    case CampaignEventKind.FormationArrived:return ActorTag+"'s "+Force.Value.Name+" has reached its patrol site.";
+                    case CampaignEventKind.FormationArrived:return ActorTag+"'s "+Force.Value.Name+" has reached its assigned site.";
                     case CampaignEventKind.FormationReturning:return ActorTag+"'s "+Force.Value.Name+" is returning to base.";
                     case CampaignEventKind.FormationReturned:return ActorTag+"'s "+Force.Value.Name+" has returned to base and resupplied.";
                     case CampaignEventKind.ScoutOrdered:return ActorTag+" has ordered a scout rover.";
@@ -140,11 +162,12 @@ namespace Conquest
                 case CampaignEventKind.ScoutOrdered:ledger=TreasuryLedger.TransactionId(Hour,ActorId,CampaignTransactionKind.ScoutConstruction,SubjectId);break;
                 case CampaignEventKind.InstallationOrdered:ledger=LedgerId(CampaignTransactionKind.InstallationConstruction);break;
                 case CampaignEventKind.InstallationUpgradeOrdered:ledger=LedgerId(CampaignTransactionKind.InstallationUpgrade);break;
+                case CampaignEventKind.InstallationRepaired:ledger=LedgerId(CampaignTransactionKind.InstallationRepair);break;
                 case CampaignEventKind.InstallationRetired:ledger=LedgerId(CampaignTransactionKind.Salvage);break;
             }
             return "id="+Id+" hour="+Hour+" kind="+Kind+" severity="+Severity+" actor="+ActorId+" target="+TargetId+
                 " count="+Count+" amount="+Amount+" areaKm2="+CampaignRules.Number(Area)+" subject="+SubjectId+" actorHqDirection="+focus+(Location.HasValue?" location="+Coordinates(Location.Value):"")+(Detail==null?"":" reason="+Detail)+
-                " ledger="+(ledger.Length==0?"none":ledger)+(Asset==null?"":" "+Asset.AuditLine())+(Force.HasValue?" force="+Force.Value.Id+" missionWar="+Force.Value.MissionWar+" missionFaction="+Force.Value.MissionFaction+" order="+Force.Value.Order+" home="+Force.Value.HomeId+" targetAsset="+Force.Value.TargetId+" infantry="+Force.Value.Infantry+" rovers="+Force.Value.Rovers+" strength="+Force.Value.Strength+" supply="+Force.Value.Supply+" ready="+Force.Value.ReadyHour+" departure="+Force.Value.DepartureHour+" arrival="+Force.Value.ArrivalHour+" from="+Coordinates(Force.Value.From)+" to="+Coordinates(Force.Value.To):"")+(Sight==null?"":" sight="+Sight.Id+" observedKind="+Sight.Kind+" observedLevel="+Sight.Level+" observedOwner="+Sight.OwnerId+" observedDirection="+CampaignRules.Number(Sight.Direction.X)+","+CampaignRules.Number(Sight.Direction.Y)+","+CampaignRules.Number(Sight.Direction.Z))+" | "+Message;
+                " ledger="+(ledger.Length==0?"none":ledger)+(Asset==null?"":" "+Asset.AuditLine())+(Force.HasValue?" force="+Force.Value.Id+" battle="+Force.Value.BattleId+" missionWar="+Force.Value.MissionWar+" missionFaction="+Force.Value.MissionFaction+" order="+Force.Value.Order+" home="+Force.Value.HomeId+" targetAsset="+Force.Value.TargetId+" infantry="+Force.Value.Infantry+" rovers="+Force.Value.Rovers+" strength="+Force.Value.Strength+" supply="+Force.Value.Supply+" ready="+Force.Value.ReadyHour+" departure="+Force.Value.DepartureHour+" arrival="+Force.Value.ArrivalHour+" from="+Coordinates(Force.Value.From)+" to="+Coordinates(Force.Value.To):"")+(Sight==null?"":" sight="+Sight.Id+" observedKind="+Sight.Kind+" observedLevel="+Sight.Level+" observedOwner="+Sight.OwnerId+" observedDirection="+CampaignRules.Number(Sight.Direction.X)+","+CampaignRules.Number(Sight.Direction.Y)+","+CampaignRules.Number(Sight.Direction.Z))+" | "+Message;
         }
     }
 }

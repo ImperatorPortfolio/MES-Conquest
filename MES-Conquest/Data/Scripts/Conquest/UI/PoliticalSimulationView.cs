@@ -15,7 +15,8 @@ namespace Conquest
         private readonly PoliticalMapTexture political;
         private readonly PlanetMapViewport viewport=new PlanetMapViewport();
         private int selected;
-        private long selectedAsset,selectedForce,selectedSight;
+        private long selectedAsset,selectedForce,selectedSight,selectedBattle;
+        private readonly BattleView battleView=new BattleView();
         private bool perspective;
         private int panel;
         private readonly FogMapView fog=new FogMapView();
@@ -72,22 +73,26 @@ namespace Conquest
         private Vector2 Local(Vector2 p){return new Vector2((p.X-map.X)/map.W,(p.Y-map.Y)/map.H);}
         private void FocusAsset(Installation a)
         {
-            showAssets=true;selectedAsset=a.Id;selectedForce=selectedSight=0;viewport.Reset();
+            showAssets=true;selectedAsset=a.Id;selectedForce=selectedSight=selectedBattle=0;viewport.Reset();
             viewport.ChangeZoom(1,new Vector2(.5f,.5f));viewport.ChangeZoom(1,new Vector2(.5f,.5f));viewport.ChangeZoom(1,new Vector2(.5f,.5f));
             viewport.Centre(PlanetMapProjection.Coordinates(a.Direction));
         }
+        private void FocusBattle(InstallationBattle b)
+        {selectedBattle=b.Id;selectedAsset=selectedForce=selectedSight=0;FocusPosition(b.Direction);}
         private void FocusPosition(Vector3D direction)
         {
             viewport.Reset();for(int i=0;i<3;i++)viewport.ChangeZoom(1,new Vector2(.5f,.5f));
             viewport.Centre(PlanetMapProjection.Coordinates(direction));
         }
         private void FocusForce(MilitaryFormation f)
-        {selectedForce=f.Id;selectedAsset=selectedSight=0;FocusPosition(f.Position(simulation.Round,data.Radius));}
+        {selectedForce=f.Id;selectedAsset=selectedSight=selectedBattle=0;FocusPosition(f.Position(simulation.Round,data.Radius));}
         private void FocusSight(Sighting sight)
-        {selectedSight=sight.Id;selectedForce=selectedAsset=0;perspective=true;FocusPosition(sight.Direction);news.SetPerspective(simulation.Current.Colonies[selected].Slot);}
+        {selectedSight=sight.Id;selectedForce=selectedAsset=selectedBattle=0;perspective=true;FocusPosition(sight.Direction);news.SetPerspective(simulation.Current.Colonies[selected].Slot);}
         private void FocusEvent(CampaignEvent e)
         {
             if(!perspective||simulation.Current.Colonies[selected].Slot==e.ActorSlot)FocusFaction(e.ActorSlot);
+            if(e.Category==CampaignEventCategory.Battle||e.Kind==CampaignEventKind.FrontierLost)
+            {panel=5;selectedBattle=e.SubjectId;selectedAsset=selectedForce=selectedSight=0;if(e.Location.HasValue)FocusPosition(e.Location.Value);return;}
             if(e.Category==CampaignEventCategory.Diplomacy)
             {panel=4;if(e.Location.HasValue)FocusPosition(e.Location.Value);return;}
             if(e.Force.HasValue){foreach(var f in simulation.Current.Colonies[selected].Forces)if(f.Id==e.Force.Value.Id){FocusForce(f);return;}return;}
@@ -105,7 +110,7 @@ namespace Conquest
             for(int i=0;i<state.Colonies.Count;i++)
             {
                 if(state.Colonies[i].Slot!=slot)continue;
-                selected=i;selectedAsset=selectedForce=selectedSight=0;viewport.Reset();
+                selected=i;selectedAsset=selectedForce=selectedSight=selectedBattle=0;viewport.Reset();
                 news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);
                 viewport.ChangeZoom(1,new Vector2(.5f,.5f));viewport.ChangeZoom(1,new Vector2(.5f,.5f));
                 viewport.Centre(PlanetMapProjection.Coordinates(state.Colonies[i].Centre));return;
@@ -123,7 +128,7 @@ namespace Conquest
             if(!input.IsNewLeftMousePressed()||advanceRemaining>0)return;
             if(Reset.Contains(cursor))
             {
-                if(simulation.Reset()){selected=0;selectedAsset=selectedForce=selectedSight=0;news.Reset();news.SetPerspective(perspective?simulation.Current.Colonies[0].Slot:-1);viewport.Reset();feedback="New forecast from current live HQs.";}
+                if(simulation.Reset()){selected=0;selectedAsset=selectedForce=selectedSight=selectedBattle=0;news.Reset();news.SetPerspective(perspective?simulation.Current.Colonies[0].Slot:-1);viewport.Reset();feedback="New forecast from current live HQs.";}
                 else feedback="No commissioned HQs available.";
                 return;
             }
@@ -140,13 +145,14 @@ namespace Conquest
             }
             var state=simulation.Current;
             if(FogToggle.Contains(cursor)){perspective=!perspective;selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
-            if(ListToggle.Contains(cursor)){panel=(panel+1)%5;return;}
+            if(ListToggle.Contains(cursor)){panel=(panel+1)%6;selectedBattle=0;return;}
             if(panel==1){if(installations.Input(cursor,state.Colonies[selected],FocusAsset))return;}
+            else if(panel==5){if(battleView.Input(cursor,state,selected,perspective,FocusBattle))return;}
             else if(panel==4){if(diplomacyView.Input(cursor,state,selected,perspective,FocusPosition))return;}
             else if(panel>=2){if(forceView.Input(cursor,state.Colonies[selected],panel==3,FocusForce,FocusSight))return;}
             else if(news.Input(cursor))return;
-            if(PrevFaction.Contains(cursor)){selected=Math.Max(0,selected-1);selectedAsset=selectedForce=selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
-            if(NextFaction.Contains(cursor)){selected=Math.Min(state.Colonies.Count-1,selected+1);selectedAsset=selectedForce=selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
+            if(PrevFaction.Contains(cursor)){selected=Math.Max(0,selected-1);selectedAsset=selectedForce=selectedSight=selectedBattle=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
+            if(NextFaction.Contains(cursor)){selected=Math.Min(state.Colonies.Count-1,selected+1);selectedAsset=selectedForce=selectedSight=selectedBattle=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
             if(AssetToggle.Contains(cursor)){showAssets=!showAssets;selectedAsset=0;return;}
             if(ScoutToggle.Contains(cursor)){showScouts=!showScouts;return;}
             if(Focus.Contains(cursor))
@@ -156,6 +162,15 @@ namespace Conquest
             if(map.Contains(cursor)&&!dragging)
             {
                 Vector2 pixel=MyScreenSpace.NormalizedToPixels(cursor);
+                if(panel==5)
+                {
+                    long owner=state.Colonies[selected].Id;
+                    foreach(var battle in state.Battles)
+                    {
+                        if(!battle.Active||perspective&&battle.Attacker!=owner&&battle.Defender!=owner||viewport.Zoom<4&&battle.Attacker!=owner&&battle.Defender!=owner)continue;
+                        Vector2 pos;if(viewport.Project(PlanetMapProjection.Coordinates(battle.Direction),map,out pos)&&(MyScreenSpace.NormalizedToPixels(pos)-pixel).LengthSquared()<100){FocusBattle(battle);return;}
+                    }
+                }
                 double closest=81;long hitForce=0,hitSight=0;int forceOwner=-1;
                 for(int i=0;i<state.Colonies.Count;i++)
                 {
@@ -170,13 +185,13 @@ namespace Conquest
                 }
                 if(perspective&&viewport.Zoom>=4)foreach(var sight in state.Colonies[selected].Knowledge.Observations())
                 {
-                    if(!VisibleSight(sight))continue;
+                    if(sight.OwnerId==state.Colonies[selected].Id||!VisibleSight(sight))continue;
                     Vector2 pos;if(!viewport.Project(PlanetMapProjection.Coordinates(sight.Direction),map,out pos))continue;
                     double distance=(MyScreenSpace.NormalizedToPixels(pos)-pixel).LengthSquared();
                     if(distance<closest){closest=distance;hitSight=sight.Id;hitForce=0;}
                 }
-                if(hitSight!=0){selectedSight=hitSight;selectedAsset=selectedForce=0;return;}
-                if(hitForce!=0){selected=forceOwner;selectedForce=hitForce;selectedAsset=selectedSight=0;return;}
+                if(hitSight!=0){selectedSight=hitSight;selectedAsset=selectedForce=selectedBattle=0;return;}
+                if(hitForce!=0){selected=forceOwner;selectedForce=hitForce;selectedAsset=selectedSight=selectedBattle=0;return;}
                 if(showAssets)
                 {
                     Vector2 mouse=MyScreenSpace.NormalizedToPixels(cursor);
@@ -184,15 +199,15 @@ namespace Conquest
                     for(int i=0;i<state.Colonies.Count;i++)
                     foreach(var asset in state.Colonies[i].Assets)
                     {
-                        if(perspective&&i!=selected||!VisibleAsset(asset,i))continue;
+                        if(state.Colonies[i].Defeated||perspective&&i!=selected||!VisibleAsset(asset,i))continue;
                         Vector2 pos;
                         if(!viewport.Project(PlanetMapProjection.Coordinates(asset.Direction),map,out pos))continue;
                         double distance=(MyScreenSpace.NormalizedToPixels(pos)-mouse).LengthSquared();
                         if(distance<best){best=distance;hit=asset.Id;owner=i;}
                     }
-                    if(hit!=0){selected=owner;selectedAsset=hit;selectedForce=selectedSight=0;return;}
+                    if(hit!=0){selected=owner;selectedAsset=hit;selectedForce=selectedSight=selectedBattle=0;return;}
                 }
-                selectedAsset=selectedForce=selectedSight=0;
+                selectedAsset=selectedForce=selectedSight=selectedBattle=0;
                 if(perspective)return;
                 int slot=simulation.Classify(viewport.Direction(Local(cursor)));
                 for(int i=0;i<state.Colonies.Count;i++)if(state.Colonies[i].Slot==slot){selected=i;break;}
@@ -202,7 +217,7 @@ namespace Conquest
         private bool VisibleSight(Sighting s){return viewport.Zoom>=8||s.Mobile||s.Name.StartsWith("Headquarters",StringComparison.Ordinal);}
         private bool VisibleAsset(Installation a,int faction)
         {
-            if(a.Id==simulation.Current.Colonies[faction].Assets[0].Id)return true;
+            if(a.Kind==InstallationKind.Headquarters&&(a.Direction-simulation.Current.Colonies[faction].Centre).LengthSquared()<1e-14)return true;
             if(viewport.Zoom<4)return false;
             return viewport.Zoom>=8||a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.MilitaryBase||a.Kind==InstallationKind.FrontierFort;
         }
@@ -229,13 +244,14 @@ namespace Conquest
                 for(int i=0;i<state.Colonies.Count;i++)
                 {
                     if(perspective&&i!=selected)continue;
-                    var colony=state.Colonies[i];Vector2 pos;
+                    var colony=state.Colonies[i];if(colony.Defeated)continue;Vector2 pos;
                     Color color=factions.StarterColor(data.Territories[colony.Slot]);
                     if(showAssets&&viewport.Zoom>=4)foreach(var asset in colony.Assets)
                     {
-                        if(!VisibleAsset(asset,i)||asset.Kind==InstallationKind.Headquarters&&asset.Id==colony.Assets[0].Id)continue;
+                        if(!VisibleAsset(asset,i)||asset.Kind==InstallationKind.Headquarters&&(asset.Direction-colony.Centre).LengthSquared()<1e-14)continue;
                         if(!viewport.Project(PlanetMapProjection.Coordinates(asset.Direction),map,out pos))continue;
                         Color marker=asset.Level==0?ConquestCanvas.Gold:asset.Retiring?ConquestCanvas.Muted:color;
+                        if(asset.Integrity<100&&asset.Level>0)c.Marker(pos,5,new Color(230,153,80),false);
                         c.Marker(pos,asset.Kind==InstallationKind.Headquarters?4:3,marker,asset.Id==selectedAsset);
                         if(asset.Id==selectedAsset)
                             c.MapLabel(asset.Definition.Symbol+asset.Id+(asset.Remaining>0?"*":""),new Vector2(pos.X+.005f,pos.Y-.007f),.085f,marker);
@@ -254,7 +270,7 @@ namespace Conquest
                         if(chosen)
                         {
                             c.MapLabel(force.Name,new Vector2(pos.X+.008f,pos.Y-.010f),.13f,color);
-                            if(force.Order==FormationOrder.Patrol||force.Order==FormationOrder.Return||force.Order==FormationOrder.Expedition||force.Order==FormationOrder.Investigate)
+                            if(force.Order==FormationOrder.Patrol||force.Order==FormationOrder.Return||force.Order==FormationOrder.Expedition||force.Order==FormationOrder.Investigate||force.Order==FormationOrder.Reinforce)
                             {
                                 Vector3D from=force.Position(state.Hour,data.Radius);double distance=ForecastFrontier.Distance(from,force.To,data.Radius);
                                 if(distance>.01)for(int k=1;k<=8;k++)
@@ -274,14 +290,17 @@ namespace Conquest
                 using(MyScreenSpace.UsingScissorRectangle(map.Bounds,MyScreenSpaceLayer.BelowHud))
                 foreach(var sight in state.Colonies[selected].Knowledge.Observations())
                 {
-                    Vector2 pos;if(!VisibleSight(sight)||!viewport.Project(PlanetMapProjection.Coordinates(sight.Direction),map,out pos))continue;
+                    Vector2 pos;if(sight.OwnerId==state.Colonies[selected].Id||!VisibleSight(sight)||!viewport.Project(PlanetMapProjection.Coordinates(sight.Direction),map,out pos))continue;
                     Color color=state.Hour-sight.Hour>FactionKnowledge.FreshHours?ConquestCanvas.Muted:factions.StarterColor(data.Territories[sight.Slot]);
                     c.Marker(pos,sight.Mobile?4:3,color,sight.Id==selectedSight);
                     if(sight.Id==selectedSight)c.MapLabel(sight.Tag+" "+sight.Name,new Vector2(pos.X+.005f,pos.Y-.008f),.15f,color);
                 }
             }
             using(MyScreenSpace.UsingScissorRectangle(map.Bounds,MyScreenSpaceLayer.BelowHud))
+            {
                 diplomacyView.DrawMarkers(c,state,selected,perspective,viewport,map);
+                battleView.DrawMarkers(c,state,selected,perspective,viewport,map,selectedBattle);
+            }
             string lod=viewport.Zoom<4?"Faction overview":viewport.Zoom<8?"Strategic sites":"Local detail";
             c.Text(lod+" | Wheel zoom / RMB pan | AI "+simulation.LastTiming.TotalMs.ToString("F2",CultureInfo.InvariantCulture)+" ms (peak "+simulation.PeakStepMs.ToString("F2",CultureInfo.InvariantCulture)+")",map.X,map.Y+map.H+.006f,map.W,.60f,ConquestCanvas.Muted);
             c.Rect(new ConquestRect(.045f,.69f,.62f,.001f),ConquestCanvas.Hairline);
@@ -292,7 +311,7 @@ namespace Conquest
             c.Button(AssetToggle,"Assets",showAssets);
             var f=state.Colonies[selected];
             Color owner=factions.StarterColor(data.Territories[f.Slot]);
-            c.Text(f.Name+" / "+f.Doctrine.Name,.045f,.754f,.62f,.82f,owner);
+            c.Text(f.Name+" / "+(f.Defeated?"SURRENDERED":f.Doctrine.Name),.045f,.754f,.62f,.82f,owner);
             if(capacitySource!=f){capacitySource=f;capacityCache=new InfrastructureCapacity(f);}
             var capacity=capacityCache;
             Installation inspected=null;
@@ -300,7 +319,19 @@ namespace Conquest
             c.Text("Treasury "+CampaignRules.Money(f.Credits)+"  |  Net "+CampaignRules.Money(capacity.Income-capacity.Upkeep)+"/hour",.045f,.786f,.62f,.66f,Color.White);
             MilitaryFormation? inspectedForce=null;foreach(var force in f.Forces)if(force.Id==selectedForce){inspectedForce=force;break;}
             Sighting inspectedSight=perspective?f.Knowledge.Find(selectedSight):null;
-            if(inspectedForce.HasValue)
+            bool battleSelected=panel==5&&selectedBattle>0&&selectedBattle<=state.Battles.Count;
+            if(battleSelected)
+            {
+                var battle=state.Battles[(int)selectedBattle-1];
+                if(perspective&&battle.Attacker!=f.Id&&battle.Defender!=f.Id)selectedBattle=0;
+                else
+                {
+                    c.Text("Battle #"+battle.Id+" / "+battle.AssetName+" / "+battle.Phase+" | Integrity "+battle.Integrity+"% | Groups "+battle.Attackers+"/"+battle.Defenders,.045f,.816f,.62f,.66f,Color.White);
+                    string loss=perspective?(battle.Attacker==f.Id?battle.AttackInfantryLost+" infantry / "+battle.AttackRoversLost+" rovers":battle.DefenseInfantryLost+" infantry / "+battle.DefenseRoversLost+" rovers"):("A "+battle.AttackInfantryLost+"/"+battle.AttackRoversLost+" | D "+battle.DefenseInfantryLost+"/"+battle.DefenseRoversLost);
+                    c.Text("Engaged "+battle.EngagementHours+"h | Occupation "+battle.OccupationHours+"/2h | Losses "+loss,.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
+                }
+            }
+            else if(inspectedForce.HasValue)
             {
                 var force=inspectedForce.Value;int eta=force.Order==FormationOrder.Training?force.ReadyHour-state.Hour:Math.Max(0,force.ArrivalHour-state.Hour);
                 c.Text(force.Name+" | "+force.Order+" | "+force.Infantry+" infantry / "+force.Rovers+" rovers | Strength "+force.Strength,.045f,.816f,.62f,.66f,Color.White);
@@ -314,7 +345,7 @@ namespace Conquest
             else if(inspected!=null)
             {
                 string status=inspected.Retiring?"Retiring":inspected.Level==0?"Construction":inspected.Remaining>0?"Upgrade to L"+inspected.TargetLevel:"Operational";
-                c.Text(inspected.Name+" | Level "+(inspected.Level==0?"I pending":inspected.Level.ToString())+" | "+status+(inspected.Remaining>0?" ("+inspected.Remaining+"h remaining)":"")+" | Invested "+CampaignRules.Money(inspected.PaidCost),.045f,.816f,.62f,.66f,Color.White);
+                c.Text(inspected.Name+" | Level "+(inspected.Level==0?"I pending":inspected.Level.ToString())+" | "+status+" | Integrity "+inspected.Integrity+"%"+(inspected.Remaining>0?" ("+inspected.Remaining+"h remaining)":"")+" | Invested "+CampaignRules.Money(inspected.PaidCost),.045f,.816f,.62f,.66f,Color.White);
                 c.Text("Virtual site: "+inspected.Position.X.ToString("F0",CultureInfo.InvariantCulture)+", "+inspected.Position.Y.ToString("F0",CultureInfo.InvariantCulture)+", "+inspected.Position.Z.ToString("F0",CultureInfo.InvariantCulture)+" | Upkeep "+CampaignRules.Money(inspected.Definition.Upkeep*inspected.Level)+"/h",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
             else
@@ -323,8 +354,8 @@ namespace Conquest
                 c.Text("Admin "+capacity.AdminUsed+"/"+capacity.Admin+" | Supply "+capacity.SupplyUsed+"/"+capacity.Supply+" | Security "+capacity.SecurityUsed+"/"+capacity.Security+" | Work "+capacity.WorkUsed+"/"+capacity.Work,.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
             c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Forces "+f.Forces.Count+"/"+capacity.FormationSupport+" | Scouts "+f.Scouts.Count+" | Contacts "+f.Contacts.Count+" | Wars "+ActiveWars(state,selected)+" | Sightings "+f.Knowledge.Count+(advanceRemaining>0?" | Advancing "+advanceRemaining:""):simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
-            c.Button(ListToggle,panel==0?"View: News >":panel==1?"View: Installations >":panel==2?"View: Formations >":panel==3?"View: Intelligence >":"View: Diplomacy >");
-            if(panel==1)installations.Draw(c,f,selectedAsset);else if(panel==4)diplomacyView.Draw(c,state,selected,perspective);else if(panel>=2)forceView.Draw(c,f,panel==3,state.Hour,panel==3?selectedSight:selectedForce);else news.Draw(c);
+            c.Button(ListToggle,panel==0?"View: News >":panel==1?"View: Installations >":panel==2?"View: Formations >":panel==3?"View: Intelligence >":panel==4?"View: Diplomacy >":"View: Battles >");
+            if(panel==1)installations.Draw(c,f,selectedAsset);else if(panel==4)diplomacyView.Draw(c,state,selected,perspective);else if(panel==5)battleView.Draw(c,state,selected,perspective,selectedBattle);else if(panel>=2)forceView.Draw(c,f,panel==3,state.Hour,panel==3?selectedSight:selectedForce);else news.Draw(c);
         }
         private static int ActiveWars(CampaignState state,int index)
         {int count=0;for(int j=0;j<state.Colonies.Count;j++)if(state.WarIds[index,j]!=0)count++;return count;}

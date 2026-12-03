@@ -8,7 +8,7 @@ namespace Conquest
     // Reads committed campaign events, independent of the current-round decision audit.
     internal sealed class CampaignNewsView
     {
-        private enum Filter { News, All, Construction, Territory, Diplomacy, Economy, Significant, Intelligence, Military }
+        private enum Filter { News, All, Construction, Territory, Diplomacy, Economy, Significant, Intelligence, Military, Battle }
         private Filter filter;
         private readonly PoliticalSimulation simulation;
         private readonly CampaignData data;
@@ -42,6 +42,7 @@ namespace Conquest
                 case Filter.Economy:return e.Category==CampaignEventCategory.Economy;
                 case Filter.Intelligence:return e.Category==CampaignEventCategory.Intelligence;
                 case Filter.Military:return e.Category==CampaignEventCategory.Military;
+                case Filter.Battle:return e.Category==CampaignEventCategory.Battle;
                 case Filter.Significant:return e.Severity!=CampaignEventSeverity.Routine;
                 default:return false;
             }
@@ -68,7 +69,7 @@ namespace Conquest
             if(AuditToggle.Contains(cursor)){if(perspective<0){audit=!audit;page=0;}return true;}
             if(Export.Contains(cursor)){if(perspective<0)exportFeedback=simulation.ExportAudit();return true;}
             if(FilterButton.Contains(cursor)&&!audit)
-            {filter=(Filter)(((int)filter+1)%9);revision=-1;Refresh();return true;}
+            {filter=(Filter)(((int)filter+1)%10);revision=-1;Refresh();return true;}
             if(Previous.Contains(cursor)){page=Math.Max(0,page-1);return true;}
             if(Next.Contains(cursor)){page=Math.Min(LastPage,page+1);return true;}
             if(!audit)
@@ -92,7 +93,7 @@ namespace Conquest
                 {
                     if(e.Severity==CampaignEventSeverity.Routine||!e.VisibleTo(perspective))continue;
                     significant++;
-                    if(best==null||(int)e.Severity>(int)best.Severity||e.Severity==best.Severity&&(e.Kind==CampaignEventKind.ContactDiscovered||best.Kind!=CampaignEventKind.ContactDiscovered))best=e;
+                    if(best==null||(int)e.Severity>(int)best.Severity||e.Severity==best.Severity&&(e.Kind==CampaignEventKind.InstallationCaptured||best.Kind!=CampaignEventKind.InstallationCaptured))best=e;
                 }
             }
             if(best==null)return;

@@ -43,7 +43,7 @@ namespace Conquest
                 var a=rows[page*PageSize+i];var row=Row(i);
                 Color color=a.Remaining>0?ConquestCanvas.Gold:ConquestCanvas.Muted;
                 c.ListRow(row,a.Name+" / L"+a.ReservedLevel,color,a.Id==selected);
-                c.Text(a.Retiring?"Retirement: "+a.Remaining+"h":a.Level==0?"Construction: "+a.Remaining+"h":a.Remaining>0?"Upgrade: "+a.Remaining+"h":"Operational",
+                c.Text(a.Retiring?"Retirement: "+a.Remaining+"h":a.Level==0?"Construction: "+a.Remaining+"h":a.Remaining>0?"Upgrade: "+a.Remaining+"h":colony.Defeated?"Abandoned":"Integrity "+a.Integrity+"%",
                     row.X+.010f,row.Y+.025f,row.W-.033f,.52f,color);
             }
             if(rows.Count==0)c.Text("No matching installations.",.70f,.30f,.25f,.65f,ConquestCanvas.Muted);

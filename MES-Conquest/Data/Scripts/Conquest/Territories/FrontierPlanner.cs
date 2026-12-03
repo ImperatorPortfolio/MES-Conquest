@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using VRageMath;
 
 namespace Conquest
@@ -8,7 +9,9 @@ namespace Conquest
     internal sealed class FrontierPlanner
     {
         private readonly double radius;
-        public FrontierPlanner(double planetRadius){radius=planetRadius;}
+        private readonly SphericalIndex<Installation> siteIndex;
+        private readonly List<Installation> nearby=new List<Installation>();
+        public FrontierPlanner(double planetRadius,SphericalIndex<Installation> siteIndex){radius=planetRadius;this.siteIndex=siteIndex;}
         private double Distance(Vector3D a,Vector3D b)
         {return ForecastFrontier.Distance(a,b,radius);}
         private bool Available(CampaignState state,int index,ForecastFrontier target,string candidate,InfrastructureCapacity capacity,long reserve)
@@ -25,9 +28,13 @@ namespace Conquest
             {
                 bool existing=false;
                 foreach(var old in colony.Holding.Points)if((old-point).LengthSquared()<1e-14){existing=true;break;}
-                if(!existing){newForts++;supply+=InfrastructureCapacity.SupplyDemand(colony,point,definition,1);}
-                if(!existing&&!ConstructionSystem.SiteClear(colony,point,1200))
-                {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: occupied installation site");return false;}
+                if(!existing)
+                {
+                    siteIndex.Query(point,nearby);
+                    foreach(var a in nearby)if(a.OwnerId==colony.Id&&a.Kind==InstallationKind.FrontierFort&&!a.Retiring&&(a.Direction-point).LengthSquared()<1e-14){existing=true;break;}
+                    if(!existing&&nearby.Count>0){state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: occupied installation site");return false;}
+                    if(!existing){newForts++;supply+=InfrastructureCapacity.SupplyDemand(colony,point,definition,1);}
+                }
             }
             if(newForts==0||capacity.WorkUsed+newForts>capacity.Work||capacity.AdminUsed+newForts>capacity.Admin||capacity.SupplyUsed+supply>capacity.Supply||capacity.ReservedUpkeep+newForts*definition.Upkeep>capacity.Income||colony.Credits<newForts*definition.Cost+reserve)
             {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: frontier resource/capacity reservation");return false;}
@@ -85,9 +92,9 @@ namespace Conquest
                     for(int i=0;i<4;i++)
                     {
                         double t=c.Doctrine.Bearing+(i+rotation/4.0)*Math.PI/2;
-                        points[i]=ForecastFrontier.AtDistance(c.Centre,c.U*Math.Cos(t)+c.V*Math.Sin(t),extent,radius);
+                        points[i]=ForecastFrontier.AtDistance(old.Centre,c.U*Math.Cos(t)+c.V*Math.Sin(t),extent,radius);
                     }
-                    var target=ForecastFrontier.Create(c.Centre,points,radius,CampaignRules.MaxLink);
+                    var target=ForecastFrontier.Create(old.Centre,points,radius,CampaignRules.MaxLink);
                     if(Available(state,index,target,"initial rotation="+rotation+" extent="+extent,capacity,reserve))
                     {double score=Score(state,index,target);if(score>bestScore){bestScore=score;best=target;}}
                 }
@@ -102,17 +109,17 @@ namespace Conquest
             {
                 double step=CampaignRules.FrontierStep*c.Doctrine.ExpansionStep/(1<<scale);
                 var moved=(Vector3D[])old.Points.Clone();
-                moved[i]=ForecastFrontier.AtDistance(c.Centre,moved[i],Distance(c.Centre,moved[i])+step,radius);
-                var target=ForecastFrontier.Create(c.Centre,moved,radius,CampaignRules.MaxLink);
+                moved[i]=ForecastFrontier.AtDistance(old.Centre,moved[i],Distance(old.Centre,moved[i])+step,radius);
+                var target=ForecastFrontier.Create(old.Centre,moved,radius,CampaignRules.MaxLink);
                 if(Available(state,index,target,"relocate vertex="+i+" step="+step,capacity,reserve))
                 {double score=Score(state,index,target);if(score>bestScore){bestScore=score;best=target;build=1;retire=1;}}
                 // Split a frontier link with a new point slightly beyond its midpoint.
                 var inserted=new Vector3D[count+1];
                 for(int j=0;j<=i;j++)inserted[j]=old.Points[j];
                 Vector3D mid=Vector3D.Normalize(old.Points[i]+old.Points[(i+1)%count]);
-                inserted[i+1]=ForecastFrontier.AtDistance(c.Centre,mid,Distance(c.Centre,mid)+step,radius);
+                inserted[i+1]=ForecastFrontier.AtDistance(old.Centre,mid,Distance(old.Centre,mid)+step,radius);
                 for(int j=i+1;j<count;j++)inserted[j+1]=old.Points[j];
-                target=ForecastFrontier.Create(c.Centre,inserted,radius,CampaignRules.MaxLink);
+                target=ForecastFrontier.Create(old.Centre,inserted,radius,CampaignRules.MaxLink);
                 if(Available(state,index,target,"insert edge="+i+" step="+step,capacity,reserve))
                 {double score=Score(state,index,target);if(score>bestScore){bestScore=score;best=target;build=1;retire=0;}}
             }

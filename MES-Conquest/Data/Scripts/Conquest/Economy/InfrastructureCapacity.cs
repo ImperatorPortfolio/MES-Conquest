@@ -11,6 +11,7 @@ namespace Conquest
         public readonly int[] Counts=new int[AssetCatalogue.Entries.Length],Levels=new int[AssetCatalogue.Entries.Length],ReservedLevels=new int[AssetCatalogue.Entries.Length];
         public InfrastructureCapacity(CampaignColony c)
         {
+            if(c.Defeated)return;
             foreach(var a in c.Assets)
             {
                 var d=a.Definition;int l=a.ReservedLevel;
@@ -19,9 +20,9 @@ namespace Conquest
                 if(a.Remaining>0){Projects++;WorkUsed++;}
                 if(a.Level>0)Upkeep+=d.Upkeep*a.Level;
                 if(!a.Operational)continue;
-                Operational++;Levels[(int)a.Kind]+=a.Level;
+                Operational++;Levels[(int)a.Kind]+=a.Integrity<50&&(a.Kind==InstallationKind.Refinery||a.Kind==InstallationKind.IndustrialComplex)?0:a.Level;
                 Admin+=d.AdminOutput*a.Level;Supply+=d.SupplyOutput*a.Level;Security+=d.SecurityOutput*a.Level;Work+=d.WorkOutput*a.Level;
-                if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.Mine)Income+=d.Income*a.Level;
+                if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.Mine)Income+=d.Income*a.Level*a.Integrity/100;
                 FormationSupport+=ForceSystem.Support(a);
                 if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.MilitaryBase)Scouts+=a.Level*(a.Kind==InstallationKind.Headquarters?c.Doctrine.ScoutSupport:2);
             }
@@ -51,9 +52,9 @@ namespace Conquest
         {
             if(c.Credits<cost+reserve)return "treasury/reserve";
             if(WorkUsed+work>Work)return "construction throughput";
-            if(AdminUsed+d.Admin*additionalLevel>Admin)return "administration";
-            if(SupplyUsed+additionalSupply>Supply)return "supply";
-            if(SecurityUsed+d.Security*additionalLevel>Security)return "security";
+            if(d.Admin*additionalLevel>0&&AdminUsed+d.Admin*additionalLevel>Admin)return "administration";
+            if(additionalSupply>0&&SupplyUsed+additionalSupply>Supply)return "supply";
+            if(d.Security*additionalLevel>0&&SecurityUsed+d.Security*additionalLevel>Security)return "security";
             if(ReservedUpkeep+d.Upkeep*additionalLevel>Income)return "operating affordability";
             return null;
         }

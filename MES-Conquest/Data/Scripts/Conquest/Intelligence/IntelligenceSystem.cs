@@ -28,9 +28,9 @@ namespace Conquest
             owners.Clear();slots.Clear();objects.Clear();for(int i=0;i<truth.Length;i++)truth[i]=-2;
             foreach(var c in state.Colonies)
             {
-                owners.Add(c.Id,c);slots.Add(c.Slot,c);
+                owners.Add(c.Id,c);slots.Add(c.Slot,c);if(c.Defeated)continue;
                 foreach(var a in c.Assets)if(a.Operational)objects.Add(a.Direction,new Target{Id=a.Id,Owner=c.Id,Level=a.Level,Name=a.Definition.Name,Kind=SightingKind.Installation,Direction=a.Direction});
-                foreach(var f in c.Forces)if(f.Order!=FormationOrder.Training)
+                foreach(var f in c.Forces)if(f.Order!=FormationOrder.Training&&f.Order!=FormationOrder.Destroyed)
                 {
                     var d=f.Position(state.Hour,radius);objects.Add(d,new Target{Id=f.Id,Owner=c.Id,Level=f.Strength,Name="Formation",Kind=SightingKind.Formation,Direction=d});
                 }

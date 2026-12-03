@@ -39,7 +39,7 @@ namespace Conquest
             samples.Clear();
             for(int actor=0;actor<state.Colonies.Count;actor++)
             {
-            var c=state.Colonies[actor];
+            var c=state.Colonies[actor];if(c.Defeated)continue;
             foreach(var s in c.Scouts)
             {
                 if(s.Remaining>0)

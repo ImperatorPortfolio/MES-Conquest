@@ -13,13 +13,15 @@ namespace Conquest
     }
     internal struct CampaignWar
     {
-        public long Id,Attacker,Defender,ObjectiveId;
+        public long Id,Attacker,Defender,ObjectiveId,Winner;
+        public int AttackerCaptures,DefenderCaptures,ObjectiveSecuredHour;
+        public string Outcome;
         public int StartHour,EndHour,LastOperationHour;
         public Vector3D Objective;
         public string Cause,ObjectiveName;
         public bool Active {get{return EndHour==0;}}
         public string AuditLine()
-        {return "war="+Id+" attacker="+Attacker+" defender="+Defender+" start="+StartHour+" end="+EndHour+" lastOperation="+LastOperationHour+" objective="+ObjectiveId+" cause="+Cause;}
+        {return "war="+Id+" attacker="+Attacker+" defender="+Defender+" start="+StartHour+" end="+EndHour+" lastOperation="+LastOperationHour+" objective="+ObjectiveId+" cause="+Cause+" captures="+AttackerCaptures+","+DefenderCaptures+" objectiveSecured="+ObjectiveSecuredHour+" winner="+Winner+" outcome="+Outcome;}
     }
     // Owns bilateral agreements, evidence and formal war lifecycle. Relations
     // are attitudes; only an active war authorizes offensive movement.
@@ -36,7 +38,7 @@ namespace Conquest
         public static bool Access(CampaignState s,int a,int b){return a==b||s.Relations[a,b]>0||War(s,a,b)!=0;}
         public static int SlotIndex(CampaignState s,int slot)
         {for(int i=0;i<s.Colonies.Count;i++)if(s.Colonies[i].Slot==slot)return i;return -1;}
-        public static bool IsSortie(MilitaryFormation f){return f.Order==FormationOrder.Expedition||f.Order==FormationOrder.ExpeditionGuard;}
+        public static bool IsSortie(MilitaryFormation f){return f.Order==FormationOrder.Expedition||f.Order==FormationOrder.ExpeditionGuard||f.Order==FormationOrder.Battle&&f.MissionWar!=0;}
         public static void NoteOperation(CampaignState s,long id)
         {var w=s.Wars[(int)id-1];w.LastOperationHour=s.Hour;s.Wars[(int)id-1]=w;}
         // Called only by actual sensor observations: exact trespass plus a
@@ -75,6 +77,7 @@ namespace Conquest
         // For starter caps, maximize the centre dot along the minor arc.
         private static bool Crosses(ForecastFrontier h,Vector3D from,Vector3D to)
         {
+            if(h.IsEmpty)return false;
             if(h.Contains(from)||h.Contains(to))return true;
             if(h.IsCap)
             {
@@ -131,7 +134,7 @@ namespace Conquest
             for(int j=0;j<n;j++)
             {
                 results[j]=new Assessment{Strength=strength,ReadyStrength=ready,Net=cap.Income-cap.Upkeep,Reserve=reserve,Funded=funded,Sustainable=sustainable};
-                if(j==actor||!Knows(c,s.Colonies[j].Id)||!Knows(s.Colonies[j],c.Id))continue;
+                if(c.Defeated||s.Colonies[j].Defeated||j==actor||!Knows(c,s.Colonies[j].Id)||!Knows(s.Colonies[j],c.Id))continue;
                 long id=War(s,actor,j);
                 if(id!=0)
                 {
@@ -142,7 +145,7 @@ namespace Conquest
                 any|=relevant[j];
             }
             if(!any||strength==0)return results;
-            double rangeCos=Math.Cos(Math.Min(Math.PI,MilitaryFormation.Speed*((MilitaryFormation.Endurance-2)/2)/radius));
+            double rangeCos=Math.Cos(Math.Min(Math.PI,MilitaryFormation.Speed*((MilitaryFormation.Endurance-4)/2)/radius));
             foreach(var sight in c.Knowledge.Observations())
             {
                 if(sight.Kind!=SightingKind.Installation||s.Hour-sight.Hour>ReconnaissanceSystem.RefreshHours)continue;
@@ -173,7 +176,7 @@ namespace Conquest
             for(int i=0;i<n;i++)for(int j=i+1;j<n;j++)
             {
                 var a=s.Colonies[i];var b=s.Colonies[j];
-                if(!Knows(a,b.Id)||!Knows(b,a.Id))continue;
+                if(a.Defeated||b.Defeated||!Knows(a,b.Id)||!Knows(b,a.Id))continue;
                 long id=War(s,i,j);var ab=s.Grievances[i,j];var ba=s.Grievances[j,i];
                 int p=ab.At(s.Hour),q=ba.At(s.Hour);
                 var x=assessments[i][j];var y=assessments[j][i];
@@ -181,17 +184,18 @@ namespace Conquest
                 {
                     var w=s.Wars[(int)id-1];
                     bool quiet=s.Hour-Math.Max(w.LastOperationHour,Math.Max(ab.LastHour,ba.LastHour))>=24;
-                    bool wantsA=(!x.Sustainable||x.Objective==null)&&p<24;
-                    bool wantsB=(!y.Sustainable||y.Objective==null)&&q<24;
+                    bool secured=w.ObjectiveSecuredHour>0;
+                    bool wantsA=(!x.Sustainable||x.Objective==null||secured&&w.Attacker==a.Id)&&p<24;
+                    bool wantsB=(!y.Sustainable||y.Objective==null||secured&&w.Attacker==b.Id)&&q<24;
                     bool deployed=false;
                     foreach(var f in a.Forces)if(f.MissionWar==id&&IsSortie(f)){deployed=true;break;}
                     foreach(var f in b.Forces)if(f.MissionWar==id&&IsSortie(f)){deployed=true;break;}
                     if(quiet&&wantsA&&wantsB&&!deployed)
                     {
-                        w.EndHour=s.Hour;s.Wars[(int)id-1]=w;s.WarIds[i,j]=s.WarIds[j,i]=0;
+                        w.EndHour=s.Hour;w.Outcome=secured?"Objective settlement":"Negotiated peace";w.Winner=secured?w.Attacker:0;s.Wars[(int)id-1]=w;s.WarIds[i,j]=s.WarIds[j,i]=0;
                         s.Relations[i,j]=s.Relations[j,i]=0;s.TruceUntil[i,j]=s.TruceUntil[j,i]=s.Hour+72;fronts[i]--;fronts[j]--;
-                        s.Record(CampaignEventKind.PeaceAgreed,a,b,subject:id,location:w.Objective,detail:"Mutual lack of sustainable objectives");
-                        s.Decisions.Add(a.Tag+"/"+b.Tag+" PEACE war="+id+" mutual consent; quiet and no viable objective/funding");
+                        s.Record(CampaignEventKind.PeaceAgreed,a,b,subject:id,location:w.Objective,detail:secured?"Declared objective secured; opponent consents to settlement":"Mutual lack of sustainable objectives");
+                        s.Decisions.Add(a.Tag+"/"+b.Tag+" PEACE war="+id+" mutual consent; outcome="+w.Outcome);
                     }
                     continue;
                 }
@@ -229,7 +233,7 @@ namespace Conquest
         private double Utility(CampaignState s,int i,int j,Assessment a,int pressure,int fronts,bool declared)
         {
             var c=s.Colonies[i];var other=s.Colonies[j];
-            if(declared||a.Objective==null||!a.Funded||a.Net<=0||a.ReadyStrength<=0)return 0;
+            if(c.Defeated||other.Defeated||declared||a.Objective==null||!a.Funded||a.Net<=0||a.ReadyStrength<=0)return 0;
             bool raider=c.Doctrine.Name=="Raider"&&s.Relations[i,j]<0;
             if(pressure<24&&!raider)return 0;
             // Do not open an additional front without proportionate available force.

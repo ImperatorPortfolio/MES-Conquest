@@ -9,6 +9,7 @@ namespace Conquest
     internal sealed class CampaignColony
     {
         public int Slot,SiteCursor;
+        public bool Defeated;
         public double PlanetRadius;
         public readonly List<Installation> Assets=new List<Installation>();
         public readonly List<MilitaryFormation> Forces=new List<MilitaryFormation>();
@@ -26,7 +27,7 @@ namespace Conquest
         public string FrontierStatus="Awaiting first decision";
         public CampaignColony Copy()
         {
-            var copy=new CampaignColony(Knowledge.Copy()){Doctrine=Doctrine,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
+            var copy=new CampaignColony(Knowledge.Copy()){Doctrine=Doctrine,Defeated=Defeated,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
                 SiteCursor=SiteCursor,PlanetRadius=PlanetRadius,
                 Holding=Holding,PendingHolding=PendingHolding,FrontierStatus=FrontierStatus};
             Array.Copy(SurveyCompleted,copy.SurveyCompleted,SurveyCompleted.Length);
@@ -54,16 +55,19 @@ namespace Conquest
         public long[,] WarIds;
         public BorderGrievance[,] Grievances;
         public readonly List<CampaignWar> Wars=new List<CampaignWar>();
-        public CampaignState(int hour,long seed,double planetRadius)
-        {Hour=hour;Seed=seed;PlanetRadius=planetRadius;}
+        public readonly BattleHistory Battles;
+        public readonly Dictionary<long,int> ActiveBattles=new Dictionary<long,int>();
+        public CampaignState(int hour,long seed,double planetRadius,BattleHistory battles=null)
+        {Hour=hour;Seed=seed;PlanetRadius=planetRadius;Battles=battles??new BattleHistory();}
         public CampaignState Next()
         {
-            var next=new CampaignState(checked(Hour+1),Seed,PlanetRadius);next.NextAssetId=NextAssetId;
+            var next=new CampaignState(checked(Hour+1),Seed,PlanetRadius,Battles.Copy());next.NextAssetId=NextAssetId;
             foreach(var c in Colonies)next.Colonies.Add(c.Copy());
             int n=Colonies.Count;next.Relations=new int[n,n];next.TruceUntil=new int[n,n];next.WarIds=new long[n,n];next.Grievances=new BorderGrievance[n,n];
             for(int i=0;i<n;i++)for(int j=0;j<n;j++)
             {next.Relations[i,j]=Relations[i,j];next.TruceUntil[i,j]=TruceUntil[i,j];next.WarIds[i,j]=WarIds[i,j];next.Grievances[i,j]=Grievances[i,j];}
             foreach(var w in Wars)next.Wars.Add(w);
+            foreach(var pair in ActiveBattles)next.ActiveBattles.Add(pair.Key,pair.Value);
             return next;
         }
         public void Record(CampaignEventKind kind,CampaignColony actor=null,CampaignColony target=null,

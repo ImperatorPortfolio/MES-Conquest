@@ -66,9 +66,9 @@ namespace Conquest
                 {
                     var w=s.Wars[id];var a=s.Colonies[DiplomacySystem.Index(s,w.Attacker)];var b=s.Colonies[DiplomacySystem.Index(s,w.Defender)];
                     Color color=w.Active?Hostile:ConquestCanvas.Muted;
-                    c.ListRow(row,"#"+w.Id+" "+a.Tag+" vs "+b.Tag+" / "+(w.Active?"WAR":"PEACE"),color,false);
+                    c.ListRow(row,"#"+w.Id+" "+a.Tag+" vs "+b.Tag+" / "+(w.Active?"WAR":w.Outcome??"PEACE"),color,false);
                     c.Text(w.Cause,row.X+.01f,row.Y+.023f,row.W-.033f,.52f,color);
-                    c.Text(w.ObjectiveName+" | "+((w.Active?s.Hour:w.EndHour)-w.StartHour)+"h",row.X+.01f,row.Y+.040f,row.W-.033f,.48f,ConquestCanvas.Muted);
+                    c.Text(w.ObjectiveName+" | "+((w.Active?s.Hour:w.EndHour)-w.StartHour)+"h | Captures "+w.AttackerCaptures+"/"+w.DefenderCaptures,row.X+.01f,row.Y+.040f,row.W-.033f,.48f,ConquestCanvas.Muted);
                 }
                 else
                 {

@@ -10,12 +10,14 @@ namespace Conquest
         public readonly Vector3D Centre;
         public readonly Vector3D[] Points,Normals;
         public readonly double Radius, CosRadius, Area;
-        public bool IsCap {get{return Points.Length==0;}}
+        public bool IsEmpty {get{return Radius==0;}}
+        public bool IsCap {get{return Points.Length==0&&!IsEmpty;}}
         private ForecastFrontier(Vector3D centre,Vector3D[] points,Vector3D[] normals,double radius,double area,double planetRadius)
         {
             Centre=centre;Points=points;Normals=normals;Radius=radius;Area=area;
             CosRadius=Math.Cos(radius/planetRadius);
         }
+        public static ForecastFrontier Empty(Vector3D centre,double radius){return new ForecastFrontier(centre,new Vector3D[0],new Vector3D[0],0,0,radius);}
         public static ForecastFrontier Starter(Vector3D centre,double radius)
         {
             double claim=CampaignData.StarterRadius;
@@ -56,6 +58,7 @@ namespace Conquest
         }
         public bool Contains(Vector3D d)
         {
+            if(IsEmpty)return false;
             if(Vector3D.Dot(Centre,d)<CosRadius-1e-9)return false;
             foreach(var n in Normals)if(Vector3D.Dot(n,d)< -1e-9)return false;
             return true;
@@ -63,6 +66,7 @@ namespace Conquest
         public bool Encloses(ForecastFrontier old,double radius)
         {
             if(Area<=old.Area+.1)return false;
+            if(old.IsEmpty)return true;
             if(old.IsCap)
             {
                 double threshold=Math.Sin(old.Radius/radius);
@@ -92,6 +96,7 @@ namespace Conquest
         }
         public bool Disjoint(ForecastFrontier other,double radius,double clearance)
         {
+            if(IsEmpty||other.IsEmpty)return true;
             if(Distance(Centre,other.Centre,radius)>=Radius+other.Radius+clearance)return true;
             // Conservative spherical separating-plane test. Never grant a claim
             // merely because its vertices miss another polygon.
