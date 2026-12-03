@@ -8,6 +8,9 @@ namespace Conquest
         public int Version = 1;
         public long PlanetId;
         public double Radius, CentreX, CentreY, CentreZ;
+        public bool VictoryObjectivesInitialized, VictoryAchieved;
+        public int VictoryObjectiveCount, VictoryControlledCount, VictoryUnassignedCount;
+        public string VictoryWinner = "";
         public List<TerritoryRecord> Territories = new List<TerritoryRecord>();
     }
 
@@ -18,6 +21,7 @@ namespace Conquest
         public long FactionId;
         public string AssignedTag = "";
         public bool PrimaryEnemy, StrategicHeadquarters, HasHeadquarters;
+        public bool VictoryObjective;
         public double HqX, HqY, HqZ;
         public long HqSurveyAttempts; // Additive cursor for resumable missing-site surveys.
         // Additive fields: older Stage 01 saves default to dormant.

@@ -26,6 +26,10 @@ namespace Conquest
         private bool hqStreamingFailed;
         private BorderRenderer renderer;
         private PlanetMapWindow window;
+        private PlanetGeography geography;
+        private CampaignVictory victory;
+        private VictoryWindow victoryWindow;
+        private bool requestedVictory;
         private string state = "Waiting";
         private bool loaded, failed, ready, chatAttached, requestedMap, firstUpdate;
         private bool rendererFailed, mapFailed;
@@ -123,7 +127,9 @@ namespace Conquest
                 }
             }
             catch (Exception ex) { Fail(ex); return; }
-            if (requestedMap) OpenMapWhenPossible();
+            if (geography != null) geography.Step(128);
+            if (requestedVictory) OpenVictoryWhenPossible();
+            else if (requestedMap) OpenMapWhenPossible();
             if (capture != null && !captureFailed && frame % 60 == 0)
             {
                 try { capture.Update(player.GetPosition(),
@@ -133,6 +139,8 @@ namespace Conquest
             }
             if (frame % 60 == 0)
             {
+                try { EvaluateVictory(); }
+                catch (Exception ex) { Fail(ex); return; }
                 try
                 {
                     foreach (var record in data.Territories)
@@ -162,6 +170,8 @@ namespace Conquest
             capture = new HeadquartersCapture(data, factions, Log, Say);
             planner = new HeadquartersPlanner(planet, geometry, data.Territories, Log, Say);
             if (planner.Complete) planner = null;
+            geography = new PlanetGeography(planet, Log);
+            victory = new CampaignVictory(data, factions);
             ready = true; state = "Ready";
             if (planner != null) Log("HQ survey started/resumed for missing assigned territories.");
             Log("READY territories=" + data.Territories.Count + " arcs=" + geometry.Borders.Count);
@@ -170,6 +180,31 @@ namespace Conquest
                     " | HQ=" + r.HasHeadquarters + " | PRIMARY=" + r.PrimaryEnemy + " | STRATEGIC=" + r.StrategicHeadquarters);
             MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+F9 map | /cq border for test GPS", 8000, "Green");
             Say("Earth ready. " + factions.Shortfall() + ". /cq diag for health.");
+            EvaluateVictory();
+        }
+
+        private void EvaluateVictory()
+        {
+            if (victory == null || !victory.Evaluate()) return;
+            const string message = "EARTHLIKE CONQUEST COMPLETE";
+            Log(message + " | " + data.VictoryWinner + " | objectives=" + data.VictoryObjectiveCount);
+            Say(message + " | " + data.VictoryWinner);
+            MyAPIGateway.Utilities.ShowNotification(message, 15000, "Green");
+            requestedVictory = true;
+        }
+
+        private void OpenVictoryWhenPossible()
+        {
+            if (MyAPIGateway.Gui == null || MyAPIGateway.Gui.ChatEntryVisible ||
+                MyAPIGateway.Gui.IsCursorVisible || (window != null && window.IsOpen)) return;
+            requestedVictory = false;
+            try
+            {
+                if (victoryWindow == null) victoryWindow = new VictoryWindow(data);
+                if (!victoryWindow.IsOpen) victoryWindow.Open();
+                if (!victoryWindow.IsOpen) Say("Victory screen unavailable; use /cq victory to review.");
+            }
+            catch (Exception ex) { Log("VICTORY SCREEN FAILED " + ex); Say("Victory recorded. /cq victory to review."); }
         }
 
         public override void HandleInput()
@@ -201,6 +236,12 @@ namespace Conquest
                 switch (cmd)
                 {
                     case "map": RequestMap(); break;
+                    case "victory":
+                        if (!ready) { Diagnostics(); break; }
+                        if (data.VictoryAchieved) requestedVictory = true;
+                        else Say("Campaign in progress: " + victory.Secured + "/" + victory.Objectives +
+                            " objectives captured | hostile=" + victory.Hostile + " | missing=" + victory.Missing);
+                        break;
                     case "diag": case "status": Diagnostics(); break;
                     case "walls": ToggleBorders(); break;
                     case "border": MarkNearestBorder(); break;
@@ -221,7 +262,7 @@ namespace Conquest
                         { planner = null; Say("No eligible missing HQs to survey. Existing HQs and captures are unchanged."); }
                         else Say("HQ survey resumed from saved progress. Existing HQs and captures are unchanged.");
                         break;
-                    default: Say("/cq map | diag | walls | border | hq [01-08|clear] | hqs | resurvey. Ctrl+Shift+F7 HQ, F8 walls, F9 map, F10 diag."); break;
+                    default: Say("/cq map | diag | walls | border | hq [01-08|clear] | hqs | resurvey | victory. Ctrl+Shift+F7 HQ, F8 walls, F9 map, F10 diag."); break;
                 }
             }
             catch (Exception ex) { Log("COMMAND FAILED " + ex); Say("Command failed: " + ex.Message); }
@@ -243,7 +284,9 @@ namespace Conquest
             requestedMap = false;
             try
             {
-                if (window == null) window = new PlanetMapWindow(data, geometry, factions, PlayerDirection);
+                if (window == null) window = new PlanetMapWindow(data, geometry, factions, geography, victory, PlayerDirection);
+                // An early map opening must not pause its still-running terrain survey.
+                window.PausesGameInSinglePlayer = !geography.Pending;
                 window.Open();
                 if (!window.IsOpen) { mapFailed = true; Say("Native map open rejected. See log."); Log("MAP REJECTED"); }
             }
@@ -448,7 +491,9 @@ namespace Conquest
                 " | pending=" + (renderer == null ? 0 : renderer.PendingSegments) +
                 " | quads=" + (renderer == null ? 0 : renderer.DrawnQuads) +
                 " | border sign=" + (renderer != null && renderer.SignDrawn) +
-                " | map failed=" + mapFailed + " | map drawn=" + (window != null && window.HasDrawn);
+                " | map failed=" + mapFailed + " | map drawn=" + (window != null && window.HasDrawn) +
+                " | geography=" + (geography == null ? "waiting" : geography.Status) +
+                " | victory=" + (data == null ? "waiting" : data.VictoryAchieved ? "COMPLETE" : "active");
             Log("HEALTH " + text + " | " + render);
             Say(text); Say(render); Say(factions.Shortfall());
         }
@@ -486,6 +531,8 @@ namespace Conquest
         {
             ready = false;
             if (window != null && window.IsOpen) window.CloseNow();
+            if (victoryWindow != null && victoryWindow.IsOpen) victoryWindow.CloseNow();
+            if (geography != null) geography.Dispose();
             if (chatAttached) MyAPIGateway.Utilities.MessageEntered -= Chat;
             if (renderer != null) renderer.Clear();
             if (capture != null) capture.Stop();

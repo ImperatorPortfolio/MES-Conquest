@@ -13,6 +13,8 @@ namespace Conquest
         private readonly CampaignData data;
         private readonly SphericalTerritories geometry;
         private readonly FactionRegistry factions;
+        private readonly PlanetGeography geography;
+        private readonly CampaignVictory victory;
         private readonly Func<Vector3D> playerDirection;
         private readonly List<Run> runs = new List<Run>();
         private readonly List<Run> borders = new List<Run>();
@@ -23,18 +25,17 @@ namespace Conquest
         public bool HasDrawn { get; private set; }
 
         public PlanetMapWindow(CampaignData data, SphericalTerritories geometry, FactionRegistry factions,
-            Func<Vector3D> playerDirection) : base("Conquest.EarthMap")
+            PlanetGeography geography, CampaignVictory victory, Func<Vector3D> playerDirection) : base("Conquest.EarthMap")
         {
             this.data = data; this.geometry = geometry; this.factions = factions; this.playerDirection = playerDirection;
+            this.geography = geography; this.victory = victory;
             EnabledBackgroundFade = true; CloseOnEscape = true; DrawMouseCursor = true;
             PausesGameInSinglePlayer = true;
             var cells = new int[Width, Height];
             for (int y = 0; y < Height; y++)
             for (int x = 0; x < Width; x++)
             {
-                double lat = Math.PI / 2 - (y + 0.5) * Math.PI / Height;
-                double lon = (x + 0.5) * 2 * Math.PI / Width - Math.PI;
-                cells[x, y] = geometry.Classify(new Vector3D(Math.Cos(lat) * Math.Cos(lon), Math.Sin(lat), Math.Cos(lat) * Math.Sin(lon)));
+                cells[x, y] = geometry.Classify(PlanetMapProjection.Direction((x + .5) / Width, (y + .5) / Height));
             }
             for (int y = 0; y < Height; y++)
             {
@@ -71,9 +72,8 @@ namespace Conquest
 
         private Vector2 Project(Vector3D d)
         {
-            d = Vector3D.Normalize(d);
-            return new Vector2(X + W * (float)((Math.Atan2(d.Z, d.X) + Math.PI) / (2 * Math.PI)),
-                Y + H * (float)((Math.PI / 2 - Math.Asin(Math.Max(-1, Math.Min(1, d.Y)))) / Math.PI));
+            Vector2 uv = PlanetMapProjection.Coordinates(d);
+            return new Vector2(X + W * uv.X, Y + H * uv.Y);
         }
 
         protected override void OnDraw(float transitionAlpha)
@@ -85,11 +85,20 @@ namespace Conquest
                 MyLog.Default.WriteLineAndConsole("[MES-Conquest] MAP FIRST DRAW");
             }
             Rect(.035f, .045f, .93f, .91f, new Color(12, 21, 30));
-            Text("CONQUEST / EARTHLIKE", .06f, .065f, .88f, 1.15f, Color.White);
-            Text("POLITICAL MAP   |   8 REGIONS   |   HQ proximity streaming", .06f, .115f, .88f, .68f, new Color(174, 192, 204));
+            Text(data.VictoryAchieved ? "CONQUEST / EARTHLIKE — CAMPAIGN COMPLETE" : "CONQUEST / EARTHLIKE",
+                .06f, .065f, .88f, 1.05f, data.VictoryAchieved ? new Color(224,190,115) : Color.White);
+            Text(geography.Status + " | Objectives " + victory.Secured + "/" + victory.Objectives +
+                " | Hostile " + victory.Hostile, .06f, .115f, .88f, .65f, new Color(174, 192, 204));
+            if (geography.Ready)
+                MyScreenSpaceSprite.Draw(geography.Texture.MaterialId, new Vector2(X,Y), new Vector2(W,H),
+                    Color.White * alpha, Align, 0, MyScreenSpaceLayer.BelowHud);
             foreach (Run run in runs)
+            {
+                Relation relation = factions.Relationship(data.Territories[run.Territory]);
+                float opacity = geography.Ready ? (relation == Relation.Unassigned ? .08f : .27f) : .82f;
                 Rect(X + W * run.X / Width, Y + H * run.Y / Height, W * run.Length / Width, H / Height,
-                    FactionRegistry.PoliticalColor(factions.Relationship(data.Territories[run.Territory])) * .82f);
+                    FactionRegistry.PoliticalColor(relation) * opacity);
+            }
             foreach (Run run in borders)
                 Rect(X + W * run.X / Width, Y + H * run.Y / Height, W / Width, H / Height, new Color(22, 35, 44));
             for (int i = 0; i < data.Territories.Count; i++)
