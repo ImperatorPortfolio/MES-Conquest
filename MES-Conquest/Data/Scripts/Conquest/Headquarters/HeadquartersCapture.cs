@@ -15,6 +15,8 @@ namespace Conquest
     internal sealed class HeadquartersCapture
     {
         public const string CoreSubtype = "CQ_LargeControlCore";
+        public const string BatteryCoreSubtype = "CQ_LargeBatteryControlCore";
+        private const int InstallRevision = 2;
         private const string MarkerDescription = "MES-Conquest active HQ capture objective";
         private readonly CampaignData data;
         private readonly FactionRegistry factions;
@@ -29,9 +31,10 @@ namespace Conquest
         { this.data = data; this.factions = factions; this.log = log; this.say = say; }
 
         private static bool IsCore(IMySlimBlock block)
-        { return block != null && block.BlockDefinition.Id.SubtypeName == CoreSubtype; }
+        { return block != null && (block.BlockDefinition.Id.SubtypeName == CoreSubtype ||
+            block.BlockDefinition.Id.SubtypeName == BatteryCoreSubtype); }
 
-        public void Update(Vector3D position, long identity)
+        public void Update(Vector3D position, Vector3D observer, long identity)
         {
             tick++;
             TerritoryRecord target = null;
@@ -47,7 +50,7 @@ namespace Conquest
                 if (r.HqBlocked && r.CapturePendingBy == 0) continue;
                 if (!r.CoreInstalled)
                 {
-                    if (r.CoreInstallFailed) continue;
+                    if (r.CoreInstallFailed && r.CoreInstallRevision >= InstallRevision) continue;
                     if (!Install(r, grid)) continue;
                 }
                 var core = grid.GetCubeBlock(new Vector3I(r.CoreX, r.CoreY, r.CoreZ));
@@ -57,15 +60,15 @@ namespace Conquest
                     FinishPending(r, grid, core);
                     continue;
                 }
-                if (factions.Relationship(r) != Relation.Hostile) continue;
                 Vector3D point = core.FatBlock.GetPosition();
-                double distance = Vector3D.DistanceSquared(position, point);
+                double distance = Vector3D.DistanceSquared(observer, point);
                 if (distance < nearest)
                 { nearest = distance; target = r; markerPosition = point; }
+                if (factions.Relationship(r) != Relation.Hostile) continue;
                 if (core.OwnerId != identity || !core.IsFullIntegrity || !core.FatBlock.IsFunctional) continue;
                 // The native grind-and-reweld ownership mechanic is the proof of capture.
                 // Require the actual engineer, not a spectator camera, near the objective.
-                if (distance > 50 * 50) continue;
+                if (Vector3D.DistanceSquared(position, point) > 50 * 50) continue;
                 r.CapturePendingBy = identity;
                 var faction = MyAPIGateway.Session.Factions.TryGetPlayerFaction(identity);
                 r.CapturePendingFaction = faction == null ? 0 : faction.FactionId;
@@ -81,62 +84,102 @@ namespace Conquest
 
         private bool Install(TerritoryRecord r, IMyCubeGrid grid)
         {
-            // Recover an already-added core if a save occurred between placement and registration.
-            blocks.Clear(); grid.GetBlocks(blocks, b => IsCore(b) || b.FatBlock is IMyRemoteControl);
-            IMySlimBlock existing = null, remote = null;
-            int cores = 0, remotes = 0;
+            // Recover a unique existing core, even if other native remotes remain.
+            blocks.Clear();
+            grid.GetBlocks(blocks, b => IsCore(b) || b.FatBlock is IMyRemoteControl || b.FatBlock is IMyBatteryBlock);
+            IMySlimBlock existing = null;
+            int cores = 0, remotes = 0, batteries = 0;
             foreach (var block in blocks)
             {
                 if (IsCore(block)) { existing = block; cores++; }
-                else { remote = block; remotes++; }
+                else if (block.FatBlock is IMyRemoteControl) remotes++;
+                else if (block.FatBlock is IMyBatteryBlock) batteries++;
             }
-            if (cores == 1 && remotes == 0)
+            if (cores > 1) { FailInstall(r, "multiple existing capture cores"); return false; }
+            if (cores == 1)
             {
-                var existingOwner = MyAPIGateway.Session.Factions.TryGetPlayerFaction(existing.OwnerId);
-                if (existingOwner == null || existingOwner.FactionId != r.FactionId)
-                { FailInstall(r, "unregistered core has unexpected ownership"); return false; }
+                if (!NpcOwned(existing, r)) { FailInstall(r, "unregistered core has unexpected ownership"); return false; }
                 Register(r, existing); return true;
             }
-            if (cores != 0 || remotes != 1 || remote.FatBlock == null ||
-                remote.FatBlock.Min != remote.FatBlock.Max || grid.WillRemoveBlockSplitGrid(remote))
-            { FailInstall(r, "expected exactly one replaceable single-cell remote control"); return false; }
-            var owner = MyAPIGateway.Session.Factions.TryGetPlayerFaction(remote.OwnerId);
-            if (owner == null || owner.FactionId != r.FactionId)
-            { FailInstall(r, "remote control not owned by the registered NPC faction"); return false; }
-            var original = remote.GetObjectBuilder(true);
-            // Fresh builder: do not inherit waypoint, toolbar or drone AI state.
-            var replacement = new MyObjectBuilder_RemoteControl {
-                SubtypeName = CoreSubtype,
-                Min = original.Min,
-                BlockOrientation = original.BlockOrientation,
-                ColorMaskHSV = original.ColorMaskHSV,
-                Owner = original.Owner,
-                BuiltBy = original.BuiltBy,
-                ShareMode = original.ShareMode,
-                BuildPercent = 1f,
-                IntegrityPercent = 1f
-            };
+
+            // Stable ordering, remote first, then ordinary one-cell vanilla battery.
+            // Never replace a block belonging to a player or split the grid.
+            blocks.Sort((a, b) => {
+                int c = a.Position.X.CompareTo(b.Position.X);
+                if (c != 0) return c;
+                c = a.Position.Y.CompareTo(b.Position.Y);
+                return c != 0 ? c : a.Position.Z.CompareTo(b.Position.Z);
+            });
+            IMySlimBlock source = null;
+            bool battery = false;
+            for (int pass = 0; pass < 2 && source == null; pass++)
+            {
+                foreach (var block in blocks)
+                {
+                    bool isBattery = block.FatBlock is IMyBatteryBlock;
+                    if (pass == 0 ? !(block.FatBlock is IMyRemoteControl) :
+                        !isBattery || block.BlockDefinition.Id.SubtypeName != "LargeBlockBatteryBlock") continue;
+                    if (block.FatBlock == null || block.FatBlock.Min != block.FatBlock.Max ||
+                        !NpcOwned(block, r) || grid.WillRemoveBlockSplitGrid(block)) continue;
+                    source = block; battery = isBattery; break;
+                }
+            }
+            if (source == null)
+            {
+                FailInstall(r, "no safe NPC-owned one-cell remote or standard battery; remotes=" + remotes + " batteries=" + batteries);
+                return false;
+            }
+
+            var original = source.GetObjectBuilder(true);
+            MyObjectBuilder_CubeBlock replacement;
+            if (battery)
+            {
+                // Preserve original charge, mode and Enabled fields with the native battery builder.
+                replacement = source.GetObjectBuilder(true);
+                if (!(replacement is MyObjectBuilder_BatteryBlock))
+                { FailInstall(r, "battery builder type mismatch"); return false; }
+                replacement.SubtypeName = BatteryCoreSubtype;
+            }
+            else
+            {
+                replacement = new MyObjectBuilder_RemoteControl {
+                    SubtypeName = CoreSubtype,
+                    Min = original.Min,
+                    BlockOrientation = original.BlockOrientation,
+                    ColorMaskHSV = original.ColorMaskHSV,
+                    Owner = original.Owner,
+                    BuiltBy = original.BuiltBy,
+                    ShareMode = original.ShareMode
+                };
+            }
+            replacement.EntityId = 0;
+            replacement.BuildPercent = original.BuildPercent;
+            replacement.IntegrityPercent = original.IntegrityPercent;
             MyCubeBlockDefinition definition;
-            if (!MyDefinitionManager.Static.TryGetCubeBlockDefinition(new MyDefinitionId(replacement.TypeId, CoreSubtype), out definition) ||
+            if (!MyDefinitionManager.Static.TryGetCubeBlockDefinition(new MyDefinitionId(replacement.TypeId, replacement.SubtypeName), out definition) ||
                 definition == null || definition.Size != Vector3I.One)
-            { FailInstall(r, "capture core definition missing or not one cell"); return false; }
-            Vector3I cell = remote.Position;
+            { FailInstall(r, "capture core definition missing or not one cell: " + replacement.SubtypeName); return false; }
+            Vector3I cell = source.Position;
+            string sourceType = source.BlockDefinition.Id.SubtypeName;
             try
             {
-                grid.RemoveBlock(remote, true);
+                grid.RemoveBlock(source, true);
                 var added = grid.AddBlock(replacement, false);
-                if (!IsCore(added) || added.FatBlock == null || added.Position != cell)
-                    throw new InvalidOperationException("replacement did not create the expected core");
+                if (!IsCore(added) || added.FatBlock == null || added.Position != cell || !NpcOwned(added, r))
+                    throw new InvalidOperationException("replacement did not create the expected NPC core");
                 var control = added.FatBlock as IMyRemoteControl;
                 if (control != null) control.SetAutoPilotEnabled(false);
                 var terminal = added.FatBlock as IMyTerminalBlock;
                 if (terminal != null) terminal.CustomName = "CONQUEST - HQ Control Core";
                 Register(r, added);
+                log("HQ " + r.Id + " replaced " + sourceType + " with " + replacement.SubtypeName);
                 return true;
             }
             catch (Exception ex)
             {
-                // Never overwrite an occupied cell. Restore original remote if placement failed.
+                var current = grid.GetCubeBlock(cell);
+                // Remove only the core we just attempted to install, not unrelated blocks.
+                if (IsCore(current)) grid.RemoveBlock(current, true);
                 if (grid.GetCubeBlock(cell) == null)
                 {
                     original.EntityId = 0;
@@ -147,16 +190,22 @@ namespace Conquest
             }
         }
 
+        private static bool NpcOwned(IMySlimBlock block, TerritoryRecord r)
+        {
+            var owner = MyAPIGateway.Session.Factions.TryGetPlayerFaction(block.OwnerId);
+            return owner != null && owner.FactionId == r.FactionId && owner.IsEveryoneNpc();
+        }
+
         private void Register(TerritoryRecord r, IMySlimBlock block)
         {
-            r.CoreInstalled = true; r.CoreX = block.Position.X; r.CoreY = block.Position.Y; r.CoreZ = block.Position.Z;
+            r.CoreInstalled = true; r.CoreInstallFailed = false; r.CoreInstallRevision = InstallRevision; r.CoreX = block.Position.X; r.CoreY = block.Position.Y; r.CoreZ = block.Position.Z;
             CampaignStorage.Save(data);
             log("HQ " + r.Id + " CORE REGISTERED cell=" + block.Position);
         }
 
         private void FailInstall(TerritoryRecord r, string reason)
         {
-            r.CoreInstallFailed = true;
+            r.CoreInstallFailed = true; r.CoreInstallRevision = InstallRevision;
             CampaignStorage.Save(data);
             log("HQ " + r.Id + " CORE INSTALL FAILED: " + reason);
             say("HQ " + r.Id + " capture core unavailable; see log.");
@@ -202,9 +251,16 @@ namespace Conquest
         private void UpdateMarker(long identity, TerritoryRecord target, Vector3D point)
         {
             int region = target == null ? 0 : target.Id;
-            if (markerIdentity == identity && markerRegion == region) return;
             var gps = MyAPIGateway.Session.GPS;
             if (gps == null) return;
+            if (markerIdentity == identity && markerRegion == region)
+            {
+                if (region == 0) return;
+                foreach (var item in gps.GetGpsList(identity))
+                    if (item.Description == MarkerDescription && item.ShowOnHud &&
+                        Vector3D.DistanceSquared(item.Coords, point) < 1) return;
+                // Marker removed, hidden or stale: recreate from the actual registered block.
+            }
             if (markerIdentity != 0)
                 foreach (var item in gps.GetGpsList(markerIdentity))
                     if (item.Description == MarkerDescription) gps.RemoveGps(markerIdentity, item.Hash);
@@ -220,7 +276,10 @@ namespace Conquest
                 if (existing.Hash == marker.Hash && existing.Description != MarkerDescription)
                 { log("Capture GPS conflict; personal marker retained."); return; }
             gps.AddGps(identity, marker);
-            say("Control Core located. Grind below ownership line, then weld until fully repaired and owned by you.");
+            log("HQ " + region + " CORE GPS " + point);
+            say(factions.Relationship(target) == Relation.Hostile ?
+                "Control Core located. Grind below ownership line, then weld until fully repaired and owned by you." :
+                "Control Core located. This territory is not hostile.");
         }
 
         public void Stop()

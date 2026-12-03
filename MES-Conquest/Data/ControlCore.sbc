@@ -46,5 +46,55 @@
       <PCU>25</PCU>
       <IsAirTight>true</IsAirTight>
     </Definition>
+    <Definition xsi:type="MyObjectBuilder_BatteryBlockDefinition">
+      <Id><TypeId>BatteryBlock</TypeId><SubtypeId>CQ_LargeBatteryControlCore</SubtypeId></Id>
+      <DisplayName>Conquest Battery Control Core</DisplayName>
+      <Description>HQ capture objective. Grind below the ownership line and reweld to claim.</Description>
+      <Icon>textures\darth_biomech\GUI\DarkMatterCoreL.dds</Icon>
+      <CubeSize>Large</CubeSize>
+      <BlockTopology>TriangleMesh</BlockTopology>
+      <Size x="1" y="1" z="1" />
+      <ModelOffset x="0" y="0" z="0" />
+      <Model>Models\darth_biomech\AI_core.mwm</Model>
+      <Components>
+        <Component Subtype="SteelPlate" Count="20" />
+        <Component Subtype="Construction" Count="10" />
+        <Component Subtype="Computer" Count="20" />
+        <Component Subtype="Motor" Count="4" />
+        <Component Subtype="SteelPlate" Count="5" />
+      </Components>
+      <CriticalComponent Subtype="Computer" Index="0" />
+      <MountPoints>
+        <MountPoint Side="Front" StartX="0" StartY="0" EndX="1" EndY="1" />
+        <MountPoint Side="Back" StartX="0" StartY="0" EndX="1" EndY="1" />
+        <MountPoint Side="Top" StartX="0" StartY="0" EndX="1" EndY="1" />
+        <MountPoint Side="Bottom" StartX="0" StartY="0" EndX="1" EndY="1" />
+        <MountPoint Side="Left" StartX="0" StartY="0" EndX="1" EndY="1" />
+        <MountPoint Side="Right" StartX="0" StartY="0" EndX="1" EndY="1" />
+      </MountPoints>
+      <PhysicsOption>Box</PhysicsOption>
+      <BuildProgressModels>
+        <Model BuildPercentUpperBound="0.24" File="Models\darth_biomech\AI_core_progress_01.mwm" />
+        <Model BuildPercentUpperBound="0.40" File="Models\darth_biomech\AI_core_progress_02.mwm" />
+        <Model BuildPercentUpperBound="0.50" File="Models\darth_biomech\AI_core_progress_03.mwm" />
+        <Model BuildPercentUpperBound="0.82" File="Models\darth_biomech\AI_core_progress_04.mwm" />
+        <Model BuildPercentUpperBound="0.85" File="Models\darth_biomech\AI_core_progress_05.mwm" />
+        <Model BuildPercentUpperBound="1.00" File="Models\darth_biomech\AI_core_progress_06.mwm" />
+      </BuildProgressModels>
+      <BlockPairName>CQ_BatteryControlCore</BlockPairName>
+      <EdgeType>Light</EdgeType>
+      <BuildTimeSeconds>20</BuildTimeSeconds>
+      <ResourceSourceGroup>Battery</ResourceSourceGroup>
+      <ResourceSinkGroup>BatteryBlock</ResourceSinkGroup>
+      <MaxPowerOutput>12</MaxPowerOutput>
+      <RequiredPowerInput>12</RequiredPowerInput>
+      <MaxStoredPower>3</MaxStoredPower>
+      <InitialStoredPowerRatio>0.3</InitialStoredPowerRatio>
+      <RechargeMultiplier>0.8</RechargeMultiplier>
+      <Public>true</Public>
+      <GuiVisible>true</GuiVisible>
+      <PCU>25</PCU>
+      <IsAirTight>true</IsAirTight>
+    </Definition>
   </CubeBlocks>
 </Definitions>

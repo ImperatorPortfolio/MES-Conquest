@@ -26,6 +26,7 @@ namespace Conquest
         public string HqBaseline = ""; // Legacy field retained for save compatibility.
         public string HqSnapshot = "";
         public bool CoreInstalled, CoreInstallFailed;
+        public int CoreInstallRevision;
         public int CoreX, CoreY, CoreZ;
         public long CapturedBy, CapturedFaction, CapturePendingBy, CapturePendingFaction;
         public string CapturedTag = "", CapturePendingTag = "";

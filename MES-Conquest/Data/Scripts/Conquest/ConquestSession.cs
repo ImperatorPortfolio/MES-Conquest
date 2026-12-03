@@ -125,7 +125,9 @@ namespace Conquest
             if (requestedMap) OpenMapWhenPossible();
             if (capture != null && !captureFailed && frame % 60 == 0)
             {
-                try { capture.Update(player.GetPosition(), player.IdentityId); }
+                try { capture.Update(player.GetPosition(),
+                    MyAPIGateway.Session.IsCameraUserControlledSpectator && MyAPIGateway.Session.Camera != null
+                        ? MyAPIGateway.Session.Camera.Position : player.GetPosition(), player.IdentityId); }
                 catch (Exception ex) { captureFailed = true; Log("CAPTURE FAILED " + ex); Say("HQ capture stopped; see log."); }
             }
             if (headquarters != null && !hqStreamingFailed && frame % 60 == 0)
