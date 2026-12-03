@@ -1,4 +1,4 @@
-# MES: Conquest — Core ruleset v0.4 (proposed)
+# MES: Conquest — Core ruleset v0.5 (proposed)
 Design draft for review; not an approved runtime specification. Inspired by Total War: Shogun 2.
 
 ## Campaign
@@ -52,6 +52,29 @@ Attack is an operation, not a single tick: commit available forces, travel, enga
 
 ## Frontiers and progression
 Physical military installations are the authoritative frontier control points. Ordered links between registered, operational, same-faction military outposts enclose a simple spherical polygon (four outposts form a quadrilateral, five a pentagon, etc.). Interior bases do not automatically become boundary vertices. The HQ is a strategic centre, not a mandatory boundary point. Economic installations alone do not claim land. Use a spherical cell graph only as a derived spatial index for adjacency, area, map rendering and conflict checks; never award cells independently of valid physical infrastructure. Expansion adds commissioned frontier outposts and explicitly replaces existing boundary links with valid links to the new point; enforce a configurable maximum link range, noncrossing edges and no unapproved overlap. Pending or failed construction grants no territory. Loss/capture of a control point invalidates affected links; reclose only via legal links between surviving points, otherwise affected control becomes unsecured/contested. Capturing one outpost does not transfer an entire colony; enemy occupation requires successful operations. Exact link range, starting layout and contested-control rules are provisional. Growth upgrades from small outpost to fortified base, industrial centre and shipyard; production requires the relevant installation and time. Losses permanently remove assets. Factions can collapse when they lose their last viable territorial/strategic holding. Planetary victory is control of the planet or a defined negotiated victory; system campaign aggregates planetary and orbital holdings, not just EarthLike.
+
+## Faction asset catalogue and progression
+Proposed faction-wide infrastructure caps, shared across planets rather than reset per body:
+
+| Installation category | Maximum | Tiers |
+|---|---:|---|
+| Headquarters | 1 | I–IV |
+| Frontier fort | 12 | I–IV |
+| Military base | 6 | I–IV |
+| Mining outpost | 16 | I–IV |
+| Refinery | 6 | I–IV |
+| Trading station | 4 | I–IV |
+| Industrial complex | 4 | I–IV |
+| Shipyard | 3 | I–IV |
+| Logistics depot | 6 | I–IV |
+
+Total proposed cap: 58 installations per faction. Frontier forts are the dedicated territorial vertices; military bases are separate regional force/logistics facilities, not additional frontier slots by default. The starter grant is one HQ and four tier-I frontier forts. Each category has a data-driven stable definition and four tiers with prefab variants, required infrastructure, price, duration, upkeep, production, personnel, equipment and support vehicle capacities. Upgrading keeps the same strategic asset ID, location, category and cap slot; do not spawn an additional independently owned asset. Persist commissioning and replacement progress; preserve physical ownership, condition and inventories according to a validated upgrade contract. Do not remove the last valid frontier point during an upgrade. Outfitting choices allocate limited equipment and support capacity rather than generating free units. Placement and strategic utility drive decisions; higher tier does not automatically annex more land.
+
+Caps count strategic assets regardless of physical residency; pending construction reserves a slot and decommissioning holds it until verified retirement. Captured infrastructure is accounted for under the receiving faction's ownership without deleting it to meet a cap; over-cap factions cannot commission additional assets in that category until compliant. Frontier relocation at the cap needs a strictly bounded, explicitly reserved replacement transaction (proposed one in-flight replacement fort per faction beyond the normal 12-fort limit). It cannot be used for independent expansion; commission replacement, commit valid links, safely retire the old fort, then release the reservation. Failed replacement leaves the original frontier intact; unsafe retirement blocks further replacements. This permits frontier relocation without requiring the destruction of an active boundary vertex first. All caps, tiers and replacement allowances are configurable proposals, not measured performance limits.
+
+## Persistent support vehicles and personnel
+Each purchased rover, fighter, transport, freighter, ship or crew allocation has a stable strategic identity, faction owner, type/loadout, assigned installation or operation, location/route, status, condition, inventory/cargo, fuel/ammunition and persistent physical grid or bot state as supported by the validated integration. Production and upkeep apply once; vehicles are not re-granted on every approach. A base tier supplies defined support slots, not free vehicles. Total mobile force size is bounded by faction/category limits, support capacity, treasury and maintenance. Reserve forces before deployment; a vehicle cannot be both stationed and assigned to another operation. Reassign or retire dependent vehicles explicitly if their home installation closes. Do not silently erase purchased assets.
+One asset ledger owns both strategic and physical identity. Distant assets advance strategic assignments without live grids; when the player's area or a relevant encounter becomes active, materialize the existing asset at its current valid location from its verified snapshot, or commission its purchased prefab exactly once. MES and AiEnabled execute approved physical activities within verified API capabilities; do not let unrelated encounter respawn rules replenish Conquest assets. Persist damage, losses, cargo, ownership and mission changes before unloading. No duplicate materialization, automatic repair, free ammunition, teleporting deployed vehicles back to their home base, or resurrection after destruction. Loaded encounters retain physical authority until safely reconciled. Use proximity hysteresis, bounded spawn/retirement queues, and global active-grid/bot/block budgets independent of per-faction strategic caps. Exact vehicle category limits, tier loadouts, physical residency budget and supported bot persistence require profiling and integration validation.
 
 ## Deconstruction and asset budgets
 Deconstruction is a normal concurrent project, with construction/salvage capacity and an explicit completion event. Before retiring a redundant frontier fort, commission and verify its replacements and atomically commit the expanded valid boundary; the retired fort must no longer be required by any holding, defensive or logistics assignment. Retain or repurpose strategically useful interior installations. Never dismantle an active boundary vertex before a valid replacement frontier is committed. A failed or cancelled expansion leaves the original frontier intact.
