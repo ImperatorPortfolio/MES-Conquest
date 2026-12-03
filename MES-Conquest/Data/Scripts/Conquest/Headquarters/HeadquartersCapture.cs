@@ -16,7 +16,7 @@ namespace Conquest
     {
         public const string CoreSubtype = "CQ_LargeControlCore";
         public const string BatteryCoreSubtype = "CQ_LargeBatteryControlCore";
-        private const int InstallRevision = 2;
+        private const int InstallRevision = 3;
         private const string MarkerDescription = "MES-Conquest active HQ capture objective";
         private readonly CampaignData data;
         private readonly FactionRegistry factions;
@@ -102,7 +102,8 @@ namespace Conquest
                 Register(r, existing); return true;
             }
 
-            // Stable ordering, remote first, then ordinary one-cell vanilla battery.
+            // Stable ordering, remote first, then a supported one-cell native battery.
+            // P12 uses the Warfare 2 cosmetic variant exclusively; both variants share power stats.
             // Never replace a block belonging to a player or split the grid.
             blocks.Sort((a, b) => {
                 int c = a.Position.X.CompareTo(b.Position.X);
@@ -117,16 +118,27 @@ namespace Conquest
                 foreach (var block in blocks)
                 {
                     bool isBattery = block.FatBlock is IMyBatteryBlock;
-                    if (pass == 0 ? !(block.FatBlock is IMyRemoteControl) :
-                        !isBattery || block.BlockDefinition.Id.SubtypeName != "LargeBlockBatteryBlock") continue;
-                    if (block.FatBlock == null || block.FatBlock.Min != block.FatBlock.Max ||
-                        !NpcOwned(block, r) || grid.WillRemoveBlockSplitGrid(block)) continue;
+                    if (pass == 0 ? !(block.FatBlock is IMyRemoteControl) : !isBattery) continue;
+                    string subtype = block.BlockDefinition.Id.SubtypeName;
+                    string reason = null;
+                    if (isBattery && subtype != "LargeBlockBatteryBlock" && subtype != "LargeBlockBatteryBlockWarfare2")
+                        reason = "unsupported battery variant";
+                    else if (block.FatBlock == null || block.FatBlock.Min != block.FatBlock.Max)
+                        reason = "not a single-cell block";
+                    else if (!NpcOwned(block, r)) reason = "not owned by assigned NPC faction";
+                    else if (grid.WillRemoveBlockSplitGrid(block)) reason = "removal would split grid";
+                    if (reason != null)
+                    {
+                        log("HQ " + r.Id + " CORE CANDIDATE REJECTED subtype=" + subtype +
+                            " cell=" + block.Position + " owner=" + block.OwnerId + " reason=" + reason);
+                        continue;
+                    }
                     source = block; battery = isBattery; break;
                 }
             }
             if (source == null)
             {
-                FailInstall(r, "no safe NPC-owned one-cell remote or standard battery; remotes=" + remotes + " batteries=" + batteries);
+                FailInstall(r, "no safe NPC-owned one-cell remote or compatible battery; remotes=" + remotes + " batteries=" + batteries);
                 return false;
             }
 
