@@ -123,7 +123,9 @@ namespace Conquest
             if (requestedMap) OpenMapWhenPossible();
             if (headquarters != null && !hqStreamingFailed && frame % 60 == 0)
             {
-                try { headquarters.Update(player.GetPosition(), MyAPIGateway.Session.Camera == null ? player.GetPosition() : MyAPIGateway.Session.Camera.Position); }
+                try { headquarters.Update(player.GetPosition(),
+                    MyAPIGateway.Session.IsCameraUserControlledSpectator && MyAPIGateway.Session.Camera != null
+                        ? MyAPIGateway.Session.Camera.Position : player.GetPosition()); }
                 catch (Exception ex) { hqStreamingFailed = true; Log("HQ STREAM FAILED " + ex); Say("HQ streaming stopped. See log."); }
             }
             if (renderer != null && !rendererFailed && MyAPIGateway.Session.Camera != null)

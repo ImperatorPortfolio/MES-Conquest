@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 using Sandbox.Definitions;
 using Sandbox.ModAPI;
 using VRage.Game;
@@ -19,7 +18,7 @@ namespace Conquest
         private readonly EarthPlanet planet;
         private readonly Action<string> log, say;
         private readonly Dictionary<int, int> retry = new Dictionary<int, int>();
-        private readonly List<IMySlimBlock> blocks = new List<IMySlimBlock>();
+        private readonly Dictionary<int, string> waitReasons = new Dictionary<int, string>();
         private readonly List<IMyCubeGrid> group = new List<IMyCubeGrid>();
         private bool stopped;
         private TerritoryRecord inFlight;
@@ -39,10 +38,12 @@ namespace Conquest
             if (!r.HasHeadquarters) return r.FactionId == 0 ? "Unassigned" : "No surveyed site";
             if (r.HqBlocked) return "Blocked; see log";
             if (r.HqUnloading) return "Unloading";
-            if (r.HqProtected) return "Retained";
+            string reason;
+            if (waitReasons.TryGetValue(r.Id, out reason)) return reason;
+            if (r.HqProtected) return "Retained (ownership or previous protection)";
             if (r.HqGridId != 0) return "Spawned";
             if (r.HqSpawnPending) return "Spawning";
-            return "Dormant";
+            return string.IsNullOrEmpty(r.HqSnapshot) ? "Dormant (new)" : "Dormant (saved)";
         }
 
         public string Summary()
@@ -95,7 +96,7 @@ namespace Conquest
             }
         }
 
-        public void Update(Vector3D player, Vector3D camera)
+        public void Update(Vector3D player, Vector3D observer)
         {
             if (stopped) return;
             tick++;
@@ -108,7 +109,7 @@ namespace Conquest
             foreach (var r in data.Territories)
             {
                 if (!r.HasHeadquarters) continue;
-                double distance = Math.Min(Vector3D.Distance(player, r.Headquarters()), Vector3D.Distance(camera, r.Headquarters()));
+                double distance = Vector3D.Distance(observer, r.Headquarters());
                 if (r.HqGridId != 0)
                 {
                     IMyEntity entity;
@@ -118,7 +119,8 @@ namespace Conquest
                     {
                         if (grid == null || grid.Closed)
                         {
-                            r.HqGridId = 0; r.HqUnloading = false; r.HqBaseline = "";
+                            r.HqGridId = 0; r.HqUnloading = false; r.HqBaseline = ""; r.HqProtected = false;
+                            waitReasons.Remove(r.Id); retry.Remove(r.Id);
                             CampaignStorage.Save(data);
                             log("HQ " + r.Id + " DORMANT (unloaded)");
                             continue;
@@ -127,6 +129,7 @@ namespace Conquest
                         // A save can capture unload intent before the entity was closed.
                         // Re-evaluate current distance and all protection checks rather than force deletion.
                         r.HqUnloading = false;
+                        r.HqSnapshot = ""; // Live entity remains authoritative.
                         CampaignStorage.Save(data);
                     }
                     if (r.HqBlocked) continue;
@@ -138,27 +141,69 @@ namespace Conquest
                         log("HQ " + r.Id + " unexpectedly missing; automatic respawn blocked.");
                         continue;
                     }
-                    if (r.HqProtected) continue;
-                    if (distance <= UnloadRange) continue;
-                    if (string.IsNullOrEmpty(r.HqBaseline) || !grid.IsStatic ||
-                        !OwnedByFaction(grid, r.FactionId) || Fingerprint(grid) != r.HqBaseline)
+                    if (distance <= UnloadRange)
                     {
-                        r.HqProtected = true; CampaignStorage.Save(data);
-                        log("HQ " + r.Id + " retained: changed, captured, or unknown baseline.");
+                        waitReasons.Remove(r.Id);
                         continue;
                     }
-                    if (ConnectedOrOccupied(grid)) continue;
-                    r.HqUnloading = true; CampaignStorage.Save(data);
-                    grid.Close();
-                    log("HQ " + r.Id + " UNLOAD REQUEST grid=" + grid.EntityId);
+                    if (!grid.IsStatic || !OwnedByFaction(grid, r.FactionId))
+                    {
+                        if (!r.HqProtected) { r.HqProtected = true; CampaignStorage.Save(data); }
+                        Wait(r, "Retained: not a static station wholly owned by its assigned NPC faction");
+                        continue;
+                    }
+                    string occupied = OccupancyReason(grid, player);
+                    if (occupied != null) { Wait(r, occupied); continue; }
+                    int nextUnload;
+                    if (retry.TryGetValue(r.Id, out nextUnload) && tick < nextUnload) continue;
+                    retry[r.Id] = tick + 30;
+                    // Older protection flags caused by a changing inventory are no longer
+                    // permanent. Capture the real current grid before removing it.
+                    try
+                    {
+                        var builder = grid.GetObjectBuilder() as MyObjectBuilder_CubeGrid;
+                        if (builder == null || builder.CubeBlocks == null || builder.CubeBlocks.Count == 0)
+                            throw new InvalidOperationException("empty grid snapshot");
+                        string snapshot = MyAPIGateway.Utilities.SerializeToXML(builder);
+                        var check = MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(snapshot);
+                        if (check == null || check.EntityId != grid.EntityId || !check.IsStatic ||
+                            check.CubeBlocks == null || check.CubeBlocks.Count != builder.CubeBlocks.Count ||
+                            !check.PositionAndOrientation.HasValue)
+                            throw new InvalidOperationException("grid snapshot validation failed");
+                        r.HqSnapshot = snapshot;
+                        r.HqProtected = false; r.HqBaseline = ""; r.HqUnloading = true;
+                        CampaignStorage.Save(data);
+                        waitReasons.Remove(r.Id);
+                        grid.Close();
+                        log("HQ " + r.Id + " UNLOAD REQUEST grid=" + grid.EntityId +
+                            " observer distance=" + distance.ToString("F0", CultureInfo.InvariantCulture) +
+                            " snapshot blocks=" + check.CubeBlocks.Count);
+                        return; // Bound snapshot/close work to one station per update.
+                    }
+                    catch (Exception ex)
+                    {
+                        Wait(r, "Retained: snapshot/unload failed: " + ex.Message);
+                        r.HqProtected = true;
+                        // Do not discard the snapshot or unload intent if Close was attempted.
+                        CampaignStorage.Save(data);
+                    }
                     continue;
                 }
                 if (r.HqBlocked || r.HqProtected || r.HqSpawnPending || inFlight != null || distance > SpawnRange) continue;
                 int next;
                 if (retry.TryGetValue(r.Id, out next) && tick < next) continue;
                 retry[r.Id] = tick + 30;
-                TrySpawn(r);
+                if (string.IsNullOrEmpty(r.HqSnapshot)) TrySpawn(r);
+                else TryRestore(r);
             }
+        }
+
+        private void Wait(TerritoryRecord r, string reason)
+        {
+            string previous;
+            if (waitReasons.TryGetValue(r.Id, out previous) && previous == reason) return;
+            waitReasons[r.Id] = reason;
+            log("HQ " + r.Id + " " + reason);
         }
 
         private bool OwnedByFaction(IMyCubeGrid grid, long factionId)
@@ -169,68 +214,65 @@ namespace Conquest
                 var faction = MyAPIGateway.Session.Factions.TryGetPlayerFaction(owner);
                 if (faction == null || faction.FactionId != factionId) return false;
             }
+            foreach (long owner in grid.SmallOwners)
+            {
+                if (owner == 0) continue;
+                var faction = MyAPIGateway.Session.Factions.TryGetPlayerFaction(owner);
+                if (faction == null || faction.FactionId != factionId) return false;
+            }
             return true;
         }
 
-        private bool ConnectedOrOccupied(IMyCubeGrid grid)
+        private string OccupancyReason(IMyCubeGrid grid, Vector3D player)
         {
-            if (MyAPIGateway.GridGroups == null) return true;
+            var exclusion = new BoundingSphereD(grid.GetPosition(), 150);
+            if (Vector3D.DistanceSquared(player, grid.GetPosition()) < 150 * 150)
+                return "Retained: physical player within 150 m";
+            if (MyAPIGateway.GridGroups == null) return "Retained: grid group API unavailable";
             group.Clear();
             MyAPIGateway.GridGroups.GetGroup(grid, GridLinkTypeEnum.Physical, group);
-            if (group.Count > 1) return true;
+            if (group.Count > 1) return "Retained: physically connected grid";
             group.Clear();
             MyAPIGateway.GridGroups.GetGroup(grid, GridLinkTypeEnum.NoContactDamage, group);
-            if (group.Count > 1) return true;
+            if (group.Count > 1) return "Retained: linked grid";
             var near = new HashSet<IMyEntity>();
-            var exclusion = new BoundingSphereD(grid.GetPosition(), 150);
             MyAPIGateway.Entities.GetEntities(near, e => e.EntityId != grid.EntityId &&
                 !e.MarkedForClose && (e is IMyCubeGrid || e is IMyCharacter) && e.WorldAABB.Intersects(exclusion));
-            return near.Count != 0;
+            return near.Count == 0 ? null : "Retained: nearby character or grid";
         }
 
-        private string Fingerprint(IMyCubeGrid grid)
+        private void TryRestore(TerritoryRecord r)
         {
-            // Deterministic sorted block-state hash. Detect structural, ownership,
-            // paint and inventory changes, including native fuel/ammunition consumption.
-            blocks.Clear(); grid.GetBlocks(blocks);
-            blocks.Sort((a,b) => {
-                int c = a.Position.X.CompareTo(b.Position.X);
-                if (c != 0) return c;
-                c = a.Position.Y.CompareTo(b.Position.Y);
-                return c != 0 ? c : a.Position.Z.CompareTo(b.Position.Z);
-            });
-            var text = new StringBuilder();
-            foreach (var b in blocks)
+            var nearby = new HashSet<IMyEntity>();
+            var exclusion = new BoundingSphereD(r.Headquarters(), 150);
+            MyAPIGateway.Entities.GetEntities(nearby, e => !e.MarkedForClose &&
+                (e is IMyCubeGrid || e is IMyCharacter) && e.WorldAABB.Intersects(exclusion));
+            if (nearby.Count != 0) { Wait(r, "Restore deferred: site occupied"); return; }
+            try
             {
-                text.Append(b.Position).Append('|').Append(b.BlockDefinition.Id).Append('|')
-                    .Append(b.OwnerId).Append('|').Append(b.BuiltBy).Append('|').Append(b.Orientation.Forward).Append('|').Append(b.Orientation.Up).Append('|').Append(b.BuildIntegrity.ToString("R", CultureInfo.InvariantCulture))
-                    .Append('|').Append(b.HasDeformation).Append('|').Append(b.CurrentDamage.ToString("R", CultureInfo.InvariantCulture))
-                    .Append('|').Append(b.ColorMaskHSV).Append('|').Append(b.SkinSubtypeId);
-                var fat = b.FatBlock;
-                var terminal = fat as Sandbox.ModAPI.IMyTerminalBlock;
-                if (terminal != null) text.Append('|').Append(terminal.CustomName).Append('|').Append(terminal.CustomData);
-                var functional = fat as Sandbox.ModAPI.IMyFunctionalBlock;
-                if (functional != null) text.Append('|').Append(functional.Enabled);
-                if (fat != null && fat.HasInventory)
-                    for (int i = 0; i < fat.InventoryCount; i++)
-                    {
-                        var inv = fat.GetInventory(i);
-                        if (inv == null) continue;
-                        var items = new List<VRage.Game.ModAPI.Ingame.MyInventoryItem>();
-                        inv.GetItems(items);
-                        var itemText = new List<string>();
-                        foreach (var item in items)
-                            itemText.Add(item.Type.ToString() + ":" + item.Amount.ToString());
-                        itemText.Sort(StringComparer.Ordinal);
-                        text.Append('|').Append(i);
-                        foreach (string item in itemText) text.Append('|').Append(item);
-                    }
-                text.Append(';');
+                var builder = MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(r.HqSnapshot);
+                if (builder == null || !builder.IsStatic || !builder.PositionAndOrientation.HasValue ||
+                    builder.CubeBlocks == null || builder.CubeBlocks.Count == 0 ||
+                    Vector3D.Distance(builder.PositionAndOrientation.Value.Position, r.Headquarters()) > 120)
+                    throw new InvalidOperationException("invalid saved HQ snapshot");
+                MyAPIGateway.Entities.RemapObjectBuilder(builder);
+                r.HqSpawnPending = true; inFlight = r; deadline = tick + 60;
+                CampaignStorage.Save(data);
+                log("HQ " + r.Id + " RESTORE REQUEST blocks=" + builder.CubeBlocks.Count);
+                MyAPIGateway.Entities.CreateFromObjectBuilderParallel(builder, true, entity =>
+                {
+                    if (stopped) return;
+                    var result = new List<IMyCubeGrid>();
+                    var grid = entity as IMyCubeGrid;
+                    if (grid != null) result.Add(grid);
+                    Complete(r, result, 0, true);
+                });
             }
-            // Stable FNV-1a, not process-dependent string.GetHashCode().
-            ulong hash = 14695981039346656037UL;
-            unchecked { for (int i = 0; i < text.Length; i++) { hash ^= text[i]; hash *= 1099511628211UL; } }
-            return blocks.Count + ":" + hash.ToString("X16", CultureInfo.InvariantCulture);
+            catch (Exception ex)
+            {
+                if (inFlight == r) inFlight = null;
+                Block(r, "snapshot restore failed: " + ex.Message);
+            }
         }
 
         private void TrySpawn(TerritoryRecord r)
@@ -287,7 +329,7 @@ namespace Conquest
             }
         }
 
-        private void Complete(TerritoryRecord r, List<IMyCubeGrid> result, long owner)
+        private void Complete(TerritoryRecord r, List<IMyCubeGrid> result, long owner, bool restored = false)
         {
             if (inFlight == r) inFlight = null;
             if (stopped) return;
@@ -302,12 +344,15 @@ namespace Conquest
                 CampaignStorage.Save(data);
                 if (!grid.IsStatic || Vector3D.Distance(grid.GetPosition(), r.Headquarters()) > 120)
                 { r.HqProtected = true; Block(r, "spawned grid is not static or not at expected site; retained"); return; }
-                grid.ChangeGridOwnership(owner, MyOwnershipShareModeEnum.Faction);
-                grid.DisplayName = "CQ HQ " + r.Id.ToString("00", CultureInfo.InvariantCulture) + " [" + r.AssignedTag + "]";
-                // Immediate baseline: never accept changes made by the player during a grace period.
-                r.HqBaseline = Fingerprint(grid);
+                if (!restored)
+                {
+                    grid.ChangeGridOwnership(owner, MyOwnershipShareModeEnum.Faction);
+                    grid.DisplayName = "CQ HQ " + r.Id.ToString("00", CultureInfo.InvariantCulture) + " [" + r.AssignedTag + "]";
+                }
+                r.HqSnapshot = ""; r.HqBaseline = "";
+                waitReasons.Remove(r.Id); retry.Remove(r.Id);
                 CampaignStorage.Save(data);
-                string message = "HQ " + r.Id.ToString("00", CultureInfo.InvariantCulture) + " [" + r.AssignedTag + "] spawned";
+                string message = "HQ " + r.Id.ToString("00", CultureInfo.InvariantCulture) + " [" + r.AssignedTag + (restored ? "] restored" : "] spawned");
                 log(message + " grid=" + grid.EntityId + " prefab=" + r.HqPrefab); say(message);
             }
             catch (Exception ex) { r.HqProtected = true; Block(r, "spawn completion: " + ex.Message); }
@@ -321,6 +366,6 @@ namespace Conquest
             log(message); say(message);
         }
 
-        public void Stop() { stopped = true; inFlight = null; }
+        public void Stop() { stopped = true; inFlight = null; waitReasons.Clear(); }
     }
 }

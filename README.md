@@ -27,3 +27,6 @@ Mathematical independent reference checks passed; see Stage01.md. No game compil
 
 ## Border visibility update
 Borders use saturated red (hostile), green (friendly), cyan (neutral), blue (player), and grey (unassigned/missing). Bright base, navigation and crest bands distinguish the translucent curtain. A camera-projected, distance-limited nameplate identifies the faction tag/name, diplomatic status, Earth region and distance at a nearby visible-in-frame border. It is a HUD annotation anchored to the world, not a physical sign or faction logo. It can be occluded by open menus but is not terrain-depth-tested. Toggle walls to hide both. Existing campaign data is unchanged.
+
+## HQ streaming correction
+The active free-spectator camera (or player in normal control) drives the 3 km load/5 km unload distance. Eligible stations save their native grid state before unloading and restore that saved state on return; ordinary inventory use no longer pins stations permanently. Physical player proximity, nearby characters/grids, linked grids and ownership still protect stations. See /cq hqs log output for retention reasons. Back up the world before validating snapshot restoration.

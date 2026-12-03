@@ -23,7 +23,8 @@ namespace Conquest
         public string HqPrefab = "";
         public long HqGridId;
         public bool HqSpawnPending, HqUnloading, HqProtected, HqBlocked;
-        public string HqBaseline = "";
+        public string HqBaseline = ""; // Legacy field retained for save compatibility.
+        public string HqSnapshot = "";
         public Vector3D Seed() { return new Vector3D(X, Y, Z); }
         public Vector3D Headquarters() { return new Vector3D(HqX, HqY, HqZ); }
     }
