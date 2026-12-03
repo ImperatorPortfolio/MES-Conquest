@@ -71,7 +71,7 @@ namespace Conquest
             if(canvas.HasCursor)canvas.Cursor=cursor;
             // MyModScreen draws the game's own background and close button.
             canvas.Text("CONQUEST  /  STRATEGIC COMMAND",.045f,.062f,.65f,1.10f,Color.White);
-            canvas.Text(data.VictoryAchieved?"EARTHLIKE VICTORY":"CAMPAIGN ACTIVE",.70f,.073f,.20f,.68f,data.VictoryAchieved?ConquestCanvas.Gold:ConquestCanvas.Muted);
+            canvas.Text(data.Starter?"STARTER CAMPAIGN":data.VictoryAchieved?"EARTHLIKE VICTORY":"CAMPAIGN ACTIVE",.70f,.073f,.20f,.68f,data.VictoryAchieved?ConquestCanvas.Gold:ConquestCanvas.Muted);
             canvas.Rect(new ConquestRect(.045f,.151f,.91f,.001f),ConquestCanvas.Hairline);
             canvas.Button(PlanetTab,"Planetary conquest",scope==Scope.Planetary);
             canvas.Button(SystemTab,"System conquest",scope==Scope.System);

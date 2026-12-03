@@ -49,7 +49,7 @@ namespace Conquest
             for (int i = 0; i < segmentCounts.Length; i++)
             {
                 var a = geometry.Borders[i];
-                segmentCounts[i] = Math.Max(1, (int)Math.Ceiling((a.End - a.Start) * planet.Radius / SegmentLength));
+                segmentCounts[i] = Math.Max(1, (int)Math.Ceiling((a.End - a.Start) * a.U.Length() * planet.Radius / SegmentLength));
             }
         }
 
@@ -93,9 +93,10 @@ namespace Conquest
                 BorderArc arc = geometry.Borders[i];
                 double x = Vector3D.Dot(d, arc.U), y = Vector3D.Dot(d, arc.V);
                 double amplitude = Math.Sqrt(x * x + y * y);
-                if (amplitude < threshold || amplitude < 1e-12) continue;
+                double required=threshold-Vector3D.Dot(d,arc.Offset);
+                if (amplitude < required || amplitude < 1e-12) continue;
                 double centre = Math.Atan2(y, x);
-                double half = Math.Acos(Math.Max(-1, Math.Min(1, threshold / amplitude)));
+                double half = Math.Acos(Math.Max(-1, Math.Min(1, required / amplitude)));
                 double step = (arc.End - arc.Start) / segmentCounts[i];
                 for (int shift = -1; shift <= 1; shift++)
                 {
@@ -172,7 +173,7 @@ namespace Conquest
             foreach (var piece in drawOrder)
             {
                 var arc = geometry.Borders[piece.Arc];
-                int target = current == arc.A ? arc.B : current == arc.B ? arc.A :
+                int target = arc.B<0?arc.A:current == arc.A ? arc.B : current == arc.B ? arc.A :
                     Vector3D.Dot(fromCentre, geometry.Seed(arc.A) - geometry.Seed(arc.B)) >= 0 ? arc.B : arc.A;
                 Color c = FactionRegistry.PoliticalColor(factions.Relationship(records[target]));
                 // High-contrast edge color retains its faction hue while remaining legible in daylight.

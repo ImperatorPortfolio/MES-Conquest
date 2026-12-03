@@ -88,7 +88,7 @@ namespace Conquest
             var body=Selected();if(body==null){c.Text("No body selected",.70f,.69f,.25f,.70f,Color.White);return;}
             c.Text(body.Name,.70f,.69f,.25f,.82f,Color.White);
             c.Text("Radius "+(body.Radius/1000).ToString("N1",CultureInfo.InvariantCulture)+" km",.70f,.73f,.25f,.65f,ConquestCanvas.Muted);
-            c.Text(body.Id==data.PlanetId?(data.VictoryAchieved?"Campaign complete":"Objectives "+victory.Secured+"/"+victory.Objectives):"Campaign not configured",.70f,.765f,.25f,.66f,body.Id==data.PlanetId?ConquestCanvas.Gold:ConquestCanvas.Muted);
+            c.Text(body.Id==data.PlanetId?(data.Starter?"Starter campaign":data.VictoryAchieved?"Campaign complete":"Objectives "+victory.Secured+"/"+victory.Objectives):"Campaign not configured",.70f,.765f,.25f,.66f,body.Id==data.PlanetId?ConquestCanvas.Gold:ConquestCanvas.Muted);
             c.Text("Entity "+body.Id,.70f,.804f,.25f,.56f,ConquestCanvas.Muted);
             c.Button(OpenPlanet,"Open planetary conquest",false,body.Id==data.PlanetId);
         }

@@ -6,6 +6,9 @@ namespace Conquest
     public sealed class CampaignData
     {
         public int Version = 1;
+        public const int StarterVersion=2, StarterSlots=12;
+        public const double StarterRadius=5000;
+        public bool Starter { get { return Version==StarterVersion; } }
         public long PlanetId;
         public double Radius, CentreX, CentreY, CentreZ;
         public bool VictoryObjectivesInitialized, VictoryAchieved;
@@ -22,7 +25,10 @@ namespace Conquest
         public string AssignedTag = "";
         public bool PrimaryEnemy, StrategicHeadquarters, HasHeadquarters;
         public bool VictoryObjective;
+        public bool HqCommissioned; // Verified physical ownership, retained through snapshot streaming.
         public double HqX, HqY, HqZ;
+        public double ClaimX,ClaimY,ClaimZ;
+        public Vector3D ClaimDirection(){return new Vector3D(ClaimX,ClaimY,ClaimZ);}
         public long HqSurveyAttempts; // Additive cursor for resumable missing-site surveys.
         // Additive fields: older Stage 01 saves default to dormant.
         public string HqPrefab = "";

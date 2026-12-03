@@ -17,10 +17,11 @@ namespace Conquest
         internal sealed class Entry
         {
             public long Id;
-            public string Tag, Name;
+            public string Tag, Name, Type;
             public Relation Relation;
             public int Reputation;
-            public bool Npc;
+            public bool Npc, NpcOnly;
+            public long Founder;
         }
 
         public void Refresh(long player)
@@ -35,7 +36,7 @@ namespace Conquest
                     f.IsEnemy(player) ? Relation.Hostile :
                     f.IsFriendly(player) ? Relation.Friendly : Relation.Neutral;
                 var entry = new Entry { Id = f.FactionId, Tag = f.Tag, Name = f.Name,
-                    Npc = f.IsEveryoneNpc() && f.FounderId != 0, Relation = relation,
+                    Npc = f.IsEveryoneNpc() && f.FounderId != 0, NpcOnly=f.IsEveryoneNpc(), Founder=f.FounderId, Type=f.FactionType.ToString(), Relation = relation,
                     Reputation = factions.GetReputationBetweenPlayerAndFaction(player, f.FactionId) };
                 entries[entry.Id] = entry;
                 if (!entry.Npc) continue;
@@ -93,6 +94,46 @@ namespace Conquest
             PlaceGroup(records, geometry, used, friendly.Count > 0 ? friendly[0] : neutral.Count > 0 ? neutral[0] : null, 2, false);
             PlaceGroup(records, geometry, used, neutral.Count > 0 ? neutral[neutral.Count - 1] : friendly.Count > 0 ? friendly[friendly.Count - 1] : null, 1, false);
         }
+
+        // No diplomatic quotas; reserve at most one starter HQ per eligible native faction.
+        public bool AssignStarter(List<TerritoryRecord> records, Action<string> log)
+        {
+            var candidates=new List<Entry>();var used=new HashSet<long>();
+            foreach(var r in records)if(r.FactionId!=0)used.Add(r.FactionId);
+            foreach(var f in entries.Values)
+                if(StarterEligible(f)&&!used.Contains(f.Id))candidates.Add(f);
+            candidates.Sort((a,b)=>{int c=StarterPriority(a).CompareTo(StarterPriority(b));if(c!=0)return c;c=string.CompareOrdinal(a.Tag,b.Tag);return c!=0?c:a.Id.CompareTo(b.Id);});
+            bool changed=false;
+            foreach(var r in records)
+            {
+                if(r.FactionId!=0||candidates.Count==0)continue;
+                Entry f=candidates[0];candidates.RemoveAt(0);
+                r.FactionId=f.Id;r.AssignedTag=f.Tag;changed=true;
+                log("STARTER ASSIGNED "+f.Tag+" | "+f.Name+" | "+f.Type+" | slot="+r.Id);
+            }
+            return changed;
+        }
+        private static bool StarterEligible(Entry e){return StarterExclusion(e)==null;}
+        private static string StarterExclusion(Entry e)
+        {
+            if(e.Tag=="SPID"||e.Tag=="WOLF"||e.Tag=="UNKN")return "nonterritorial faction";
+            if(!e.NpcOnly)return "human or mixed membership";
+            if(e.Founder==0)return "no native founder for grid ownership";
+            return null;
+        }
+        private static int StarterPriority(Entry e){return e.Tag=="SPRT"?0:e.Tag=="FCTM"?1:2;}
+        public string StarterInventory(List<TerritoryRecord> records)
+        {
+            var lines=new List<string>();var assigned=new HashSet<long>();
+            foreach(var r in records)if(r.FactionId!=0)assigned.Add(r.FactionId);
+            foreach(var e in entries.Values)
+                lines.Add(e.Tag+" | "+e.Name+" | "+e.Type+" | "+(assigned.Contains(e.Id)?"participating":!StarterEligible(e)?"excluded ("+StarterExclusion(e)+")":"eligible / waiting for slot"));
+            lines.Sort(StringComparer.Ordinal);return string.Join("\n",lines);
+        }
+        private static readonly Color[] StarterPalette={new Color(243,100,86),new Color(110,174,255),new Color(101,221,134),new Color(247,195,74),new Color(195,133,250),new Color(61,218,213),new Color(244,146,65),new Color(242,125,183),new Color(160,220,75),new Color(143,152,248),new Color(223,216,119),new Color(104,199,166)};
+        public Color StarterColor(TerritoryRecord r){return StarterPalette[(r.Id-1)%StarterPalette.Length];}
+        public string Details(TerritoryRecord r)
+        {Entry f;return entries.TryGetValue(r.FactionId,out f)?f.Type+" | reputation "+f.Reputation:"Native faction unavailable";}
 
         private static void PlaceGroup(List<TerritoryRecord> records, SphericalTerritories geometry,
             bool[] used, Entry faction, int count, bool primary)

@@ -36,6 +36,13 @@ namespace Conquest
         private int frame, mapWait, current = -2;
         private long identity;
         private bool borderEnabled = true;
+        private string inventory="";
+        private int discoveryChanged,discoveryStart;
+        private void RefreshStarterInventory()
+        {
+            string next=factions.StarterInventory(data.Territories);
+            if(next==inventory)return;inventory=next;Log("STARTER FACTION INVENTORY\n"+next);
+        }
 
         public override void LoadData()
         {
@@ -76,18 +83,30 @@ namespace Conquest
                         identity = player.IdentityId;
                         factions.Refresh(identity);
                         // Let the game initialize economy factions before snapshotting assignments.
-                        if (data == null && frame < 300) { state = "Discovering registered factions"; return; }
+                        if(data==null)
+                        {
+                            if(discoveryStart==0)discoveryStart=frame;
+                            string roster=factions.StarterInventory(new System.Collections.Generic.List<TerritoryRecord>());
+                            if(roster!=inventory){inventory=roster;discoveryChanged=frame;}
+                            if(frame-discoveryChanged<600&&frame-discoveryStart<3600){state="Discovering registered factions";return;}
+                            inventory="";
+                        }
                         Log("EARTH DETECTED id=" + planet.Entity.EntityId + " radius=" + planet.Radius.ToString("F1", Inv));
                         if (data == null)
                         {
-                            data = new CampaignData { PlanetId = planet.Entity.EntityId, Radius = planet.Radius,
+                            data = new CampaignData { Version=CampaignData.StarterVersion, PlanetId = planet.Entity.EntityId, Radius = planet.Radius,
                                 CentreX = planet.Centre.X, CentreY = planet.Centre.Y, CentreZ = planet.Centre.Z,
-                                Territories = SphericalTerritories.Generate() };
-                            geometry = new SphericalTerritories(data.Territories);
-                            factions.Assign(data.Territories, geometry);
-                            Log("TERRITORIES GENERATED; " + factions.Shortfall());
+                                Territories = SphericalTerritories.Generate(CampaignData.StarterSlots) };
+                            geometry = new SphericalTerritories(data.Territories,planet.Radius);
+                            factions.AssignStarter(data.Territories,Log);
+                            RefreshStarterInventory();
+                            Log("STARTER CAMPAIGN GENERATED");
                         }
-                        else geometry = new SphericalTerritories(data.Territories);
+                        else
+                        {
+                            geometry = new SphericalTerritories(data.Territories,data.Starter?planet.Radius:0);
+                            if(data.Starter){factions.AssignStarter(data.Territories,Log);RefreshStarterInventory();}
+                        }
                         CampaignStorage.Validate(data, planet, geometry);
                         CampaignStorage.Save(data);
                         Finish();
@@ -95,12 +114,23 @@ namespace Conquest
                     return;
                 }
                 if (identity != player.IdentityId || frame % 300 == 0)
-                { identity = player.IdentityId; factions.Refresh(identity); }
+                {
+                    identity=player.IdentityId;factions.Refresh(identity);
+                    if(data.Starter)
+                    {
+                        if(factions.AssignStarter(data.Territories,Log))
+                        {
+                            planner=new HeadquartersPlanner(planet,geometry,data.Territories,Log,Say);
+                            CampaignStorage.Validate(data,planet,geometry);CampaignStorage.Save(data);
+                        }
+                        RefreshStarterInventory();
+                    }
+                }
                 if (planner != null)
                 {
                     if (planner.Step(2))
                     {
-                        HeadquartersPlanner.DesignateStrategicHeadquarters(data.Territories, factions);
+                        if(!data.Starter)HeadquartersPlanner.DesignateStrategicHeadquarters(data.Territories, factions);
                         CampaignStorage.Validate(data, planet, geometry);
                         CampaignStorage.Save(data); // Commit new site before streaming can act on it.
                     }
@@ -118,7 +148,7 @@ namespace Conquest
                     if (region != current)
                     {
                         current = region;
-                        string message = region < 0 ? "Outside Earth territory" :
+                        string message = region < 0 ? (planet.Contains(p)?"Unclaimed Earth territory":"Outside Earth territory") :
                             "ENTERED EARTH " + data.Territories[region].Id.ToString("00") + " | " +
                             factions.Label(data.Territories[region]) + " | " + factions.Relationship(data.Territories[region]);
                         Log(message);
@@ -155,6 +185,12 @@ namespace Conquest
                         ? MyAPIGateway.Session.Camera.Position : player.GetPosition()); }
                 catch (Exception ex) { hqStreamingFailed = true; Log("HQ STREAM FAILED " + ex); Say("HQ streaming stopped. See log."); }
             }
+            if(data.Starter&&geometry.Refresh())
+            {
+                if(renderer!=null)renderer.Clear();
+                renderer=new BorderRenderer(planet,geometry,data.Territories,factions);renderer.Enabled=borderEnabled;
+                current=-2;
+            }
             if (renderer != null && !rendererFailed && MyAPIGateway.Session.Camera != null)
             {
                 try { renderer.Update(MyAPIGateway.Session.Camera.Position, frame % 30 == 0); }
@@ -167,11 +203,11 @@ namespace Conquest
             renderer = new BorderRenderer(planet, geometry, data.Territories, factions);
             renderer.Enabled = borderEnabled;
             headquarters = new HeadquartersStreamer(data, planet, Log, Say);
-            capture = new HeadquartersCapture(data, factions, Log, Say);
+            if(!data.Starter)capture = new HeadquartersCapture(data, factions, Log, Say);
             planner = new HeadquartersPlanner(planet, geometry, data.Territories, Log, Say);
             if (planner.Complete) planner = null;
             geography = new PlanetGeography(planet, Log);
-            victory = new CampaignVictory(data, factions);
+            if(!data.Starter)victory = new CampaignVictory(data, factions);
             ready = true; state = "Ready";
             if (planner != null) Log("HQ survey started/resumed for missing assigned territories.");
             Log("READY territories=" + data.Territories.Count + " arcs=" + geometry.Borders.Count);
@@ -179,7 +215,7 @@ namespace Conquest
                 Log("REGION " + r.Id + " | " + factions.Label(r) + " | " + factions.Relationship(r) +
                     " | HQ=" + r.HasHeadquarters + " | PRIMARY=" + r.PrimaryEnemy + " | STRATEGIC=" + r.StrategicHeadquarters);
             MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+Q | Controls tab", 8000, "Green");
-            Say("Earth ready. " + factions.Shortfall() + ". Open the conquest window for controls.");
+            Say(data.Starter?"Starter campaign ready. HQs commission progressively; Ctrl+Shift+Q for faction details.":"Earth ready. "+factions.Shortfall()+". Open the conquest window for controls.");
             EvaluateVictory();
         }
 
@@ -231,6 +267,7 @@ namespace Conquest
                     case "map": RequestMap(); break;
                     case "victory":
                         if (!ready) { Diagnostics(); break; }
+                        if(data.Starter){Say("Victory rules are not active in the starter campaign.");break;}
                         if (data.VictoryAchieved) requestedVictory = true;
                         else Say("Campaign in progress: " + victory.Secured + "/" + victory.Objectives +
                             " objectives captured | hostile=" + victory.Hostile + " | missing=" + victory.Missing);
@@ -239,7 +276,7 @@ namespace Conquest
                     case "walls": ToggleBorders(); break;
                     case "border": MarkNearestBorder(); break;
                     case "hq":
-                        if (args.Length > 3) { Say("Usage: /cq hq [01-08|clear]"); break; }
+                        if (args.Length > 3) { Say("Usage: /cq hq [01-12|clear]"); break; }
                         if (args.Length == 3 && args[2].Equals("clear", StringComparison.OrdinalIgnoreCase))
                             ClearHeadquartersWaypoints();
                         else MarkHeadquarters(args.Length == 3 ? args[2] : null);
@@ -250,7 +287,7 @@ namespace Conquest
                     case "resurvey":
                         if (args.Length != 2) { Say("Usage: /cq resurvey"); break; }
                         ResurveyHeadquarters(); break;
-                    default: Say("Ctrl+Shift+Q: conquest window, Controls tab. /cq map | walls | border | hq [01-08|clear] | hqs | victory" +
+                    default: Say("Ctrl+Shift+Q: conquest window, Controls tab. /cq map | walls | border | hq [01-12|clear] | hqs | victory" +
                         (CanAdmin() ? " | diag | resurvey (admin)." : ".")); break;
                 }
             }
@@ -259,8 +296,10 @@ namespace Conquest
 
         private void RequestMap()
         {
-            if (!ready) { Diagnostics(); return; }
+            if (failed) { Say(state); return; }
+            // Retain requests made during faction discovery; open once initialization completes.
             requestedMap = true; mapWait = 0; mapFailed = false; Log("MAP REQUEST");
+            if(!ready)Say("Conquest initializing; map will open when the roster is ready.");
         }
 
         private void OpenMapWhenPossible()
@@ -277,7 +316,7 @@ namespace Conquest
                     headquarters, PlayerDirection, r => SetHeadquartersWaypoint(r, false), () => requestedVictory = true,
                     new ConquestControlsView(CanAdmin, () => borderEnabled, ExecuteControl, AdminDiagnostics));
                 // The focused screen advances the same map producer even while the world is paused.
-                window.PausesGameInSinglePlayer = true;
+                window.PausesGameInSinglePlayer = !data.Starter; // Commissioning continues while the starter map is open.
                 window.Open();
                 if (!window.IsOpen) { mapFailed = true; Say("Native map open rejected. See log."); Log("MAP REJECTED"); }
             }
@@ -349,6 +388,7 @@ namespace Conquest
             Vector3D d = PlayerDirection();
             if (d.LengthSquared() < 1) { Say("Enter Earth territory first."); return "Enter Earth territory first."; }
             Vector3D near = geometry.NearestBorder(Vector3D.Normalize(d));
+            if(near.LengthSquared()<.5)return "No commissioned frontier yet.";
             Vector3D point = planet.Surface(near) + near * 10;
             return SetSurveyWaypoint("CQ Nearest border", "MES-Conquest border survey waypoint", point, null)
                 ? "Nearest border GPS requested." : "GPS rejected; check log.";
@@ -370,10 +410,11 @@ namespace Conquest
                 int id;
                 if (!int.TryParse(region, NumberStyles.None, Inv, out id) ||
                     id < 1 || id > data.Territories.Count)
-                { const string message = "Usage: /cq hq [01-08|clear]"; Say(message); return message; }
+                { const string message = "Usage: /cq hq [01-12|clear]"; Say(message); return message; }
                 index = id - 1;
             }
 
+            if(index<0)return "No faction controls this location.";
             var record = data.Territories[index];
             string idText = record.Id.ToString("00", Inv);
             if (!record.HasHeadquarters)
@@ -438,7 +479,7 @@ namespace Conquest
                 string suffix = gps.Description.Substring(HqMarkerPrefix.Length);
                 int id;
                 if (!int.TryParse(suffix, NumberStyles.None, Inv, out id) ||
-                    id < 1 || id > SphericalTerritories.Count ||
+                    id < 1 || id > CampaignData.StarterSlots ||
                     suffix != id.ToString("00", Inv)) continue;
                 collection.RemoveGps(player.IdentityId, gps.Hash);
                 count++;
@@ -517,7 +558,7 @@ namespace Conquest
             if (data != null && data.Territories != null)
                 foreach (var r in data.Territories)
                 { if (r.FactionId != 0) assigned++; if (r.HasHeadquarters) hqs++; if (r.StrategicHeadquarters) strategic++; if (r.CapturedBy != 0) captured++; if (r.CoreInstalled) cores++; if (r.CoreInstallFailed) coreErrors++; if (r.CapturePendingBy != 0) pendingCaptures++; }
-            string text = "State=" + state + " | regions=" + (geometry == null ? 0 : SphericalTerritories.Count) +
+            string text = "State=" + state + " | regions=" + (geometry == null ? 0 : data.Territories.Count) +
                 " | assigned=" + assigned + " | HQ plans=" + hqs + " | strategic HQ=" + strategic +
                 " | HQ survey=" + (planner == null ? "idle" : "active") +
                 " | captured=" + captured + " | cores=" + cores + " | core errors=" + coreErrors +
@@ -533,6 +574,11 @@ namespace Conquest
                 " | map failed=" + mapFailed + " | map drawn=" + (window != null && window.HasDrawn) +
                 " | geography=" + (geography == null ? "waiting" : geography.Status) +
                 " | victory=" + (data == null ? "waiting" : data.VictoryAchieved ? "COMPLETE" : "active");
+            if(data!=null&&data.Starter)
+            {
+                int commissioned=0;foreach(var r in data.Territories)if(r.HqCommissioned&&!r.HqBlocked)commissioned++;
+                return new[]{"Starter campaign | participating="+assigned+"/12 | commissioned="+commissioned+" | survey="+(planner==null?"idle":"active"),render,headquarters==null?"HQ streaming waiting":headquarters.Summary()};
+            }
             return new[] { text, render, factions.Shortfall() };
         }
 
@@ -542,6 +588,7 @@ namespace Conquest
             string[] lines = AdminDiagnostics();
             if (lines.Length == 0) return;
             Log("HEALTH " + lines[0] + " | " + lines[1]);
+            if(data!=null&&data.Starter)Log("STARTER FACTION INVENTORY\n"+factions.StarterInventory(data.Territories));
             foreach (string line in lines) Say(line);
         }
 

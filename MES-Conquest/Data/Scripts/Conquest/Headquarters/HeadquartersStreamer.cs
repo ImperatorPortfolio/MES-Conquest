@@ -119,6 +119,25 @@ namespace Conquest
                         log("HQ " + r.Id + " unexpectedly missing; automatic respawn blocked.");
                         continue;
                     }
+                    if(data.Starter&&!r.HqUnloading)
+                    {
+                        if(!OwnedByFaction(grid,r.FactionId))
+                        {
+                            if(r.HqCommissioned){r.HqProtected=true;Block(r,"starter HQ ownership lost");}
+                            else
+                            {
+                                int until;
+                                if(!retry.TryGetValue(r.Id,out until))retry[r.Id]=tick+10;
+                                else if(tick>=until){r.HqProtected=true;Block(r,"starter HQ ownership verification failed");}
+                            }
+                            continue;
+                        }
+                        if(!r.HqCommissioned)
+                        {
+                            r.HqCommissioned=true;CampaignStorage.Save(data);
+                            log("STARTER HQ COMMISSIONED "+r.AssignedTag+" grid="+grid.EntityId);
+                        }
+                    }
                     if (distance <= range)
                     {
                         waitReasons.Remove(r.Id);
@@ -167,7 +186,8 @@ namespace Conquest
                     }
                     continue;
                 }
-                if (r.HqBlocked || r.HqProtected || r.HqSpawnPending || inFlight != null || distance > range) continue;
+                if (r.HqBlocked || r.HqProtected || r.HqSpawnPending || inFlight != null ||
+                    (distance > range && (!data.Starter || r.HqCommissioned || !string.IsNullOrEmpty(r.HqSnapshot)))) continue;
                 int next;
                 if (retry.TryGetValue(r.Id, out next) && tick < next) continue;
                 retry[r.Id] = tick + 30;
@@ -314,10 +334,11 @@ namespace Conquest
                 if (!restored)
                 {
                     grid.ChangeGridOwnership(owner, MyOwnershipShareModeEnum.Faction);
-                    grid.DisplayName = "CQ HQ " + r.Id.ToString("00", CultureInfo.InvariantCulture) + " [" + r.AssignedTag + "]";
+                    grid.DisplayName = (data.Starter?"CQ HQ Level I ":"CQ HQ ") + r.Id.ToString("00", CultureInfo.InvariantCulture) + " [" + r.AssignedTag + "]";
                 }
                 r.HqSnapshot = ""; r.HqBaseline = "";
                 waitReasons.Remove(r.Id); retry.Remove(r.Id);
+                if(data.Starter&&!r.HqCommissioned)retry[r.Id]=tick+10;
                 CampaignStorage.Save(data);
                 string message = "HQ " + r.Id.ToString("00", CultureInfo.InvariantCulture) + " [" + r.AssignedTag + (restored ? "] restored" : "] spawned");
                 log(message + " grid=" + grid.EntityId + " prefab=" + r.HqPrefab); say(message);

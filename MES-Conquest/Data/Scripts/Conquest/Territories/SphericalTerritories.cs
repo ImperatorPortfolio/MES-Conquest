@@ -8,13 +8,25 @@ namespace Conquest
     {
         public const int Count = 8;
         private const double Tau = Math.PI * 2;
-        private readonly Vector3D[] seeds = new Vector3D[Count];
+        private readonly Vector3D[] seeds;
+        private readonly List<TerritoryRecord> records;
+        private readonly bool starter;
+        private readonly double angle;
+        private readonly bool[] active;
+        public int Revision {get;private set;}
+        public bool Starter {get{return starter;}}
+        public bool Claimed(int index){return index>=0&&index<records.Count&&(!starter||active[index]);}
+        public double StarterAreaFraction {get{return (1-Math.Cos(angle))/2;}}
         public readonly List<BorderArc> Borders = new List<BorderArc>();
 
-        public SphericalTerritories(List<TerritoryRecord> records)
+        public SphericalTerritories(List<TerritoryRecord> records, double starterPlanetRadius=0)
         {
-            if (records == null || records.Count != Count) throw new InvalidOperationException("Expected eight territories.");
-            for (int i = 0; i < Count; i++)
+            starter=starterPlanetRadius>0;
+            angle=starter?CampaignData.StarterRadius/starterPlanetRadius:0;
+            int count=starter?CampaignData.StarterSlots:Count;
+            if(records==null||records.Count!=count||angle>=Math.PI/4)throw new InvalidOperationException("Invalid campaign geometry.");
+            this.records=records;seeds=new Vector3D[count];active=new bool[count];
+            for (int i = 0; i < count; i++)
             {
                 var r = records[i];
                 if (r == null || r.Id != i + 1) throw new InvalidOperationException("Invalid territory ID.");
@@ -24,16 +36,47 @@ namespace Conquest
                     if (Vector3D.Dot(seed, seeds[j]) > 1 - 1e-8) throw new InvalidOperationException("Duplicate seed.");
                 seeds[i] = seed;
             }
-            BuildBorders();
+            if(starter)Refresh();else BuildBorders();
         }
 
-        public static List<TerritoryRecord> Generate()
+        public bool Refresh()
+        {
+            if(!starter)return false;
+            bool changed=false;
+            for(int i=0;i<records.Count;i++)
+            {
+                var r=records[i];
+                bool next=r.HasHeadquarters&&r.HqCommissioned&&!r.HqBlocked&&r.FactionId!=0;
+                if(active[i]!=next){active[i]=next;changed=true;}
+            }
+            if(!changed)return false;
+            Borders.Clear();
+            for(int i=0;i<records.Count;i++)
+            {
+                if(!active[i])continue;
+                Vector3D d=Centre(i),axis=Math.Abs(d.Y)<.9?Vector3D.Up:Vector3D.Right;
+                Vector3D u=Vector3D.Normalize(Vector3D.Cross(d,axis))*Math.Sin(angle);
+                Vector3D v=Vector3D.Cross(d,u);
+                Borders.Add(new BorderArc(i,-1,u,v,0,Tau,d*Math.Cos(angle)));
+            }
+            Revision++;return true;
+        }
+
+        public Vector3D Centre(int i)
+        {
+            if(!starter||!records[i].HasHeadquarters)return seeds[i];
+            var r=records[i];
+            // Persisted planet-relative direction is the surveyed HQ location.
+            return r.ClaimDirection();
+        }
+
+        public static List<TerritoryRecord> Generate(int count=Count)
         {
             var result = new List<TerritoryRecord>();
             double golden = Math.PI * (3 - Math.Sqrt(5));
-            for (int i = 0; i < Count; i++)
+            for (int i = 0; i < count; i++)
             {
-                double y = 1 - 2 * (i + 0.5) / Count;
+                double y = 1 - 2 * (i + 0.5) / count;
                 double r = Math.Sqrt(1 - y * y), a = i * golden;
                 result.Add(new TerritoryRecord { Id = i + 1, X = r * Math.Cos(a), Y = y, Z = r * Math.Sin(a) });
             }
@@ -43,6 +86,19 @@ namespace Conquest
         public int Classify(Vector3D direction)
         {
             if (!(direction.LengthSquared() > 0)) return -1;
+            if(starter)
+            {
+                Vector3D d=Vector3D.Normalize(direction);
+                double threshold=Math.Cos(angle);
+                int owner=-1;
+                for(int i=0;i<records.Count;i++)
+                {
+                    if(!active[i])continue;
+                    double dot=Vector3D.Dot(d,Centre(i));
+                    if(dot>=threshold){threshold=dot;owner=i;}
+                }
+                return owner;
+            }
             int best = 0;
             double score = Vector3D.Dot(direction, seeds[0]);
             for (int i = 1; i < Count; i++)
@@ -58,10 +114,17 @@ namespace Conquest
         public bool Interior(Vector3D d, int index, double marginRadians)
         {
             double margin = Math.Sin(marginRadians);
-            for (int j = 0; j < Count; j++)
+            for (int j = 0; j < seeds.Length; j++)
             {
                 if (j == index) continue;
                 if (Vector3D.Dot(d, Vector3D.Normalize(seeds[index] - seeds[j])) < margin) return false;
+            }
+            if(starter)
+            {
+                // Initial survey domains merely distribute colonies; they are not ownership.
+                double limit=Math.Cos(2*angle+marginRadians);
+                for(int j=0;j<records.Count;j++)
+                    if(j!=index&&records[j].HasHeadquarters&&Vector3D.Dot(d,Centre(j))>limit)return false;
             }
             return true;
         }
@@ -138,11 +201,11 @@ namespace Conquest
     internal sealed class BorderArc
     {
         public readonly int A, B;
-        public readonly Vector3D U, V;
+        public readonly Vector3D U, V, Offset;
         public readonly double Start;
         public double End;
-        public BorderArc(int a, int b, Vector3D u, Vector3D v, double start, double end)
-        { A = a; B = b; U = u; V = v; Start = start; End = end; }
-        public Vector3D Direction(double angle) { return U * Math.Cos(angle) + V * Math.Sin(angle); }
+        public BorderArc(int a, int b, Vector3D u, Vector3D v, double start, double end, Vector3D offset=default(Vector3D))
+        { A = a; B = b; U = u; V = v; Start = start; End = end; Offset=offset; }
+        public Vector3D Direction(double angle) { return Offset + U * Math.Cos(angle) + V * Math.Sin(angle); }
     }
 }

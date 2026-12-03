@@ -16,11 +16,12 @@ namespace Conquest
         private readonly CampaignData data;
         private readonly SphericalTerritories geometry;
         private readonly FactionRegistry factions;
-        private readonly Raster baseline;
+        private Raster baseline;
+        private int baselineRevision=-1;
         private Raster raster;
         private readonly List<Run> runs=new List<Run>();
-        private readonly Relation[] snapshot=new Relation[SphericalTerritories.Count];
-        private readonly Color[] fill=new Color[SphericalTerritories.Count],edge=new Color[SphericalTerritories.Count];
+        private readonly Relation[] snapshot;
+        private readonly Color[] fill,edge,directFill,directEdge;
         private int candidateWidth=MaxWidth,painted;
         private bool painting,ready,exhausted;
         private byte[] pixels;
@@ -30,10 +31,10 @@ namespace Conquest
         {
             public readonly int Width,Height;
             public readonly byte[] Cells;
-            public readonly double[] Areas=new double[SphericalTerritories.Count];
+            public readonly double[] Areas;
             public int Classified;
-            public Raster(int width)
-            {Width=width;Height=width/2;Cells=new byte[Width*Height];}
+            public Raster(int width,int slots)
+            {Width=width;Height=width/2;Cells=new byte[Width*Height];Areas=new double[slots];}
             public bool Complete {get{return Classified==Cells.Length;}}
             public void Classify(SphericalTerritories geometry,int rows)
             {
@@ -45,7 +46,7 @@ namespace Conquest
                     for(int x=0;x<Width;x++)
                     {
                         int region=geometry.Classify(PlanetMapProjection.Direction((x+.5)/Width,(y+.5)/Height));
-                        Cells[Classified++]=(byte)region;Areas[region]+=area;
+                        Cells[Classified++]=(byte)(region+1);Areas[region+1]+=area;
                     }
                 }
             }
@@ -68,7 +69,19 @@ namespace Conquest
         public PoliticalMapTexture(CampaignData data,SphericalTerritories geometry,FactionRegistry factions)
         {
             this.data=data;this.geometry=geometry;this.factions=factions;
-            baseline=new Raster(BaselineWidth);
+            int slots=data.Territories.Count+1;
+            snapshot=new Relation[slots];fill=new Color[slots];edge=new Color[slots];
+            directFill=new Color[slots];directEdge=new Color[slots];
+            EnsureBaseline();
+        }
+
+        private void EnsureBaseline()
+        {
+            if(baselineRevision==geometry.Revision)return;
+            baselineRevision=geometry.Revision;
+            baseline=new Raster(BaselineWidth,snapshot.Length);
+            raster=null;pixels=null;painted=0;painting=false;ready=false;
+            runs.Clear();
             // At most 131,072 cheap spherical classifications; no voxel reads or GPU allocation.
             baseline.Classify(geometry,baseline.Height);
             for(int y=0;y<baseline.Height;y++)
@@ -78,15 +91,17 @@ namespace Conquest
                 {
                     byte value=baseline.Sample(x,y);int end=x+1;
                     while(end<baseline.Width&&baseline.Sample(end,y)==value)end++;
-                    runs.Add(new Run{X=x,Y=y,Length=end-x,Value=value});x=end;
+                    if((value&127)!=0)runs.Add(new Run{X=x,Y=y,Length=end-x,Value=value});x=end;
                 }
             }
         }
 
         private bool MatchesOwnership()
         {
-            for(int i=0;i<snapshot.Length;i++)
-                if(snapshot[i]!=factions.Relationship(data.Territories[i]))return false;
+            if(baselineRevision!=geometry.Revision)return false;
+            if(data.Starter)return true;
+            for(int i=1;i<snapshot.Length;i++)
+                if(snapshot[i]!=factions.Relationship(data.Territories[i-1]))return false;
             return true;
         }
 
@@ -104,12 +119,14 @@ namespace Conquest
         public bool AreasReady {get{return true;}}
         public double AreaFraction(int region)
         {
+            if(data.Starter)return geometry.Claimed(region)?geometry.StarterAreaFraction:0;
             Raster source=raster!=null&&raster.Complete?raster:baseline;
-            return source.Areas[region]/(4*Math.PI);
+            return source.Areas[region+1]/(4*Math.PI);
         }
 
         public void Step()
         {
+            EnsureBaseline();
             if(exhausted)return;
             try
             {
@@ -130,14 +147,14 @@ namespace Conquest
                         return;
                     }
                     // Allocate before classifying a large raster. Null is a documented size/budget rejection.
-                    Texture=service.Create("MES-Conquest political "+candidateWidth,
+                    if(Texture==null)Texture=service.Create("MES-Conquest political "+candidateWidth,
                         new Vector2I(candidateWidth,candidateWidth/2),MyGeneratedTextureFormat.Srgb);
                     if(Texture==null||!Texture.IsValid)
                     {
                         RejectTexture("allocation rejected; max side="+service.MaxTextureSide);
                         return;
                     }
-                    raster=candidateWidth==BaselineWidth?baseline:new Raster(candidateWidth);
+                    raster=candidateWidth==BaselineWidth?baseline:new Raster(candidateWidth,snapshot.Length);
                     MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP allocated "+candidateWidth+"x"+(candidateWidth/2)+" | max side="+service.MaxTextureSide);
                 }
                 if(!Texture.IsValid){RejectTexture("texture invalidated");return;}
@@ -150,11 +167,12 @@ namespace Conquest
                 if(!painting&&Ready)return;
                 if(!painting||!MatchesOwnership())
                 {
-                    for(int i=0;i<snapshot.Length;i++)
+                    for(int i=1;i<snapshot.Length;i++)
                     {
-                        snapshot[i]=factions.Relationship(data.Territories[i]);
-                        fill[i]=TerritoryColor(snapshot[i],false);
-                        edge[i]=TerritoryColor(snapshot[i],true);
+                        var record=data.Territories[i-1];
+                        snapshot[i]=factions.Relationship(record);
+                        fill[i]=TerritoryColor(record,false);
+                        edge[i]=TerritoryColor(record,true);
                     }
                     if(pixels==null)pixels=new byte[raster.Cells.Length*4];
                     painted=0;painting=true;ready=false;
@@ -191,10 +209,11 @@ namespace Conquest
             }
         }
 
-        private static Color TerritoryColor(Relation relation,bool boundary)
+        private Color TerritoryColor(TerritoryRecord record,bool boundary)
         {
-            Color c=FactionRegistry.PoliticalColor(relation);
-            int a=boundary?250:relation==Relation.Unassigned?72:relation==Relation.Missing?100:156;
+            Relation relation=factions.Relationship(record);
+            Color c=data.Starter?factions.StarterColor(record):FactionRegistry.PoliticalColor(relation);
+            int a=boundary?250:data.Starter?180:relation==Relation.Unassigned?72:relation==Relation.Missing?100:156;
             return new Color((byte)(c.R*a/255),(byte)(c.G*a/255),(byte)(c.B*a/255),(byte)a);
         }
 
@@ -202,17 +221,17 @@ namespace Conquest
         // Runs are cached once; crop and clip against the exact shared viewport domain.
         public void Draw(ConquestCanvas canvas,ConquestRect map,PlanetMapViewport viewport)
         {
+            EnsureBaseline();
             if(Ready)
             {
                 canvas.Texture(Texture.MaterialId,map,viewport.Crop(Texture.Size.X,Texture.Size.Y));
                 return;
             }
-            for(int i=0;i<snapshot.Length;i++)
+            for(int i=1;i<snapshot.Length;i++)
             {
-                Relation relation=factions.Relationship(data.Territories[i]);
-                // Do not change the texture's in-progress palette or ownership snapshot.
-                directFill[i]=TerritoryColor(relation,false);
-                directEdge[i]=TerritoryColor(relation,true);
+                var record=data.Territories[i-1];
+                directFill[i]=TerritoryColor(record,false);
+                directEdge[i]=TerritoryColor(record,true);
             }
             Rectangle crop=viewport.Crop(baseline.Width,baseline.Height);
             Rectangle destination=map.Pixels;
@@ -232,7 +251,6 @@ namespace Conquest
                     (run.Value&Boundary)!=0?directEdge[region]:directFill[region]);
             }
         }
-        private readonly Color[] directFill=new Color[SphericalTerritories.Count],directEdge=new Color[SphericalTerritories.Count];
 
         public void Dispose()
         {
