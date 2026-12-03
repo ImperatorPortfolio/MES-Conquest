@@ -250,7 +250,7 @@ namespace Conquest
                 if (!roof) continue;
                 int score = ShelterScore(grid, cell);
                 if (score < 16) continue;
-                double distance = (cell - anchor).LengthSquared();
+                double distance = Vector3D.DistanceSquared(cell, anchor);
                 if (support == null || score > bestScore || (score == bestScore &&
                     (distance < bestDistance || (distance == bestDistance &&
                     (cell.X < best.X || (cell.X == best.X && (cell.Y < best.Y ||
