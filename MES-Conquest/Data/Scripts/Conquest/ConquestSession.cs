@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using VRage.Game.ModAPI;
 using Sandbox.ModAPI;
 using VRage.Game.Components;
 using VRage.Input;
@@ -12,6 +13,7 @@ namespace Conquest
     public sealed class ConquestSession : MySessionComponentBase
     {
         private const string Sender = "MES: Conquest";
+        private const string HqMarkerPrefix = "MES-Conquest HQ survey waypoint / region ";
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
         private CampaignData data;
         private EarthPlanet planet;
@@ -146,6 +148,11 @@ namespace Conquest
             if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F9)) RequestMap();
             else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F10)) Diagnostics();
             else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F8)) ToggleBorders();
+            else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F7))
+            {
+                try { MarkHeadquarters(null); }
+                catch (Exception ex) { Log("HQ HOTKEY FAILED " + ex); Say("HQ GPS failed: " + ex.Message); }
+            }
         }
 
         private void Chat(string message, ref bool send)
@@ -164,7 +171,16 @@ namespace Conquest
                     case "diag": case "status": Diagnostics(); break;
                     case "walls": ToggleBorders(); break;
                     case "border": MarkNearestBorder(); break;
-                    default: Say("/cq map | diag | walls | border. Ctrl+Shift+F9 map, F10 diag, F8 walls."); break;
+                    case "hq":
+                        if (args.Length > 3) { Say("Usage: /cq hq [01-08|clear]"); break; }
+                        if (args.Length == 3 && args[2].Equals("clear", StringComparison.OrdinalIgnoreCase))
+                            ClearHeadquartersWaypoints();
+                        else MarkHeadquarters(args.Length == 3 ? args[2] : null);
+                        break;
+                    case "hqs":
+                        if (args.Length != 2) { Say("Usage: /cq hqs"); break; }
+                        ListHeadquarters(); break;
+                    default: Say("/cq map | diag | walls | border | hq [01-08|clear] | hqs. Ctrl+Shift+F7 HQ, F8 walls, F9 map, F10 diag."); break;
                 }
             }
             catch (Exception ex) { Log("COMMAND FAILED " + ex); Say("Command failed: " + ex.Message); }
@@ -212,43 +228,132 @@ namespace Conquest
             if (!ready) { Diagnostics(); return; }
             Vector3D d = PlayerDirection();
             if (d.LengthSquared() < 1) { Say("Enter Earth territory first."); return; }
-            var player = MyAPIGateway.Session.Player;
-            var collection = MyAPIGateway.Session.GPS;
+            Vector3D near = geometry.NearestBorder(Vector3D.Normalize(d));
+            Vector3D point = planet.Surface(near) + near * 10;
+            SetSurveyWaypoint("CQ Nearest border", "MES-Conquest border survey waypoint", point, null);
+        }
+
+        private void MarkHeadquarters(string region)
+        {
+            if (!ready) { Diagnostics(); return; }
+            int index;
+            if (region == null)
+            {
+                Vector3D direction = PlayerDirection();
+                if (direction.LengthSquared() < 1)
+                { Say("Enter Earth territory or specify /cq hq 01-08."); return; }
+                index = geometry.Classify(direction);
+            }
+            else
+            {
+                int id;
+                if (!int.TryParse(region, NumberStyles.None, Inv, out id) ||
+                    id < 1 || id > data.Territories.Count)
+                { Say("Usage: /cq hq [01-08|clear]"); return; }
+                index = id - 1;
+            }
+
+            var record = data.Territories[index];
+            string idText = record.Id.ToString("00", Inv);
+            if (!record.HasHeadquarters)
+            {
+                Say("Region " + idText + " | " + factions.Label(record) +
+                    (record.FactionId == 0 ? " | Unassigned; no HQ planned." : " | No suitable HQ site surveyed."));
+                return;
+            }
+
+            string name = "CQ HQ " + idText + " [" + record.AssignedTag + "]" +
+                (record.StrategicHeadquarters ? " Strategic" : "");
+            // Developer survey: the exact saved terrain position, not a spawned installation.
+            SetSurveyWaypoint(name, HqMarkerPrefix + idText, record.Headquarters(),
+                FactionRegistry.PoliticalColor(factions.Relationship(record)));
+        }
+
+        private void ListHeadquarters()
+        {
+            if (!ready) { Diagnostics(); return; }
+            Say("Earth HQ survey plans (no physical installations yet):");
+            foreach (var record in data.Territories)
+            {
+                string status = record.HasHeadquarters ?
+                    (record.StrategicHeadquarters ? "Strategic HQ planned" : "HQ planned") :
+                    (record.FactionId == 0 ? "Unassigned" : "No suitable site");
+                Say("Region " + record.Id.ToString("00", Inv) + " | " + factions.Label(record) +
+                    " | " + status);
+            }
+            Say("Use /cq hq 01-08 to navigate to a planned HQ.");
+        }
+
+        private void ClearHeadquartersWaypoints()
+        {
+            var player = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.Player;
+            var collection = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.GPS;
             if (player == null || collection == null)
             { Say("GPS service unavailable."); return; }
 
-            Vector3D near = geometry.NearestBorder(Vector3D.Normalize(d));
-            Vector3D point = planet.Surface(near) + near * 10;
-            const string name = "CQ Nearest border";
-            const string description = "MES-Conquest border survey waypoint";
+            int count = 0;
+            foreach (var gps in collection.GetGpsList(player.IdentityId))
+            {
+                // Only remove markers bearing our exact region-specific ownership tag.
+                if (gps.Description == null || !gps.Description.StartsWith(HqMarkerPrefix, StringComparison.Ordinal)) continue;
+                string suffix = gps.Description.Substring(HqMarkerPrefix.Length);
+                int id;
+                if (!int.TryParse(suffix, NumberStyles.None, Inv, out id) ||
+                    id < 1 || id > SphericalTerritories.Count ||
+                    suffix != id.ToString("00", Inv)) continue;
+                collection.RemoveGps(player.IdentityId, gps.Hash);
+                count++;
+            }
+            string message = "HQ GPS removal requested for " + count + " marker(s).";
+            Say(message); Log(message);
+        }
+
+        // Common owner-scoped GPS registration for both border and HQ surveys.
+        private void SetSurveyWaypoint(string name, string description, Vector3D point, Color? color)
+        {
+            var player = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.Player;
+            var collection = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.GPS;
+            if (player == null || collection == null)
+            { Say("GPS service unavailable."); return; }
+
             long playerId = player.IdentityId;
             var existing = collection.GetGpsList(playerId);
-            VRage.Game.ModAPI.IMyGps marker = null;
+            IMyGps proposed = collection.Create(name, description, point, true, false);
+            IMyGps marker = null;
+            // Do not overwrite another entry if the native name/position hash collides.
             foreach (var gps in existing)
             {
-                if (gps.Name == name && gps.Description == description)
+                if (gps.Description == description)
                 {
-                    if (marker == null) marker = gps;
-                    else collection.RemoveGps(playerId, gps.Hash);
+                    if (marker == null || gps.Hash == proposed.Hash) marker = gps;
                 }
+                else if (gps.Hash == proposed.Hash)
+                { Say("GPS name/position conflicts with an existing marker. It was left unchanged."); return; }
             }
 
             if (marker == null)
             {
-                marker = collection.Create(name, description, point, true, false);
+                marker = proposed;
+                if (color.HasValue) marker.GPSColor = color.Value;
                 collection.AddGps(playerId, marker);
             }
             else
             {
+                foreach (var gps in existing)
+                    if (gps.Description == description && gps.Hash != marker.Hash)
+                        collection.RemoveGps(playerId, gps.Hash);
+
                 // ModifyGps requires the original hash; do not call UpdateHash.
+                marker.Name = name;
                 marker.Coords = point;
                 marker.ShowOnHud = true;
                 marker.DiscardAt = null;
+                if (color.HasValue) marker.GPSColor = color.Value;
                 collection.ModifyGps(playerId, marker);
             }
 
             double distance = Vector3D.Distance(player.GetPosition(), point);
-            string message = "Border GPS requested: " + name + " | " +
+            string message = "GPS requested: " + name + " | " +
                 (distance / 1000).ToString("F2", Inv) + " km. Check HUD or GPS tab.";
             Say(message);
             Log(message + " | " + marker.ToString());
