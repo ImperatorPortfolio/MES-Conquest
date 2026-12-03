@@ -17,7 +17,7 @@ namespace Conquest
         private readonly SphericalTerritories geometry;
         private readonly FactionRegistry factions;
         private readonly PoliticalSimulation forecast;
-        private int OwnershipRevision {get{return forecast==null?geometry.Revision:forecast.Revision;}}
+        private int OwnershipRevision {get{return forecast==null?geometry.Revision:forecast.OwnershipRevision;}}
         private Raster baseline;
         private int baselineRevision=-1;
         private Raster raster;

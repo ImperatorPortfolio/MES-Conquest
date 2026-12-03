@@ -14,6 +14,7 @@ namespace Conquest
         public long Id,Credits;
         public FactionDoctrine Doctrine;
         public int NextSector;
+        public readonly int[] SurveyCompleted=new int[ReconnaissanceSystem.Sectors];
         public readonly List<ReconScout> Scouts=new List<ReconScout>();
         public readonly List<ReconContact> Contacts=new List<ReconContact>();
         public string Tag,Name,Type;
@@ -25,6 +26,7 @@ namespace Conquest
             var copy=new CampaignColony{Doctrine=Doctrine,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
                 SiteCursor=SiteCursor,PlanetRadius=PlanetRadius,
                 Holding=Holding,PendingHolding=PendingHolding,FrontierStatus=FrontierStatus};
+            Array.Copy(SurveyCompleted,copy.SurveyCompleted,SurveyCompleted.Length);
             foreach(var a in Assets)copy.Assets.Add(a);
             foreach(var scout in Scouts)copy.Scouts.Add(scout.Copy());
             foreach(var contact in Contacts)copy.Contacts.Add(contact);

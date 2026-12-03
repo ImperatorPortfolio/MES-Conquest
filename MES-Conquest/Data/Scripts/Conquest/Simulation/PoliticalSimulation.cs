@@ -17,6 +17,15 @@ namespace Conquest
         private readonly CampaignEngine engine;
         private readonly List<CampaignState> history=new List<CampaignState>();
         private int cursor;
+        private readonly List<CampaignTiming> timings=new List<CampaignTiming>();
+        private double totalMs;
+        public double AverageStepMs {get{return Latest>0?totalMs/Latest:0;}}
+        public double PeakStepMs {get;private set;}
+        public CampaignTiming LastTiming {get{return timings.Count>0?timings[timings.Count-1]:new CampaignTiming();}}
+        public long DecisionChars {get;private set;}
+        public long AssetReferences {get;private set;}
+        public long ScoutRecords {get;private set;}
+        public int OwnershipRevision {get;private set;}
         public int Revision {get;private set;}
         public string LastFailure {get;private set;}
         public bool Started {get{return history.Count>0;}}
@@ -44,7 +53,7 @@ namespace Conquest
                 var colony=new CampaignColony{PlanetRadius=live.Radius,Slot=i,Id=record.FactionId,Tag=record.AssignedTag,Name=factions.Label(record),
                     Type=factions.Details(record),Centre=d,U=u,V=Vector3D.Cross(d,u),
                     Holding=ForecastFrontier.Starter(d,live.Radius)};
-                colony.Assets.Add(new Installation(initial.NextAssetId++,colony.Id,InstallationKind.Headquarters,d,record.Headquarters(),1,1,0,0));
+                colony.Assets.Add(new Installation(initial.NextAssetId++,colony.Id,InstallationKind.Headquarters,d,record.Headquarters(),1,1,0,0,0));
                 initial.Colonies.Add(colony);
             }
             int n=initial.Colonies.Count;
@@ -68,29 +77,43 @@ namespace Conquest
             for(int i=0;i<n;i++)for(int j=i+1;j<n;j++)
                 initial.Decisions.Add("INITIAL DIPLOMACY "+initial.Colonies[i].Tag+"/"+initial.Colonies[j].Tag+" relation="+initial.Relations[i,j]);
             initial.Record(CampaignEventKind.Initialized,count:n);
-            history.Clear();history.Add(initial);cursor=0;Revision++;LastFailure=null;
+            history.Clear();history.Add(initial);timings.Clear();timings.Add(new CampaignTiming());
+            totalMs=PeakStepMs=0;DecisionChars=AssetReferences=ScoutRecords=0;CountHistory(initial);
+            cursor=0;Revision++;OwnershipRevision++;LastFailure=null;
             log("FORECAST RESET | factions="+n);
             return true;
         }
 
+        private void CountHistory(CampaignState state)
+        {
+            foreach(string line in state.Decisions)DecisionChars+=line.Length;
+            foreach(var c in state.Colonies){AssetReferences+=c.Assets.Count;ScoutRecords+=c.Scouts.Count;}
+        }
+        private void MoveCursor(int next)
+        {
+            var before=Current;var after=history[next];
+            for(int i=0;i<before.Colonies.Count;i++)if(before.Colonies[i].Holding!=after.Colonies[i].Holding){OwnershipRevision++;break;}
+            cursor=next;Revision++;
+        }
         public bool Back()
-        {if(!CanBack)return false;cursor--;Revision++;LastFailure=null;return true;}
+        {if(!CanBack)return false;MoveCursor(cursor-1);LastFailure=null;return true;}
 
         public bool Forward()
         {
             LastFailure=null;
             if(!CanAdvance)return false;
-            if(cursor<Latest){cursor++;Revision++;return true;}
-            CampaignState next;
-            try{next=engine.Advance(Current);}
+            if(cursor<Latest){MoveCursor(cursor+1);return true;}
+            CampaignState next;CampaignTiming timing;
+            try{next=engine.Advance(Current,out timing);}
             catch(Exception ex)
             {
                 LastFailure="Forecast step rejected; see game log.";
                 log("FORECAST TRANSACTION REJECTED hour="+(cursor+1)+" | "+ex);
                 return false;
             }
-            history.Add(next);cursor++;Revision++;
-            foreach(var e in next.Events)log("FORECAST "+e.AuditLine());
+            history.Add(next);MoveCursor(cursor+1);timings.Add(timing);CountHistory(next);
+            totalMs+=timing.TotalMs;PeakStepMs=Math.Max(PeakStepMs,timing.TotalMs);
+            log("FORECAST hour="+next.Hour+" events="+next.Events.Count+" "+timing.AuditLine());
             return true;
         }
 
@@ -112,16 +135,18 @@ namespace Conquest
             {
                 using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
                 {
-                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v4 | live world unchanged");
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v5 | live world unchanged");
                     writer.WriteLine("planet="+live.PlanetId+" seed="+Current.Seed+" radiusM="+CampaignRules.Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
                     writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink+" no category caps; virtual sites on reference sphere");
                     foreach(var d in AssetCatalogue.Entries)writer.WriteLine("CATALOGUE "+d.Kind+" cost="+d.Cost+" income="+d.Income+" upkeep="+d.Upkeep+" hours="+d.Hours+" admin="+d.Admin+" supply="+d.Supply+" security="+d.Security+" output="+d.AdminOutput+","+d.SupplyOutput+","+d.SecurityOutput+","+d.WorkOutput);
                     foreach(var c in history[0].Colonies)foreach(var a in c.Assets)writer.WriteLine("INITIAL "+a.AuditLine());
-                    writer.WriteLine("recon: scoutCost=75000 scoutUpkeep=2000 speedMPerHour=20000 sensorM=5000 sampleM=2500 sectors=48 maxOutboundM=100000");
+                    writer.WriteLine("recon: scoutCost=75000 scoutUpkeep=2000 speedMPerHour=20000 sensorM=5000 sampleM=2500 sectors=48 maxOutboundM=100000 refreshHours="+ReconnaissanceSystem.RefreshHours+" planningHorizon=48/96 hours; procurement based on outstanding survey work");
+                    writer.WriteLine("PROFILE avgStepMs="+CampaignRules.Number(AverageStepMs)+" peakStepMs="+CampaignRules.Number(PeakStepMs)+" retainedDecisionChars="+DecisionChars+" retainedAssetReferences="+AssetReferences+" retainedScoutRecords="+ScoutRecords+" (counts, not measured heap bytes)");
                     writer.WriteLine("Individual virtual installations, capacity, paid scouts and first-contact knowledge implemented; full fog, military combat, occupation and dynamic diplomacy are NOT implemented. Native baseline relations held; no artificial war timer. Seed determines doctrine and exploration bearings.");
                     for(int i=0;i<history.Count;i++)
                     {
                         writer.WriteLine("=== ROUND "+i+" ===");
+                        writer.WriteLine("PERF "+timings[i].AuditLine());
                         foreach(var e in history[i].Events)writer.WriteLine("EVENT "+e.AuditLine());
                         foreach(var t in history[i].Transactions)writer.WriteLine("LEDGER "+t.AuditLine());
                         foreach(string line in history[i].Decisions)writer.WriteLine("AI "+line);

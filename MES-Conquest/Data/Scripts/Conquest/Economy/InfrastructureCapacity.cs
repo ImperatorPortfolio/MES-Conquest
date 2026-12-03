@@ -14,7 +14,7 @@ namespace Conquest
             foreach(var a in c.Assets)
             {
                 var d=a.Definition;int l=a.ReservedLevel;
-                AdminUsed+=d.Admin*l;SupplyUsed+=SupplyDemand(c,a.Direction,d,l);SecurityUsed+=d.Security*l;
+                AdminUsed+=d.Admin*l;SupplyUsed+=a.SupplyPerTier*l;SecurityUsed+=d.Security*l;
                 ReservedUpkeep+=d.Upkeep*l;Counts[(int)a.Kind]++;ReservedLevels[(int)a.Kind]+=l;
                 if(a.Remaining>0){Projects++;WorkUsed++;}
                 if(a.Level>0)Upkeep+=d.Upkeep*a.Level;
@@ -41,12 +41,12 @@ namespace Conquest
             double distance=ForecastFrontier.Distance(c.Centre,direction,c.PlanetRadius);
             return (d.Supply+(int)(distance/15000))*level;
         }
-        public string Reject(CampaignColony c,InstallationDefinition d,Vector3D direction,int additionalLevel,int work,long cost,long reserve)
+        public string Reject(CampaignColony c,InstallationDefinition d,int additionalSupply,int additionalLevel,int work,long cost,long reserve)
         {
             if(c.Credits<cost+reserve)return "treasury/reserve";
             if(WorkUsed+work>Work)return "construction throughput";
             if(AdminUsed+d.Admin*additionalLevel>Admin)return "administration";
-            if(SupplyUsed+SupplyDemand(c,direction,d,additionalLevel)>Supply)return "supply";
+            if(SupplyUsed+additionalSupply>Supply)return "supply";
             if(SecurityUsed+d.Security*additionalLevel>Security)return "security";
             if(ReservedUpkeep+d.Upkeep*additionalLevel>Income)return "operating affordability";
             return null;

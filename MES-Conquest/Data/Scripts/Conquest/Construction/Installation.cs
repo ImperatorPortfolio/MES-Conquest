@@ -10,11 +10,11 @@ namespace Conquest
         public readonly long Id,OwnerId,PaidCost;
         public readonly InstallationKind Kind;
         public readonly Vector3D Direction,Position;
-        public readonly int Level,TargetLevel,Remaining;
+        public readonly int Level,TargetLevel,Remaining,SupplyPerTier;
         public readonly bool Retiring;
         public Installation(long id,long owner,InstallationKind kind,Vector3D direction,Vector3D position,
-            int level,int target,int remaining,long paid,bool retiring=false)
-        {Id=id;OwnerId=owner;Kind=kind;Direction=direction;Position=position;Level=level;TargetLevel=target;Remaining=remaining;PaidCost=paid;Retiring=retiring;}
+            int level,int target,int remaining,long paid,int supplyPerTier,bool retiring=false)
+        {Id=id;OwnerId=owner;Kind=kind;Direction=direction;Position=position;Level=level;TargetLevel=target;Remaining=remaining;PaidCost=paid;SupplyPerTier=supplyPerTier;Retiring=retiring;}
         public InstallationDefinition Definition {get{return AssetCatalogue.Get(Kind);}}
         public string Name {get{return Definition.Name+" "+Id;}}
         public bool Operational {get{return Level>0&&!Retiring;}}
@@ -22,12 +22,12 @@ namespace Conquest
         public Installation Progress()
         {
             int remaining=Remaining-1;
-            return new Installation(Id,OwnerId,Kind,Direction,Position,remaining==0&&!Retiring?TargetLevel:Level,TargetLevel,remaining,PaidCost,Retiring);
+            return new Installation(Id,OwnerId,Kind,Direction,Position,remaining==0&&!Retiring?TargetLevel:Level,TargetLevel,remaining,PaidCost,SupplyPerTier,Retiring);
         }
         public Installation Upgrade(long cost)
-        {return new Installation(Id,OwnerId,Kind,Direction,Position,Level,Level+1,Definition.Hours+Level,PaidCost+cost);}
+        {return new Installation(Id,OwnerId,Kind,Direction,Position,Level,Level+1,Definition.Hours+Level,PaidCost+cost,SupplyPerTier);}
         public Installation Retire()
-        {return new Installation(Id,OwnerId,Kind,Direction,Position,Level,Level,1,PaidCost,true);}
+        {return new Installation(Id,OwnerId,Kind,Direction,Position,Level,Level,1,PaidCost,SupplyPerTier,true);}
         public string AuditLine()
         {
             return "asset="+Id+" owner="+OwnerId+" kind="+Kind+" level="+Level+" targetLevel="+TargetLevel+

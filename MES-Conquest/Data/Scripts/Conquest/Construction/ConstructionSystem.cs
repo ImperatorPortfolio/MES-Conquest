@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using VRageMath;
 
 namespace Conquest
@@ -77,7 +78,7 @@ namespace Conquest
         private void Build(CampaignState state,CampaignColony c,InstallationDefinition d,Vector3D p)
         {
             long id=state.NextAssetId++;
-            var a=new Installation(id,c.Id,d.Kind,p,origin+p*radius,0,1,d.Hours,d.Cost);
+            var a=new Installation(id,c.Id,d.Kind,p,origin+p*radius,0,1,d.Hours,d.Cost,InfrastructureCapacity.SupplyDemand(c,p,d,1));
             TreasuryLedger.Post(state,c,CampaignTransactionKind.InstallationConstruction,-d.Cost,id);
             c.Assets.Add(a);state.Record(CampaignEventKind.InstallationOrdered,c,amount:d.Cost,asset:a);
         }
@@ -123,19 +124,29 @@ namespace Conquest
             {
                 if(d.Kind==InstallationKind.FrontierFort)continue;
                 double score=Value(c,cap,d,0);
-                string reject=score<=0?"no marginal benefit":!hasSite?"no available site":cap.Reject(c,d,site,1,1,d.Cost,reserve);
+                string reject=score<=0?"no marginal benefit":!hasSite?"no available site":cap.Reject(c,d,InfrastructureCapacity.SupplyDemand(c,site,d,1),1,1,d.Cost,reserve);
                 state.Decisions.Add(c.Tag+" BUILD "+d.Kind+" score="+CampaignRules.Number(score)+" "+(reject??"eligible"));
                 if(reject==null&&score>best){best=score;build=d;upgrade=null;}
             }
+            var upgradeScores=new double[AssetCatalogue.Entries.Length,4];
+            var scoreKnown=new bool[AssetCatalogue.Entries.Length,4];
+            // Preserve every evaluated asset ID and outcome, grouping identical results.
+            var groups=new Dictionary<string,StringBuilder>();var order=new List<string>();
             foreach(var a in c.Assets)
             {
                 if(!a.Operational||a.Remaining>0||a.Level>=4)continue;
-                double score=Value(c,cap,a.Definition,a.Level);
+                int kind=(int)a.Kind,level=a.Level;
+                if(!scoreKnown[kind,level]){upgradeScores[kind,level]=Value(c,cap,a.Definition,level);scoreKnown[kind,level]=true;}
+                double score=upgradeScores[kind,level];
                 long cost=a.Definition.UpgradeCost(a.Level+1);
-                string reject=score<=0?"no marginal benefit":cap.Reject(c,a.Definition,a.Direction,1,1,cost,reserve);
-                state.Decisions.Add(c.Tag+" UPGRADE asset="+a.Id+" score="+CampaignRules.Number(score)+" "+(reject??"eligible"));
+                string reject=score<=0?"no marginal benefit":cap.Reject(c,a.Definition,a.SupplyPerTier,1,1,cost,reserve);
+                string key=a.Kind+" L"+level+" score="+CampaignRules.Number(score)+" "+(reject??"eligible");
+                StringBuilder ids;
+                if(!groups.TryGetValue(key,out ids)){ids=new StringBuilder();groups.Add(key,ids);order.Add(key);}
+                if(ids.Length>0)ids.Append(',');ids.Append(a.Id);
                 if(reject==null&&score>best){best=score;upgrade=a;build=null;}
             }
+            foreach(string key in order)state.Decisions.Add(c.Tag+" UPGRADE GROUP "+key+" assets="+groups[key].ToString());
             if(upgrade!=null)
             {
                 long cost=upgrade.Definition.UpgradeCost(upgrade.Level+1);
