@@ -16,6 +16,8 @@ namespace Conquest
         private readonly CampaignData data;
         private readonly SphericalTerritories geometry;
         private readonly FactionRegistry factions;
+        private readonly PoliticalSimulation forecast;
+        private int OwnershipRevision {get{return forecast==null?geometry.Revision:forecast.Revision;}}
         private Raster baseline;
         private int baselineRevision=-1;
         private Raster raster;
@@ -36,7 +38,7 @@ namespace Conquest
             public Raster(int width,int slots)
             {Width=width;Height=width/2;Cells=new byte[Width*Height];Areas=new double[slots];}
             public bool Complete {get{return Classified==Cells.Length;}}
-            public void Classify(SphericalTerritories geometry,int rows)
+            public void Classify(Func<Vector3D,int> classify,int rows)
             {
                 int end=Math.Min(Cells.Length,Classified+Width*rows);
                 while(Classified<end)
@@ -45,7 +47,7 @@ namespace Conquest
                     double area=(Math.Sin(Math.PI/2-y*Math.PI/Height)-Math.Sin(Math.PI/2-(y+1)*Math.PI/Height))*2*Math.PI/Width;
                     for(int x=0;x<Width;x++)
                     {
-                        int region=geometry.Classify(PlanetMapProjection.Direction((x+.5)/Width,(y+.5)/Height));
+                        int region=classify(PlanetMapProjection.Direction((x+.5)/Width,(y+.5)/Height));
                         Cells[Classified++]=(byte)(region+1);Areas[region+1]+=area;
                     }
                 }
@@ -66,24 +68,24 @@ namespace Conquest
             public byte Value;
         }
 
-        public PoliticalMapTexture(CampaignData data,SphericalTerritories geometry,FactionRegistry factions)
+        public PoliticalMapTexture(CampaignData data,SphericalTerritories geometry,FactionRegistry factions,PoliticalSimulation forecast=null)
         {
-            this.data=data;this.geometry=geometry;this.factions=factions;
+            this.data=data;this.geometry=geometry;this.factions=factions;this.forecast=forecast;
             int slots=data.Territories.Count+1;
             snapshot=new Relation[slots];fill=new Color[slots];edge=new Color[slots];
             directFill=new Color[slots];directEdge=new Color[slots];
-            EnsureBaseline();
+            if(forecast==null)EnsureBaseline();
         }
 
         private void EnsureBaseline()
         {
-            if(baselineRevision==geometry.Revision)return;
-            baselineRevision=geometry.Revision;
+            if(baselineRevision==OwnershipRevision)return;
+            baselineRevision=OwnershipRevision;
             baseline=new Raster(BaselineWidth,snapshot.Length);
             raster=null;pixels=null;painted=0;painting=false;ready=false;
             runs.Clear();
             // At most 131,072 cheap spherical classifications; no voxel reads or GPU allocation.
-            baseline.Classify(geometry,baseline.Height);
+            baseline.Classify(forecast==null?(Func<Vector3D,int>)geometry.Classify:forecast.Classify,baseline.Height);
             for(int y=0;y<baseline.Height;y++)
             {
                 int x=0;
@@ -98,7 +100,7 @@ namespace Conquest
 
         private bool MatchesOwnership()
         {
-            if(baselineRevision!=geometry.Revision)return false;
+            if(baselineRevision!=OwnershipRevision)return false;
             if(data.Starter)return true;
             for(int i=1;i<snapshot.Length;i++)
                 if(snapshot[i]!=factions.Relationship(data.Territories[i-1]))return false;
@@ -111,6 +113,7 @@ namespace Conquest
             get
             {
                 if(Ready)return Texture.Size.X+"x"+Texture.Size.Y+" territorial overlay";
+                if(forecast!=null)return "Forecast / simulated holdings";
                 if(exhausted)return "Territorial overlay / native sprites";
                 if(raster!=null&&!raster.Complete)return "Territorial overlay / refining "+(raster.Classified*100/raster.Cells.Length)+"%";
                 return "Territorial overlay / preparing texture";
@@ -127,7 +130,7 @@ namespace Conquest
         public void Step()
         {
             EnsureBaseline();
-            if(exhausted)return;
+            if(exhausted||forecast!=null)return; // Forecast uses the shared native-run renderer without another GPU allocation.
             try
             {
                 if(raster==null)
@@ -160,7 +163,7 @@ namespace Conquest
                 if(!Texture.IsValid){RejectTexture("texture invalidated");return;}
                 if(!raster.Complete)
                 {
-                    raster.Classify(geometry,8);
+                    raster.Classify(geometry.Classify,8);
                     if(!raster.Complete)return;
                 }
                 // Do not publish a stale ownership image; a live sprite layer covers all transitions.

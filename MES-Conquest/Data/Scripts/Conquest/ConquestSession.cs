@@ -314,7 +314,8 @@ namespace Conquest
             {
                 if (window == null) window = new ConquestWindow(data, geometry, factions, geography, victory,
                     headquarters, PlayerDirection, r => SetHeadquartersWaypoint(r, false), () => requestedVictory = true,
-                    new ConquestControlsView(CanAdmin, () => borderEnabled, ExecuteControl, AdminDiagnostics));
+                    new ConquestControlsView(CanAdmin, () => borderEnabled, ExecuteControl, AdminDiagnostics),
+                    data.Starter?new PoliticalSimulation(data,geometry,factions,CanAdmin,Log):null);
                 // The focused screen advances the same map producer even while the world is paused.
                 window.PausesGameInSinglePlayer = !data.Starter; // Commissioning continues while the starter map is open.
                 window.Open();

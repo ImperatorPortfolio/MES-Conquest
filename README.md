@@ -1,6 +1,9 @@
 # MES: Conquest — Starter campaign (Stage 01)
 Fresh offline Star System worlds use the new V2 starter campaign: up to 12 native territorial NPC factions, one provisional Level I native HQ per faction and a 5 km surface-radius claim after physical commissioning. Enable Economy in world settings; MES/AiEnabled are optional and not yet integrated. Ctrl+Shift+Q opens the single planetary conquest map, system scope and Controls. Faction roster is paged; select a holding or faction row for native identity, relation, HQ status, area and GPS. Unclaimed terrain has no political fill. Pending HQs are marked but grant no control. Faction registration and HQ commissioning continue as the world runs; new registrants may fill remaining slots. /cq diag (admin) logs the native roster and commissioning status. Existing V1 saves retain the original campaign and capture systems. For V2, economy, expansion, new fort polygons, capture and victory are not active yet. See Documentation/FrontierFoundation.md for the current design and acceptance. Game runtime validation remains required.
 
+## Administrator simulation
+Open Ctrl+Shift+Q > Admin simulation as a native administrator. Advance one forecast round, browse backward/forward through stored snapshots, inspect faction economics, frontier construction and the paged action log. Forecast starts from commissioned HQs and native diplomacy, but never changes the live world. See Documentation/AdminSimulation.md for rules and acceptance.
+
 ## Historical V1 instructions and development notes
 # MES: Conquest — Stage 01
 Content-independent territorial strategy for Space Engineers 1. This revision targets a single EarthLike planet in an offline world and requires a game build exposing Keen's native MyModScreen API.
