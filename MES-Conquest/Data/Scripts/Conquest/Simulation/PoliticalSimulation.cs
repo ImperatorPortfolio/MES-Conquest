@@ -57,6 +57,7 @@ namespace Conquest
         {
             public readonly List<Colony> Colonies=new List<Colony>();
             public readonly List<string> Events=new List<string>();
+            public readonly List<string> Decisions=new List<string>();
             // Symmetric diplomatic state: -1 war, 0 neutral, 1 friendly.
             public int[,] Relations;
             public RoundState Copy()
@@ -96,6 +97,10 @@ namespace Conquest
                 int value=relation=="Enemies"?-1:relation=="Friends"?1:0;
                 initial.Relations[i,j]=initial.Relations[j,i]=value;
             }
+            foreach(var c in initial.Colonies)
+                initial.Decisions.Add(c.Tag+" id="+c.Id+" type="+c.Type+" HQ="+Coordinates(c.Centre)+" treasury="+c.Credits);
+            for(int i=0;i<n;i++)for(int j=i+1;j<n;j++)
+                initial.Decisions.Add("INITIAL DIPLOMACY "+initial.Colonies[i].Tag+"/"+initial.Colonies[j].Tag+" relation="+initial.Relations[i,j]);
             initial.Events.Add("Forecast initialized from "+n+" commissioned HQs.");
             initial.Events.Add("500,000 SC assumed treasury per faction.");
             initial.Events.Add("Forecast only; live world is unchanged.");
@@ -117,6 +122,7 @@ namespace Conquest
             for(int i=0;i<n;i++)
             {
                 var c=next.Colonies[i];long income=c.Income,upkeep=c.Upkeep;
+                long opening=c.Credits;
                 c.Credits+=income-upkeep;
                 string completed="";
                 if(c.MineRemaining>0&&--c.MineRemaining==0){c.Mines++;completed+="; mine completed";}
@@ -136,6 +142,8 @@ namespace Conquest
                 }
                 if(completed.Length>0)next.Events.Add(c.Tag+completed.Substring(1));
                 incomeEvents.Add(c.Tag+" +"+Money(income-upkeep)+" net income");
+                next.Decisions.Add(c.Tag+" SETTLE opening="+opening+" income="+income+" upkeep="+upkeep+
+                    " balance="+c.Credits+" completed="+(completed.Length>0?completed:"none"));
             }
             // Phase 2: resolve decisions in a stable rotating priority order.
             // All expansion checks include reserved holdings, so no simultaneous overlap.
@@ -146,6 +154,10 @@ namespace Conquest
                 int desiredMines=MineLimit;
                 long reserve=c.Mines>=3&&c.FrontierRemaining==0&&c.RetireRemaining==0
                     ?(c.Holding.IsCap?4*FortCost:FortCost):0;
+                string mineDecision=c.MineRemaining>0?"reject: construction active":c.Mines>=desiredMines?"reject: mine cap":
+                    c.Credits<MineCost+reserve?"reject: treasury or expansion reserve":"accept: available capacity and funds";
+                next.Decisions.Add(c.Tag+" MINE "+mineDecision+" count="+c.Mines+" remaining="+c.MineRemaining+
+                    " cash="+c.Credits+" cost="+MineCost+" reserve="+reserve);
                 if(c.MineRemaining==0&&c.Mines<desiredMines&&c.Credits>=MineCost+reserve)
                 {
                     c.Credits-=MineCost;c.MineRemaining=2;
@@ -158,6 +170,7 @@ namespace Conquest
                 {
                     int build,retire;
                     ForecastFrontier target=ChooseExpansion(next,i,out build,out retire);
+                    next.Decisions.Add(c.Tag+" FRONTIER SELECTION "+(target==null?"none":"best area="+Number(target.Area)+" build="+build+" retire="+retire+" vertices="+Vertices(target)));
                     if(target==null)c.FrontierStatus="Blocked: neighbours, link range or geometry";
                     else
                     {
@@ -172,6 +185,10 @@ namespace Conquest
                         }
                     }
                 }
+                next.Decisions.Add(c.Tag+" FRONTIER "+c.FrontierStatus+" activeForts="+c.Holding.Points.Length+
+                    " retiring="+c.RetiringForts+" pending="+c.PendingForts+" remaining="+c.FrontierRemaining+
+                    " area="+Number(c.Holding.Area)+" pendingArea="+(c.PendingHolding==null?"none":Number(c.PendingHolding.Area))+
+                    " cash="+c.Credits);
                 if(c.FrontierStatus!=previousStatus&&c.FrontierStatus.StartsWith("Blocked",StringComparison.Ordinal))
                     next.Events.Add(c.Tag+" "+c.FrontierStatus);
             }
@@ -188,12 +205,18 @@ namespace Conquest
                 if(old>=0&&gap<30000&&aggressive&&schedule==0)value=-1;
                 else if(old==-1&&gap>40000&&schedule==0)value=0;
                 else if(old==0&&gap<50000&&!aggressive&&schedule==0)value=1;
+                next.Decisions.Add("DIPLOMACY "+a.Tag+"/"+b.Tag+" old="+old+" new="+value+
+                    " capGapM="+Number(gap)+" aggressive="+aggressive+" schedule="+schedule+
+                    " decision="+(old!=value?"change":schedule!=0?"hold: decision interval":"hold: relation or distance threshold"));
                 if(old!=value)
                 {
                     next.Relations[i,j]=next.Relations[j,i]=value;
                     next.Events.Add(a.Tag+" / "+b.Tag+": "+(value<0?"declare war":value>0?"friendly pact":"make peace"));
                 }
             }
+            foreach(var c in next.Colonies)
+                next.Decisions.Add(c.Tag+" END cash="+c.Credits+" mines="+c.Mines+" forts="+c.Forts+
+                    " areaKm2="+Number(c.Holding.Area)+" military=NOT_IMPLEMENTED");
             next.Events.AddRange(incomeEvents);
             history.Add(next);cursor++;Revision++;
             foreach(string message in next.Events)log("FORECAST ROUND "+round+" | "+message);
@@ -202,15 +225,21 @@ namespace Conquest
 
         private double Distance(Vector3D a,Vector3D b)
         {return ForecastFrontier.Distance(a,b,live.Radius);}
-        private bool Available(RoundState state,int index,ForecastFrontier target)
+        private bool Available(RoundState state,int index,ForecastFrontier target,string candidate)
         {
-            if(target==null||!target.Encloses(state.Colonies[index].Holding,live.Radius))return false;
+            string tag=state.Colonies[index].Tag;
+            if(target==null)
+            {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: invalid geometry/link");return false;}
+            if(!target.Encloses(state.Colonies[index].Holding,live.Radius))
+            {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: does not preserve/increase holding");return false;}
             for(int j=0;j<state.Colonies.Count;j++)
             {
                 if(j==index)continue;
                 var other=state.Colonies[j];
-                if(!target.Disjoint(other.PendingHolding??other.Holding,live.Radius,Clearance))return false;
+                if(!target.Disjoint(other.PendingHolding??other.Holding,live.Radius,Clearance))
+                {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: clearance against "+other.Tag);return false;}
             }
+            state.Decisions.Add(tag+" CANDIDATE "+candidate+" valid areaKm2="+Number(target.Area));
             return true;
         }
         private ForecastFrontier ChooseExpansion(RoundState state,int index,out int build,out int retire)
@@ -233,7 +262,7 @@ namespace Conquest
                         points[i]=ForecastFrontier.AtDistance(c.Centre,c.U*Math.Cos(t)+c.V*Math.Sin(t),extent,live.Radius);
                     }
                     var target=ForecastFrontier.Create(c.Centre,points,live.Radius,MaxLink);
-                    if(Available(state,index,target)&&(best==null||target.Area>best.Area))best=target;
+                    if(Available(state,index,target,"initial rotation="+rotation+" extent="+extent)&&(best==null||target.Area>best.Area))best=target;
                 }
                 if(best!=null)build=4;
                 return best;
@@ -248,7 +277,7 @@ namespace Conquest
                 var moved=(Vector3D[])old.Points.Clone();
                 moved[i]=ForecastFrontier.AtDistance(c.Centre,moved[i],Distance(c.Centre,moved[i])+step,live.Radius);
                 var target=ForecastFrontier.Create(c.Centre,moved,live.Radius,MaxLink);
-                if(Available(state,index,target)&&(best==null||target.Area>best.Area))
+                if(Available(state,index,target,"relocate vertex="+i+" step="+step)&&(best==null||target.Area>best.Area))
                 {best=target;build=1;retire=1;}
                 if(count>=FortLimit)continue;
                 // Split a frontier link with a new point slightly beyond its midpoint.
@@ -258,7 +287,7 @@ namespace Conquest
                 inserted[i+1]=ForecastFrontier.AtDistance(c.Centre,mid,Distance(c.Centre,mid)+step,live.Radius);
                 for(int j=i+1;j<count;j++)inserted[j+1]=old.Points[j];
                 target=ForecastFrontier.Create(c.Centre,inserted,live.Radius,MaxLink);
-                if(Available(state,index,target)&&(best==null||target.Area>best.Area))
+                if(Available(state,index,target,"insert edge="+i+" step="+step)&&(best==null||target.Area>best.Area))
                 {best=target;build=1;retire=0;}
             }
             // A single replacement reservation may temporarily exceed 12 by one.
@@ -273,6 +302,39 @@ namespace Conquest
             return -1;
         }
         public double Area(Colony c){return c.Holding.Area;}
+        private static string Number(double value){return value.ToString("R",CultureInfo.InvariantCulture);}
+        private static string Coordinates(Vector3D d){return Number(d.X)+","+Number(d.Y)+","+Number(d.Z);}
+        private static string Vertices(ForecastFrontier f)
+        {
+            var text=new System.Text.StringBuilder();
+            foreach(var p in f.Points){if(text.Length>0)text.Append(";");text.Append(Coordinates(p));}
+            return text.ToString();
+        }
+        // Export on explicit request only. Stream lines instead of building one giant clipboard string.
+        public string ExportAudit()
+        {
+            if(!Authorized||!Started)return "No authorized forecast to export.";
+            const string file="ConquestDecisionAudit.txt";
+            try
+            {
+                using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
+                {
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v1 | live world unchanged");
+                    writer.WriteLine("planet="+live.PlanetId+" radiusM="+Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
+                    writer.WriteLine("rules: treasury=500000 HQ=50000 mineCost=250000 mineIncome=100000 mineUpkeep=10000 fortCost=400000 fortUpkeep=5000 mineCap=16 fortCap=12 clearance=500 maxLink=20000");
+                    writer.WriteLine("Military, occupation and combat are NOT implemented. Relations are hypothetical.");
+                    for(int i=0;i<history.Count;i++)
+                    {
+                        writer.WriteLine("=== ROUND "+i+" ===");
+                        foreach(string line in history[i].Events)writer.WriteLine("EVENT "+line);
+                        foreach(string line in history[i].Decisions)writer.WriteLine("AI "+line);
+                    }
+                }
+                log("FORECAST AUDIT EXPORTED "+file+" rounds=0.."+Latest);
+                return "Exported "+file+" (0-"+Latest+")";
+            }
+            catch(Exception ex){log("FORECAST AUDIT EXPORT FAILED "+ex);return "Export failed; see game log.";}
+        }
         public static string Money(long value){return value.ToString("N0",CultureInfo.InvariantCulture)+" SC";}
     }
 }

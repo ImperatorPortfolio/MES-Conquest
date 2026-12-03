@@ -15,6 +15,9 @@ namespace Conquest
         private readonly PoliticalMapTexture political;
         private readonly PlanetMapViewport viewport=new PlanetMapViewport();
         private int selected,logPage;
+        private bool showDecisions;
+        private string exportFeedback="";
+        private static readonly ConquestRect AuditToggle=new ConquestRect(.70f,.217f,.12f,.032f),ExportAudit=new ConquestRect(.83f,.217f,.12f,.032f);
         private bool dragging;
         private Vector2 dragStart,dragOrigin;
         private string feedback="";
@@ -45,7 +48,8 @@ namespace Conquest
         }
         public void Update(){if(simulation.Authorized&&simulation.Started)political.Step();}
         private Vector2 Local(Vector2 p){return new Vector2((p.X-map.X)/map.W,(p.Y-map.Y)/map.H);}
-        private int LastLogPage {get{return !simulation.Started?0:Math.Max(0,(simulation.Current.Events.Count-1)/LogPageSize);}}
+        private System.Collections.Generic.List<string> LogLines {get{return showDecisions?simulation.Current.Decisions:simulation.Current.Events;}}
+        private int LastLogPage {get{return !simulation.Started?0:Math.Max(0,(LogLines.Count-1)/LogPageSize);}}
         public void Input(Vector2 cursor)
         {
             if(!simulation.Authorized)return;
@@ -85,6 +89,8 @@ namespace Conquest
                 if(advanced>0){logPage=0;feedback="Advanced "+advanced+" rounds; now "+simulation.Round;}
                 return;
             }
+            if(AuditToggle.Contains(cursor)){showDecisions=!showDecisions;logPage=0;return;}
+            if(ExportAudit.Contains(cursor)){exportFeedback=simulation.ExportAudit();return;}
             if(PrevLog.Contains(cursor)){logPage=Math.Max(0,logPage-1);return;}
             if(NextLog.Contains(cursor)){logPage=Math.Min(LastLogPage,logPage+1);return;}
             var state=simulation.Current;
@@ -149,18 +155,19 @@ namespace Conquest
             for(int i=0;i<state.Colonies.Count;i++){if(state.Relations[selected,i]<0)enemies++;else if(state.Relations[selected,i]>0)friends++;}
             c.Text("Diplomacy: "+enemies+" at war / "+friends+" friendly  |  "+feedback,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
             c.Rect(new ConquestRect(.682f,.18f,.001f,.72f),ConquestCanvas.Hairline);
-            c.Text("ROUND EVENT LOG",.70f,.18f,.25f,.85f,Color.White);
-            c.Text("Round "+simulation.Round+" | "+state.Events.Count+" events",.70f,.219f,.25f,.63f,ConquestCanvas.Muted);
-            for(int i=0;i<LogPageSize&&logPage*LogPageSize+i<state.Events.Count;i++)
+            c.Text((showDecisions?"AI DECISIONS":"ROUND EVENTS")+" / "+LogLines.Count,.70f,.18f,.25f,.85f,Color.White);
+            c.Button(AuditToggle,showDecisions?"Show events":"AI choices",showDecisions);
+            c.Button(ExportAudit,"Export log");
+            for(int i=0;i<LogPageSize&&logPage*LogPageSize+i<LogLines.Count;i++)
             {
-                string message=state.Events[logPage*LogPageSize+i];
+                string message=LogLines[logPage*LogPageSize+i];
                 float y=.255f+i*.042f;
                 c.Text(message,.70f,y,.25f,.64f,Color.White);
                 c.Rect(new ConquestRect(.70f,y+.034f,.25f,.0006f),ConquestCanvas.Hairline);
             }
             c.Button(PrevLog,"< Events",false,logPage>0);c.Button(NextLog,"Events >",false,logPage<LastLogPage);
             c.Text("Page "+(logPage+1)+"/"+(LastLogPage+1),.70f,.84f,.25f,.62f,ConquestCanvas.Muted);
-            c.Text("Forecast only; combat not active.",.70f,.877f,.25f,.58f,ConquestCanvas.Gold);
+            c.Text(string.IsNullOrEmpty(exportFeedback)?"Forecast only; combat not active.":exportFeedback,.70f,.877f,.25f,.58f,ConquestCanvas.Gold);
         }
         public void Dispose(){political.Dispose();}
     }
