@@ -123,11 +123,11 @@ namespace Conquest
         {
             switch (relation)
             {
-                case Relation.Hostile: return new Color(230, 65, 65);
-                case Relation.Friendly: return new Color(55, 190, 113);
-                case Relation.Neutral: return new Color(219, 180, 70);
-                case Relation.Player: return new Color(65, 145, 230);
-                default: return new Color(150, 155, 163);
+                case Relation.Hostile: return new Color(255, 40, 40);
+                case Relation.Friendly: return new Color(35, 255, 95);
+                case Relation.Neutral: return new Color(30, 235, 255);
+                case Relation.Player: return new Color(70, 125, 255);
+                default: return new Color(185, 190, 200);
             }
         }
     }

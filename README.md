@@ -18,3 +18,6 @@ Eight spherical Voronoi regions; real registered factions; persistent assignment
 
 ## Verification
 Mathematical independent reference checks passed; see Stage01.md. No game compiler or runtime available in the authoring environment. In-game compilation, UI, material appearance, faction pool, HQ suitability and performance are unverified. Report the full SpaceEngineers.log if the startup notification is absent.
+
+## Border visibility update
+Borders use saturated red (hostile), green (friendly), cyan (neutral), blue (player), and grey (unassigned/missing). Bright base, navigation and crest bands distinguish the translucent curtain. A camera-projected, distance-limited nameplate identifies the faction tag/name, diplomatic status, Earth region and distance at a nearby visible-in-frame border. It is a HUD annotation anchored to the world, not a physical sign or faction logo. It can be occluded by open menus but is not terrain-depth-tested. Toggle walls to hide both. Existing campaign data is unchanged.

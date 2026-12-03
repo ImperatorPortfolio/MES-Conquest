@@ -52,3 +52,6 @@ All sampled arc points tie their two owners and are not dominated by a third see
 
 ## Explicit non-goals
 No imported assets, prefab instantiation, actual ownership transfers, faction-wide conquest, combat, NPC AI or encounter suppression. Native factions remain independently controlled by the game. Stage 01 is geographic planning and visualization, not a finished campaign.
+
+## Border visibility acceptance
+- Approach an existing wall from both sides in daylight and darkness. Expect saturated relationship colors, three bright bands and translucent terrain-following fill. Confirm the label names the territory on the other side, includes actual tag/name (or Unclaimed), region, relation and distance. Camera projection uses window pixel conversion rather than safe-area normalization assumptions. Labels are limited to one on-screen candidate within 2.2 km, with no terrain occlusion test; they are navigational HUD annotations, not physical signage. Wall toggle hides both. Geometry still caps total successful quad submissions at 1800 per draw, including all bands. Nearest cached pieces are prioritized. Verify frame rate and appearance in-game; no runtime validation performed for this revision.

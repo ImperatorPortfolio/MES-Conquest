@@ -269,6 +269,7 @@ namespace Conquest
                 " | cached=" + (renderer == null ? 0 : renderer.CachedSegments) +
                 " | pending=" + (renderer == null ? 0 : renderer.PendingSegments) +
                 " | quads=" + (renderer == null ? 0 : renderer.DrawnQuads) +
+                " | border sign=" + (renderer != null && renderer.SignDrawn) +
                 " | map failed=" + mapFailed + " | map drawn=" + (window != null && window.HasDrawn);
             Log("HEALTH " + text + " | " + render);
             Say(text); Say(render); Say(factions.Shortfall());
@@ -277,7 +278,8 @@ namespace Conquest
         public override void Draw()
         {
             if (!ready || rendererFailed || renderer == null || MyAPIGateway.Session == null || MyAPIGateway.Session.Camera == null) return;
-            try { renderer.Draw(MyAPIGateway.Session.Camera.Position, current); }
+            try { renderer.Draw(MyAPIGateway.Session.Camera, current,
+                (window == null || !window.IsOpen) && MyAPIGateway.Gui != null && !MyAPIGateway.Gui.IsCursorVisible); }
             catch (Exception ex) { DisableRenderer(ex); }
         }
 

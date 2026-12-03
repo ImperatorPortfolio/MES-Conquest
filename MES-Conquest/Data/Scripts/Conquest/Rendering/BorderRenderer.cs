@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Sandbox.ModAPI;
+using VRage.ModAPI;
 using VRage.Game;
 using VRage.Utils;
 using VRageMath;
@@ -12,6 +14,8 @@ namespace Conquest
         public const double Height = 150;
         public const double Range = 3000;
         private const double SegmentLength = 50;
+        private const int QuadBudget = 1800;
+        private const double SignRange = 2200;
         private const double Tau = Math.PI * 2;
         private static readonly MyStringId Material = MyStringId.GetOrCompute("Square");
         private readonly EarthPlanet planet;
@@ -27,12 +31,14 @@ namespace Conquest
         public int CachedSegments { get { return cache.Count; } }
         public int PendingSegments { get { return missing.Count; } }
         public int DrawnQuads { get; private set; }
+        public bool SignDrawn { get; private set; }
         private bool selected;
         private Vector3D lastPosition;
 
         private sealed class Piece
         {
             public int Arc;
+            public Vector3D Centre;
             public readonly List<MyQuadD> Quads = new List<MyQuadD>();
         }
 
@@ -49,7 +55,7 @@ namespace Conquest
 
         public void Clear()
         {
-            cache.Clear(); wanted.Clear(); missing.Clear(); remove.Clear(); selected = false; DrawnQuads = 0;
+            cache.Clear(); wanted.Clear(); missing.Clear(); remove.Clear(); selected = false; DrawnQuads = 0; SignDrawn = false;
         }
 
         public void Update(Vector3D position, bool refresh)
@@ -67,7 +73,7 @@ namespace Conquest
                 double step = (arc.End - arc.Start) / segmentCounts[a];
                 double start = arc.Start + s * step, end = start + step;
                 Vector3D d0 = arc.Direction(start), d1 = arc.Direction(end);
-                var piece = new Piece { Arc = a };
+                var piece = new Piece { Arc = a, Centre = planet.Centre + arc.Direction((start + end) / 2) * planet.Radius };
                 Refine(piece, arc, start, end, d0, d1, planet.Surface(d0), planet.Surface(d1), 0);
                 cache.Add(key, piece);
             }
@@ -126,32 +132,111 @@ namespace Conquest
                 Point2 = p1 + d1 * Height, Point3 = p0 + d0 * Height });
         }
 
-        public void Draw(Vector3D camera, int current)
+        // All layers use the same terrain-following surface and the same winding.
+        // Bands are disjoint, preventing extra opacity where their edges meet.
+        private void DrawBand(MyQuadD q, double low, double high, Vector3D camera, Color c, float alpha)
         {
-            DrawnQuads = 0;
-            if (!Enabled) return;
-            foreach (var piece in cache.Values)
+            if (DrawnQuads >= QuadBudget || alpha <= 0) return;
+            var quad = new MyQuadD {
+                Point0 = Vector3D.Lerp(q.Point0, q.Point3, low),
+                Point1 = Vector3D.Lerp(q.Point1, q.Point2, low),
+                Point2 = Vector3D.Lerp(q.Point1, q.Point2, high),
+                Point3 = Vector3D.Lerp(q.Point0, q.Point3, high)
+            };
+            Vector3D centre = (quad.Point0 + quad.Point1 + quad.Point2 + quad.Point3) * .25;
+            Vector3D normal = Vector3D.Cross(quad.Point1 - quad.Point0, quad.Point3 - quad.Point0);
+            if (Vector3D.Dot(normal, camera - centre) < 0)
+            {
+                Vector3D swap = quad.Point1;
+                quad.Point1 = quad.Point3;
+                quad.Point3 = swap;
+            }
+            Vector4 color = new Vector4(c.R / 255f * alpha, c.G / 255f * alpha, c.B / 255f * alpha, alpha);
+            if (MyTransparentGeometry.AddQuad(Material, ref quad, color, ref centre, -1, MyBillboard.BlendTypeEnum.Standard))
+                DrawnQuads++;
+        }
+
+        public void Draw(IMyCamera view, int current, bool showSign)
+        {
+            DrawnQuads = 0; SignDrawn = false;
+            if (!Enabled || view == null || cache.Count == 0) return;
+            Vector3D camera = view.Position;
+            Vector3D fromCentre = camera - planet.Centre;
+            int signTarget = -1;
+            double signScore = double.MaxValue, signDistance = 0;
+            Vector2 signPosition = Vector2.Zero;
+            // Keep the existing hard geometry budget. Spend it on the nearest pieces first.
+            drawOrder.Clear();
+            foreach (var piece in cache.Values) drawOrder.Add(piece);
+            drawOrder.Sort((a, b) => Vector3D.DistanceSquared(camera, a.Centre).CompareTo(Vector3D.DistanceSquared(camera, b.Centre)));
+            foreach (var piece in drawOrder)
             {
                 var arc = geometry.Borders[piece.Arc];
                 int target = current == arc.A ? arc.B : current == arc.B ? arc.A :
-                    geometry.Classify(camera - planet.Centre) == arc.A ? arc.B : arc.A;
+                    Vector3D.Dot(fromCentre, geometry.Seed(arc.A) - geometry.Seed(arc.B)) >= 0 ? arc.B : arc.A;
                 Color c = FactionRegistry.PoliticalColor(factions.Relationship(records[target]));
+                // High-contrast edge color retains its faction hue while remaining legible in daylight.
+                Color edge = new Color((int)c.R + (255 - c.R) / 5,
+                    (int)c.G + (255 - c.G) / 5, (int)c.B + (255 - c.B) / 5);
                 foreach (var q in piece.Quads)
                 {
-                    MyQuadD quad = q;
-                    Vector3D centre = (q.Point0 + q.Point1 + q.Point2 + q.Point3) * 0.25;
+                    Vector3D centre = (q.Point0 + q.Point1 + q.Point2 + q.Point3) * .25;
                     double distance = Vector3D.Distance(camera, centre);
-                    if (distance > Range || DrawnQuads >= 1800) continue;
-                    float a = 0.23f * (float)Math.Min(1, (Range - distance) / 500);
-                    if (a <= 0) continue;
-                    Vector3D normal = Vector3D.Cross(q.Point1 - q.Point0, q.Point3 - q.Point0);
-                    if (Vector3D.Dot(normal, camera - centre) < 0)
-                    { quad.Point1 = q.Point3; quad.Point3 = q.Point1; }
-                    Vector4 color = new Vector4(c.R / 255f * a, c.G / 255f * a, c.B / 255f * a, a);
-                    if (MyTransparentGeometry.AddQuad(Material, ref quad, color, ref centre, -1, MyBillboard.BlendTypeEnum.Standard))
-                        DrawnQuads++;
+                    if (distance > Range) continue;
+                    float fade = (float)Math.Min(1, (Range - distance) / 350);
+                    if (fade <= 0) continue;
+                    if (DrawnQuads <= QuadBudget - 5)
+                    {
+                        // Five non-overlapping bands: ground stripe, lower curtain,
+                        // navigation stripe at roughly 25 m, upper curtain, crest.
+                        DrawBand(q, 0, .035, camera, edge, .96f * fade);
+                        DrawBand(q, .035, .17, camera, c, .48f * fade);
+                        DrawBand(q, .17, .19, camera, edge, .92f * fade);
+                        DrawBand(q, .19, .98, camera, c, .42f * fade);
+                        DrawBand(q, .98, 1, camera, edge, .95f * fade);
+                    }
+                    if (!showSign || distance > SignRange) continue;
+                    // Project a real world anchor on the lower part of the border,
+                    // not a fixed message at the centre of the screen.
+                    Vector3D anchor = (Vector3D.Lerp(q.Point0, q.Point3, .15) +
+                        Vector3D.Lerp(q.Point1, q.Point2, .15)) * .5;
+                    if (Vector3D.Dot(anchor - camera, view.WorldMatrix.Forward) <= 0) continue;
+                    Vector3D screen = view.WorldToScreen(ref anchor);
+                    if (!(screen.X > 0 && screen.X < 1 && screen.Y > 0 && screen.Y < 1)) continue;
+                    Vector2 pixel = view.ViewportOffset + new Vector2((float)screen.X * view.ViewportSize.X,
+                        (float)(1 - screen.Y) * view.ViewportSize.Y);
+                    Vector2 pos = MyScreenSpace.PixelsToNormalized(pixel);
+                    if (!(pos.X >= .19f && pos.X <= .81f && pos.Y >= .10f && pos.Y <= .78f)) continue;
+                    double dx = pos.X - .5, dy = pos.Y - .5;
+                    double score = dx * dx + dy * dy + distance / 30000;
+                    if (score >= signScore) continue;
+                    signScore = score; signPosition = pos; signTarget = target;
+                    signDistance = Vector3D.Distance(camera, anchor);
                 }
             }
+            if (signTarget >= 0)
+            {
+                var record = records[signTarget];
+                Relation relation = factions.Relationship(record);
+                Color color = FactionRegistry.PoliticalColor(relation);
+                string owner = factions.Label(record);
+                string status = relation == Relation.Unassigned ? "UNCLAIMED TERRITORY" :
+                    relation == Relation.Missing ? "OWNER UNKNOWN" : relation.ToString().ToUpperInvariant() + " TERRITORY";
+                const float width = .36f, height = .092f;
+                Vector2 top = signPosition - new Vector2(width * .5f, height);
+                var align = MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP;
+                var layer = MyScreenSpaceLayer.AboveHud;
+                MyScreenSpaceSprite.Draw(Material, top, new Vector2(width, height), new Color(10, 20, 28, 230), align, 0, layer);
+                MyScreenSpaceSprite.Draw(Material, top, new Vector2(.006f, height), color, align, 0, layer);
+                MyScreenSpaceText.Draw("White", status, top + new Vector2(.014f, .006f), .64f, color, align, width - .024f, layer);
+                MyScreenSpaceText.Draw("White", owner, top + new Vector2(.014f, .030f), .79f, Color.White, align, width - .024f, layer);
+                MyScreenSpaceText.Draw("White", "EARTH / REGION " + record.Id.ToString("00") + "  |  " +
+                    signDistance.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " m",
+                    top + new Vector2(.014f, .061f), .60f, new Color(195, 211, 221), align, width - .024f, layer);
+                SignDrawn = true;
+            }
         }
+
+        private readonly List<Piece> drawOrder = new List<Piece>();
     }
 }
