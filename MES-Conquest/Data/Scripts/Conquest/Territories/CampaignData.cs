@@ -25,6 +25,10 @@ namespace Conquest
         public bool HqSpawnPending, HqUnloading, HqProtected, HqBlocked;
         public string HqBaseline = ""; // Legacy field retained for save compatibility.
         public string HqSnapshot = "";
+        public bool CoreInstalled, CoreInstallFailed;
+        public int CoreX, CoreY, CoreZ;
+        public long CapturedBy, CapturedFaction, CapturePendingBy, CapturePendingFaction;
+        public string CapturedTag = "", CapturePendingTag = "";
         public Vector3D Seed() { return new Vector3D(X, Y, Z); }
         public Vector3D Headquarters() { return new Vector3D(HqX, HqY, HqZ); }
     }

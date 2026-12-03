@@ -35,6 +35,9 @@ namespace Conquest
         public string Status(TerritoryRecord r)
         {
             if (!r.HasHeadquarters) return r.FactionId == 0 ? "Unassigned" : "No surveyed site";
+            if (r.CapturedBy != 0) return "Captured / persistent player property";
+            if (r.CapturePendingBy != 0) return "Capture ownership pending";
+            if (r.CoreInstallFailed) return "Capture core installation failed; see log";
             if (r.HqBlocked) return "Blocked; see log";
             if (r.HqUnloading) return "Unloading";
             string reason;
@@ -119,7 +122,7 @@ namespace Conquest
             if (range <= 0) return;
             foreach (var r in data.Territories)
             {
-                if (!r.HasHeadquarters) continue;
+                if (!r.HasHeadquarters || r.CapturedBy != 0 || r.CapturePendingBy != 0) continue;
                 double distance = Vector3D.Distance(observer, r.Headquarters());
                 if (r.HqGridId != 0)
                 {

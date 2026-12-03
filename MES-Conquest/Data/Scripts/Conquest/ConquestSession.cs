@@ -21,6 +21,8 @@ namespace Conquest
         private readonly FactionRegistry factions = new FactionRegistry();
         private HeadquartersPlanner planner;
         private HeadquartersStreamer headquarters;
+        private HeadquartersCapture capture;
+        private bool captureFailed;
         private bool hqStreamingFailed;
         private BorderRenderer renderer;
         private PlanetMapWindow window;
@@ -121,6 +123,11 @@ namespace Conquest
             }
             catch (Exception ex) { Fail(ex); return; }
             if (requestedMap) OpenMapWhenPossible();
+            if (capture != null && !captureFailed && frame % 60 == 0)
+            {
+                try { capture.Update(player.GetPosition(), player.IdentityId); }
+                catch (Exception ex) { captureFailed = true; Log("CAPTURE FAILED " + ex); Say("HQ capture stopped; see log."); }
+            }
             if (headquarters != null && !hqStreamingFailed && frame % 60 == 0)
             {
                 try { headquarters.Update(player.GetPosition(),
@@ -140,6 +147,7 @@ namespace Conquest
             renderer = new BorderRenderer(planet, geometry, data.Territories, factions);
             renderer.Enabled = borderEnabled;
             headquarters = new HeadquartersStreamer(data, planet, Log, Say);
+            capture = new HeadquartersCapture(data, factions, Log, Say);
             ready = true; state = "Ready";
             Log("READY territories=" + data.Territories.Count + " arcs=" + geometry.Borders.Count);
             foreach (var r in data.Territories)
@@ -278,7 +286,7 @@ namespace Conquest
         private bool SetHeadquartersWaypoint(TerritoryRecord record, bool announce)
         {
             string idText = record.Id.ToString("00", Inv);
-            string name = "CQ HQ " + idText + " [" + record.AssignedTag + "]" +
+            string name = "CQ HQ " + idText + " [" + (record.CapturedBy != 0 ? record.CapturedTag : record.AssignedTag) + "]" +
                 (record.StrategicHeadquarters ? " Strategic" : "");
             return SetSurveyWaypoint(name, HqMarkerPrefix + idText, record.Headquarters(),
                 FactionRegistry.PoliticalColor(factions.Relationship(record)), announce);
@@ -384,12 +392,14 @@ namespace Conquest
 
         private void Diagnostics()
         {
-            int assigned = 0, hqs = 0, strategic = 0;
+            int assigned = 0, hqs = 0, strategic = 0, captured = 0, cores = 0, coreErrors = 0, pendingCaptures = 0;
             if (data != null && data.Territories != null)
                 foreach (var r in data.Territories)
-                { if (r.FactionId != 0) assigned++; if (r.HasHeadquarters) hqs++; if (r.StrategicHeadquarters) strategic++; }
+                { if (r.FactionId != 0) assigned++; if (r.HasHeadquarters) hqs++; if (r.StrategicHeadquarters) strategic++; if (r.CapturedBy != 0) captured++; if (r.CoreInstalled) cores++; if (r.CoreInstallFailed) coreErrors++; if (r.CapturePendingBy != 0) pendingCaptures++; }
             string text = "State=" + state + " | regions=" + (geometry == null ? 0 : SphericalTerritories.Count) +
                 " | assigned=" + assigned + " | HQ plans=" + hqs + " | strategic HQ=" + strategic +
+                " | captured=" + captured + " | cores=" + cores + " | core errors=" + coreErrors +
+                " | capture pending=" + pendingCaptures + " | capture failed=" + captureFailed +
                 " | HQ streaming=" + (headquarters == null ? "waiting" : hqStreamingFailed ? "failed" : headquarters.Summary()) +
                 " | factions H/F/N=" + factions.HostileCount + "/" + factions.FriendlyCount + "/" + factions.NeutralCount;
             string render = "Current=" + (current >= 0 ? (current + 1).ToString("00") : "outside") +
@@ -438,6 +448,7 @@ namespace Conquest
             if (window != null && window.IsOpen) window.CloseNow();
             if (chatAttached) MyAPIGateway.Utilities.MessageEntered -= Chat;
             if (renderer != null) renderer.Clear();
+            if (capture != null) capture.Stop();
             if (headquarters != null) headquarters.Stop();
             Log("UNLOAD");
         }

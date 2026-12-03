@@ -7,6 +7,7 @@ namespace Conquest
 {
     internal sealed class FactionRegistry
     {
+        private long localIdentity;
         private readonly Dictionary<long, Entry> entries = new Dictionary<long, Entry>();
         public int HostileCount { get; private set; }
         public int FriendlyCount { get; private set; }
@@ -24,6 +25,7 @@ namespace Conquest
 
         public void Refresh(long player)
         {
+            localIdentity = player;
             entries.Clear(); HostileCount = FriendlyCount = NeutralCount = 0;
             var factions = MyAPIGateway.Session.Factions;
             foreach (var f in factions.Factions.Values)
@@ -46,6 +48,12 @@ namespace Conquest
         public Relation Relationship(TerritoryRecord record)
         {
             Entry f;
+            if (record.CapturedBy != 0)
+            {
+                if (record.CapturedFaction != 0)
+                    return entries.TryGetValue(record.CapturedFaction, out f) ? f.Relation : Relation.Missing;
+                return record.CapturedBy == localIdentity ? Relation.Player : Relation.Neutral;
+            }
             if (record.FactionId == 0) return Relation.Unassigned;
             return entries.TryGetValue(record.FactionId, out f) ? f.Relation : Relation.Missing;
         }
@@ -53,6 +61,9 @@ namespace Conquest
         public string Label(TerritoryRecord record)
         {
             Entry f;
+            if (record.CapturedBy != 0)
+                return record.CapturedFaction != 0 && entries.TryGetValue(record.CapturedFaction, out f) ?
+                    f.Tag + " - " + f.Name : record.CapturedTag;
             return entries.TryGetValue(record.FactionId, out f) ? f.Tag + " - " + f.Name :
                 record.FactionId == 0 ? "Unassigned" : record.AssignedTag + " (missing)";
         }

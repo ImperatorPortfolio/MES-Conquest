@@ -96,7 +96,7 @@ namespace Conquest
             {
                 var r = data.Territories[i];
                 Vector2 pos = Project(geometry.Seed(i));
-                Text(r.Id.ToString("00") + " " + r.AssignedTag, Math.Min(.82f, pos.X), Math.Min(.70f, pos.Y), .12f, .7f, Color.White);
+                Text(r.Id.ToString("00") + " " + (r.CapturedBy != 0 ? r.CapturedTag : r.AssignedTag), Math.Min(.82f, pos.X), Math.Min(.70f, pos.Y), .12f, .7f, Color.White);
             }
             Vector3D player = playerDirection();
             if (player.LengthSquared() > 0)
@@ -111,7 +111,7 @@ namespace Conquest
                 float x = .06f + (i / 4) * .45f, y = .76f + (i % 4) * .038f;
                 Color c = FactionRegistry.PoliticalColor(factions.Relationship(r));
                 Rect(x, y + .004f, .015f, .019f, c);
-                string hq = r.HasHeadquarters ? (r.StrategicHeadquarters ? " / STRATEGIC HQ" : " / HQ planned") : " / HQ unavailable";
+                string hq = r.CapturedBy != 0 ? " / CAPTURED" : r.HasHeadquarters ? (r.StrategicHeadquarters ? " / STRATEGIC HQ" : " / HQ planned") : " / HQ unavailable";
                 Text(r.Id.ToString("00") + " " + factions.Label(r) + hq, x + .022f, y, .41f, .61f, Color.White);
             }
         }

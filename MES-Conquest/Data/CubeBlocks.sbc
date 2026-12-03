@@ -214,9 +214,6 @@
             </TargetingGroups>
         </Definition>
 		
-		-->
-		
-		
         <!-- End Region BatteryBlock-->
     </CubeBlocks>
 </Definitions>
