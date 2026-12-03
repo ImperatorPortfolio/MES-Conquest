@@ -14,9 +14,7 @@ namespace Conquest
     // Only the recorded objective cell on a registered headquarters can award territory.
     internal sealed class HeadquartersCapture
     {
-        public const string CoreSubtype = "CQ_LargeControlCore";
-        public const string BatteryCoreSubtype = "CQ_LargeBatteryControlCore";
-        private const int InstallRevision = 3;
+        private const int InstallRevision = 4;
         private const string MarkerDescription = "MES-Conquest active HQ capture objective";
         private readonly CampaignData data;
         private readonly FactionRegistry factions;
@@ -29,10 +27,6 @@ namespace Conquest
 
         public HeadquartersCapture(CampaignData data, FactionRegistry factions, Action<string> log, Action<string> say)
         { this.data = data; this.factions = factions; this.log = log; this.say = say; }
-
-        private static bool IsCore(IMySlimBlock block)
-        { return block != null && (block.BlockDefinition.Id.SubtypeName == CoreSubtype ||
-            block.BlockDefinition.Id.SubtypeName == BatteryCoreSubtype); }
 
         public void Update(Vector3D position, Vector3D observer, long identity)
         {
@@ -51,10 +45,14 @@ namespace Conquest
                 if (!r.CoreInstalled)
                 {
                     if (r.CoreInstallFailed && r.CoreInstallRevision >= InstallRevision) continue;
+                    int nextInstall;
+                    if (nextAttempt.TryGetValue(r.Id, out nextInstall) && tick < nextInstall) continue;
+                    nextAttempt[r.Id] = tick + 10;
                     if (!Install(r, grid)) continue;
+                    nextAttempt.Remove(r.Id);
                 }
                 var core = grid.GetCubeBlock(new Vector3I(r.CoreX, r.CoreY, r.CoreZ));
-                if (!IsCore(core) || core.FatBlock == null) continue;
+                if (!CoreReplacementCatalogue.IsCore(core) || core.FatBlock == null) continue;
                 if (r.CapturePendingBy != 0)
                 {
                     FinishPending(r, grid, core);
@@ -84,17 +82,14 @@ namespace Conquest
 
         private bool Install(TerritoryRecord r, IMyCubeGrid grid)
         {
-            // Recover a unique existing core, even if other native remotes remain.
+            // Recover an existing objective before considering any other block.
             blocks.Clear();
-            grid.GetBlocks(blocks, b => IsCore(b) || b.FatBlock is IMyRemoteControl || b.FatBlock is IMyBatteryBlock);
+            grid.GetBlocks(blocks, b => CoreReplacementCatalogue.IsCore(b) ||
+                CoreReplacementCatalogue.Priority(b) != int.MaxValue);
             IMySlimBlock existing = null;
-            int cores = 0, remotes = 0, batteries = 0;
+            int cores = 0;
             foreach (var block in blocks)
-            {
-                if (IsCore(block)) { existing = block; cores++; }
-                else if (block.FatBlock is IMyRemoteControl) remotes++;
-                else if (block.FatBlock is IMyBatteryBlock) batteries++;
-            }
+                if (CoreReplacementCatalogue.IsCore(block)) { existing = block; cores++; }
             if (cores > 1) { FailInstall(r, "multiple existing capture cores"); return false; }
             if (cores == 1)
             {
@@ -102,101 +97,192 @@ namespace Conquest
                 Register(r, existing); return true;
             }
 
-            // Stable ordering, remote first, then a supported one-cell native battery.
-            // P12 uses the Warfare 2 cosmetic variant exclusively; both variants share power stats.
-            // Never replace a block belonging to a player or split the grid.
+            // Prioritize command functions; inside a tier prefer a sheltered block
+            // with a free adjacent cell. Deterministic coordinates break ties.
             blocks.Sort((a, b) => {
-                int c = a.Position.X.CompareTo(b.Position.X);
+                int c = CoreReplacementCatalogue.Priority(a).CompareTo(CoreReplacementCatalogue.Priority(b));
+                if (c != 0) return c;
+                c = ShelterScore(grid, b.Position).CompareTo(ShelterScore(grid, a.Position));
+                if (c != 0) return c;
+                c = a.Position.X.CompareTo(b.Position.X);
                 if (c != 0) return c;
                 c = a.Position.Y.CompareTo(b.Position.Y);
                 return c != 0 ? c : a.Position.Z.CompareTo(b.Position.Z);
             });
-            IMySlimBlock source = null;
-            bool battery = false;
-            for (int pass = 0; pass < 2 && source == null; pass++)
+            foreach (var source in blocks)
             {
-                foreach (var block in blocks)
+                string reason;
+                string variant = CoreReplacementCatalogue.Variant(source, out reason);
+                if (reason == null && !NpcOwned(source, r)) reason = "not owned by assigned NPC faction";
+                if (reason == null && ShelterScore(grid, source.Position) < 0) reason = "no open horizontal face";
+                if (reason == null && grid.WillRemoveBlockSplitGrid(source)) reason = "removal would split grid";
+                if (reason != null)
                 {
-                    bool isBattery = block.FatBlock is IMyBatteryBlock;
-                    if (pass == 0 ? !(block.FatBlock is IMyRemoteControl) : !isBattery) continue;
-                    string subtype = block.BlockDefinition.Id.SubtypeName;
-                    string reason = null;
-                    if (isBattery && subtype != "LargeBlockBatteryBlock" && subtype != "LargeBlockBatteryBlockWarfare2")
-                        reason = "unsupported battery variant";
-                    else if (block.FatBlock == null || block.FatBlock.Min != block.FatBlock.Max)
-                        reason = "not a single-cell block";
-                    else if (!NpcOwned(block, r)) reason = "not owned by assigned NPC faction";
-                    else if (grid.WillRemoveBlockSplitGrid(block)) reason = "removal would split grid";
-                    if (reason != null)
+                    log("HQ " + r.Id + " CORE CANDIDATE REJECTED subtype=" + source.BlockDefinition.Id.SubtypeName +
+                        " cell=" + source.Position + " owner=" + source.OwnerId + " reason=" + reason);
+                    continue;
+                }
+
+                var original = source.GetObjectBuilder(true);
+                // Preserve native type and its serialized state. In particular, keep
+                // battery charge, automation settings, toolbar and custom data.
+                var replacement = source.GetObjectBuilder(true);
+                replacement.SubtypeName = variant;
+                replacement.EntityId = 0;
+                Vector3I cell = source.Position;
+                string sourceType = source.BlockDefinition.Id.SubtypeName;
+                try
+                {
+                    grid.RemoveBlock(source, true);
+                    if (grid.GetCubeBlock(cell) != null)
+                        throw new InvalidOperationException("original cell not cleared");
+                    var added = grid.AddBlock(replacement, false);
+                    if (!CoreReplacementCatalogue.IsCore(added) || added.FatBlock == null ||
+                        added.Position != cell || !NpcOwned(added, r))
+                        throw new InvalidOperationException("replacement did not create the expected NPC core");
+                    // Preserve existing terminal name and settings for automation.
+                    var control = added.FatBlock as IMyRemoteControl;
+                    if (control != null) control.SetAutoPilotEnabled(false);
+                    Register(r, added);
+                    log("HQ " + r.Id + " replaced " + sourceType + " with " + variant);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    var current = grid.GetCubeBlock(cell);
+                    if (CoreReplacementCatalogue.IsCore(current)) grid.RemoveBlock(current, true);
+                    if (grid.GetCubeBlock(cell) == null)
                     {
-                        log("HQ " + r.Id + " CORE CANDIDATE REJECTED subtype=" + subtype +
-                            " cell=" + block.Position + " owner=" + block.OwnerId + " reason=" + reason);
-                        continue;
+                        original.EntityId = 0;
+                        grid.AddBlock(original, false);
                     }
-                    source = block; battery = isBattery; break;
+                    // Stop on mutation failure; do not make further edits to a questionable grid.
+                    FailInstall(r, ex.Message);
+                    return false;
                 }
             }
-            if (source == null)
+
+            // No compatible replacement: retain the existing command and power blocks.
+            return PlaceDedicatedCore(r, grid);
+        }
+
+        private static readonly Vector3I[] Horizontal = {
+            new Vector3I(1,0,0), new Vector3I(-1,0,0), new Vector3I(0,0,1), new Vector3I(0,0,-1)
+        };
+        private static readonly Vector3I Up = new Vector3I(0,1,0);
+
+        private static int ShelterScore(IMyCubeGrid grid, Vector3I cell)
+        {
+            int open = 0, walls = 0;
+            foreach (var direction in Horizontal)
             {
-                FailInstall(r, "no safe NPC-owned one-cell remote or compatible battery; remotes=" + remotes + " batteries=" + batteries);
-                return false;
+                if (grid.GetCubeBlock(cell + direction) == null) open++;
+                for (int i = 2; i <= 5; i++)
+                    if (grid.GetCubeBlock(cell + direction * i) != null) { walls++; break; }
+            }
+            int roof = 0;
+            for (int i = 1; i <= 5; i++)
+                if (grid.GetCubeBlock(cell + Up * i) != null) { roof = 1; break; }
+            return open == 0 ? -100 : walls * 4 + roof * 8 + open;
+        }
+
+        private bool PlaceDedicatedCore(TerritoryRecord r, IMyCubeGrid grid)
+        {
+            var faction = MyAPIGateway.Session.Factions.TryGetFactionById(r.FactionId);
+            if (faction == null || faction.FounderId == 0 || !faction.IsEveryoneNpc())
+            { FailInstall(r, "assigned NPC faction unavailable for dedicated core"); return false; }
+
+            MyCubeBlockDefinition definition;
+            var builder = new MyObjectBuilder_RemoteControl {
+                SubtypeName = CoreReplacementCatalogue.Remote,
+                Owner = faction.FounderId, BuiltBy = faction.FounderId,
+                ShareMode = MyOwnershipShareModeEnum.Faction,
+                BuildPercent = 1f, IntegrityPercent = 1f
+            };
+            if (!MyDefinitionManager.Static.TryGetCubeBlockDefinition(new MyDefinitionId(builder.TypeId, builder.SubtypeName), out definition) ||
+                definition == null || definition.Size != Vector3I.One)
+            { FailInstall(r, "dedicated core definition unavailable"); return false; }
+
+            // A dedicated placement is an addition to the grid, so refuse it on
+            // partially captured or otherwise non-NPC-owned structures.
+            if (grid.BigOwners.Count == 0)
+            { FailInstall(r, "dedicated core requires assigned NPC grid ownership"); return false; }
+            foreach (long owner in grid.BigOwners)
+            {
+                var f = MyAPIGateway.Session.Factions.TryGetPlayerFaction(owner);
+                if (f == null || f.FactionId != r.FactionId)
+                { FailInstall(r, "dedicated core refused on non-NPC grid"); return false; }
+            }
+            foreach (long owner in grid.SmallOwners)
+            {
+                if (owner == 0) continue;
+                var f = MyAPIGateway.Session.Factions.TryGetPlayerFaction(owner);
+                if (f == null || f.FactionId != r.FactionId)
+                { FailInstall(r, "dedicated core refused on partially captured grid"); return false; }
             }
 
-            var original = source.GetObjectBuilder(true);
-            MyObjectBuilder_CubeBlock replacement;
-            if (battery)
+            // Search existing one-cell structural floors rather than the whole grid volume.
+            // Require a sheltered, roomy location above a floor, not a narrow corridor.
+            Vector3I anchor = blocks.Count > 0 ? blocks[0].Position : Vector3I.Zero;
+            blocks.Clear(); grid.GetBlocks(blocks, b => b.FatBlock == null);
+            Vector3I best = Vector3I.Zero;
+            IMySlimBlock support = null;
+            int bestScore = int.MinValue;
+            double bestDistance = double.MaxValue;
+            foreach (var floor in blocks)
             {
-                // Preserve original charge, mode and Enabled fields with the native battery builder.
-                replacement = source.GetObjectBuilder(true);
-                if (!(replacement is MyObjectBuilder_BatteryBlock))
-                { FailInstall(r, "battery builder type mismatch"); return false; }
-                replacement.SubtypeName = BatteryCoreSubtype;
+                MyCubeBlockDefinition floorDefinition;
+                if (!MyDefinitionManager.Static.TryGetCubeBlockDefinition(floor.BlockDefinition.Id, out floorDefinition) ||
+                    floorDefinition == null || floorDefinition.Size != Vector3I.One) continue;
+                Vector3I cell = floor.Position + Up;
+                if (cell.X <= grid.Min.X || cell.X >= grid.Max.X ||
+                    cell.Z <= grid.Min.Z || cell.Z >= grid.Max.Z ||
+                    cell.Y <= grid.Min.Y || cell.Y >= grid.Max.Y) continue;
+                if (grid.GetCubeBlock(cell) != null || !grid.CanAddCube(cell)) continue;
+                int open = 0;
+                foreach (var direction in Horizontal)
+                    if (grid.GetCubeBlock(cell + direction) == null &&
+                        grid.GetCubeBlock(cell + direction - Up) != null) open++;
+                if (open < 3) continue;
+                bool roof = false;
+                for (int i = 1; i <= 4; i++)
+                    if (grid.GetCubeBlock(cell + Up * i) != null) { roof = true; break; }
+                if (!roof) continue;
+                int score = ShelterScore(grid, cell);
+                if (score < 16) continue;
+                double distance = (cell - anchor).LengthSquared();
+                if (support == null || score > bestScore || (score == bestScore &&
+                    (distance < bestDistance || (distance == bestDistance &&
+                    (cell.X < best.X || (cell.X == best.X && (cell.Y < best.Y ||
+                    (cell.Y == best.Y && cell.Z < best.Z))))))))
+                { support = floor; best = cell; bestScore = score; bestDistance = distance; }
             }
-            else
-            {
-                replacement = new MyObjectBuilder_RemoteControl {
-                    SubtypeName = CoreSubtype,
-                    Min = original.Min,
-                    BlockOrientation = original.BlockOrientation,
-                    ColorMaskHSV = original.ColorMaskHSV,
-                    Owner = original.Owner,
-                    BuiltBy = original.BuiltBy,
-                    ShareMode = original.ShareMode
-                };
-            }
-            replacement.EntityId = 0;
-            replacement.BuildPercent = original.BuildPercent;
-            replacement.IntegrityPercent = original.IntegrityPercent;
-            MyCubeBlockDefinition definition;
-            if (!MyDefinitionManager.Static.TryGetCubeBlockDefinition(new MyDefinitionId(replacement.TypeId, replacement.SubtypeName), out definition) ||
-                definition == null || definition.Size != Vector3I.One)
-            { FailInstall(r, "capture core definition missing or not one cell: " + replacement.SubtypeName); return false; }
-            Vector3I cell = source.Position;
-            string sourceType = source.BlockDefinition.Id.SubtypeName;
+            if (support == null) { FailInstall(r, "no compatible source or sheltered vacant floor cell"); return false; }
+            var point = grid.GridIntegerToWorld(best);
+            var nearby = new HashSet<IMyEntity>();
+            var sphere = new BoundingSphereD(point, grid.GridSize);
+            MyAPIGateway.Entities.GetEntities(nearby, e => e.EntityId != grid.EntityId && !e.MarkedForClose &&
+                (e is IMyCharacter || e is IMyCubeGrid) && e.WorldAABB.Intersects(sphere));
+            if (nearby.Count != 0)
+            { log("HQ " + r.Id + " dedicated core placement deferred: cell occupied by entity"); return false; }
+
+            builder.Min = best;
+            builder.BlockOrientation = support.GetObjectBuilder(true).BlockOrientation;
             try
             {
-                grid.RemoveBlock(source, true);
-                var added = grid.AddBlock(replacement, false);
-                if (!IsCore(added) || added.FatBlock == null || added.Position != cell || !NpcOwned(added, r))
-                    throw new InvalidOperationException("replacement did not create the expected NPC core");
-                var control = added.FatBlock as IMyRemoteControl;
-                if (control != null) control.SetAutoPilotEnabled(false);
+                var added = grid.AddBlock(builder, false);
+                if (!CoreReplacementCatalogue.IsCore(added) || added.Position != best || added.FatBlock == null || !NpcOwned(added, r))
+                    throw new InvalidOperationException("dedicated core placement failed");
                 var terminal = added.FatBlock as IMyTerminalBlock;
                 if (terminal != null) terminal.CustomName = "CONQUEST - HQ Control Core";
                 Register(r, added);
-                log("HQ " + r.Id + " replaced " + sourceType + " with " + replacement.SubtypeName);
+                log("HQ " + r.Id + " dedicated core installed at sheltered floor cell " + best);
                 return true;
             }
             catch (Exception ex)
             {
-                var current = grid.GetCubeBlock(cell);
-                // Remove only the core we just attempted to install, not unrelated blocks.
-                if (IsCore(current)) grid.RemoveBlock(current, true);
-                if (grid.GetCubeBlock(cell) == null)
-                {
-                    original.EntityId = 0;
-                    grid.AddBlock(original, false);
-                }
+                var current = grid.GetCubeBlock(best);
+                if (CoreReplacementCatalogue.IsCore(current)) grid.RemoveBlock(current, true);
                 FailInstall(r, ex.Message);
                 return false;
             }

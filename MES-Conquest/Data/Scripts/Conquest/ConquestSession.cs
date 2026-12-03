@@ -130,6 +130,15 @@ namespace Conquest
                         ? MyAPIGateway.Session.Camera.Position : player.GetPosition(), player.IdentityId); }
                 catch (Exception ex) { captureFailed = true; Log("CAPTURE FAILED " + ex); Say("HQ capture stopped; see log."); }
             }
+            if (frame % 60 == 0)
+            {
+                try
+                {
+                    foreach (var record in data.Territories)
+                        if (record.CapturedBy != 0 && record.HasHeadquarters) SetHeadquartersWaypoint(record, false, true);
+                }
+                catch (Exception ex) { Log("HQ GPS REFRESH FAILED " + ex); }
+            }
             if (headquarters != null && !hqStreamingFailed && frame % 60 == 0)
             {
                 try { headquarters.Update(player.GetPosition(),
@@ -285,13 +294,13 @@ namespace Conquest
             SetHeadquartersWaypoint(record, true);
         }
 
-        private bool SetHeadquartersWaypoint(TerritoryRecord record, bool announce)
+        private bool SetHeadquartersWaypoint(TerritoryRecord record, bool announce, bool existingOnly = false)
         {
             string idText = record.Id.ToString("00", Inv);
             string name = "CQ HQ " + idText + " [" + (record.CapturedBy != 0 ? record.CapturedTag : record.AssignedTag) + "]" +
-                (record.StrategicHeadquarters ? " Strategic" : "");
+                (record.CapturedBy != 0 ? " Captured" : record.StrategicHeadquarters ? " Strategic" : "");
             return SetSurveyWaypoint(name, HqMarkerPrefix + idText, record.Headquarters(),
-                FactionRegistry.PoliticalColor(factions.Relationship(record)), announce);
+                FactionRegistry.PoliticalColor(factions.Relationship(record)), announce, existingOnly);
         }
 
         private void ListHeadquarters()
@@ -337,7 +346,7 @@ namespace Conquest
         }
 
         // Common owner-scoped GPS registration for both border and HQ surveys.
-        private bool SetSurveyWaypoint(string name, string description, Vector3D point, Color? color, bool announce = true)
+        private bool SetSurveyWaypoint(string name, string description, Vector3D point, Color? color, bool announce = true, bool existingOnly = false)
         {
             var player = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.Player;
             var collection = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.GPS;
@@ -361,21 +370,28 @@ namespace Conquest
 
             if (marker == null)
             {
+                if (existingOnly) return true; // Respect /cq hq clear and manual deletion.
                 marker = proposed;
                 if (color.HasValue) marker.GPSColor = color.Value;
                 collection.AddGps(playerId, marker);
             }
             else
             {
+                bool duplicate = false;
                 foreach (var gps in existing)
                     if (gps.Description == description && gps.Hash != marker.Hash)
-                        collection.RemoveGps(playerId, gps.Hash);
+                    { collection.RemoveGps(playerId, gps.Hash); duplicate = true; }
+                if (existingOnly && !duplicate && marker.Name == name && marker.Coords == point &&
+                    (!color.HasValue || marker.GPSColor == color.Value)) return true;
 
                 // ModifyGps requires the original hash; do not call UpdateHash.
                 marker.Name = name;
                 marker.Coords = point;
-                marker.ShowOnHud = true;
-                marker.DiscardAt = null;
+                if (!existingOnly)
+                {
+                    marker.ShowOnHud = true;
+                    marker.DiscardAt = null;
+                }
                 if (color.HasValue) marker.GPSColor = color.Value;
                 collection.ModifyGps(playerId, marker);
             }
