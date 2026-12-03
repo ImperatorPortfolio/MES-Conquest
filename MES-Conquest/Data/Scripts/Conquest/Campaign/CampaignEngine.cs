@@ -9,20 +9,22 @@ namespace Conquest
     // Native diplomatic metadata remains unchanged until the war system.
     internal struct CampaignTiming
     {
-        public double SettlementMs,ReconMs,PlanningMs,ValidationMs,TotalMs;
-        public string AuditLine(){return "settleMs="+CampaignRules.Number(SettlementMs)+" reconMs="+CampaignRules.Number(ReconMs)+" planMs="+CampaignRules.Number(PlanningMs)+" validateMs="+CampaignRules.Number(ValidationMs)+" totalMs="+CampaignRules.Number(TotalMs);}
+        public double SettlementMs,ReconMs,ForceMs,PlanningMs,ValidationMs,TotalMs;
+        public string AuditLine(){return "settleMs="+CampaignRules.Number(SettlementMs)+" reconMs="+CampaignRules.Number(ReconMs)+" forceMs="+CampaignRules.Number(ForceMs)+" planMs="+CampaignRules.Number(PlanningMs)+" validateMs="+CampaignRules.Number(ValidationMs)+" totalMs="+CampaignRules.Number(TotalMs);}
     }
     internal sealed class CampaignEngine
     {
         private readonly double radius;
         private readonly ConstructionSystem construction;
         private readonly ReconnaissanceSystem recon;
+        private readonly ForceSystem forces;
+        private readonly IntelligenceSystem intelligence;
         public CampaignEngine(double planetRadius,Vector3D origin)
         {
             if(!(planetRadius>0)||double.IsInfinity(planetRadius))
                 throw new ArgumentException("Planet radius must be positive and finite.","planetRadius");
             radius=planetRadius;
-            construction=new ConstructionSystem(radius,origin);recon=new ReconnaissanceSystem(radius);
+            construction=new ConstructionSystem(radius,origin);recon=new ReconnaissanceSystem(radius);forces=new ForceSystem(radius);intelligence=new IntelligenceSystem(radius);
         }
         public CampaignState Advance(CampaignState before,out CampaignTiming timing)
         {
@@ -41,13 +43,16 @@ namespace Conquest
                 next.Decisions.Add(c.Tag+" SETTLE opening="+opening+" income="+cap.Income+" upkeep="+cap.Upkeep+" balance="+c.Credits+" "+cap.AuditLine());
             }
             timing.SettlementMs=timer.Elapsed.TotalMilliseconds;
-            recon.Advance(next);
-            timing.ReconMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs;
+            forces.Advance(next);
+            timing.ForceMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs;
+            recon.Advance(next);intelligence.Begin(next);recon.Observe(next,intelligence);forces.Observe(before,next,intelligence);
+            timing.ReconMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs-timing.ForceMs;
             for(int step=0;step<n;step++)
             {
                 int i=(round+step)%n;var c=next.Colonies[i];
                 if(c.Doctrine.EconomyFirst<=2||c.Mines>0)recon.Plan(next,c);
                 else next.Decisions.Add(c.Tag+" SCOUT PROCUREMENT defer: establish first operating mine");
+                forces.Plan(next,i);
                 construction.Plan(next,i);
             }
             // Baseline relations and observation events are recorded independently.
@@ -57,13 +62,13 @@ namespace Conquest
             {
                 var cap=new InfrastructureCapacity(c);
                 next.Decisions.Add(c.Tag+" END cash="+c.Credits+" assets="+c.Assets.Count+" operational="+cap.Operational+
-                    " areaKm2="+CampaignRules.Number(c.Holding.Area)+" scouts="+c.Scouts.Count+" contacts="+c.Contacts.Count+" "+cap.AuditLine()+" combat=NOT_IMPLEMENTED");
+                    " areaKm2="+CampaignRules.Number(c.Holding.Area)+" scouts="+c.Scouts.Count+" contacts="+c.Contacts.Count+" knownObjects="+c.Knowledge.Count+" forces="+c.Forces.Count+" "+cap.AuditLine()+" combat=NOT_IMPLEMENTED");
             }
-            timing.PlanningMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs-timing.ReconMs;
-            construction.Validate(next);
+            timing.PlanningMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs-timing.ReconMs-timing.ForceMs;
+            construction.Validate(next);forces.Validate(next);
             TreasuryLedger.Validate(before,next);
             timing.TotalMs=timer.Elapsed.TotalMilliseconds;
-            timing.ValidationMs=timing.TotalMs-timing.SettlementMs-timing.ReconMs-timing.PlanningMs;
+            timing.ValidationMs=timing.TotalMs-timing.SettlementMs-timing.ReconMs-timing.ForceMs-timing.PlanningMs;
             return next;
         }
 

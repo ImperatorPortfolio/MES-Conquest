@@ -41,7 +41,7 @@ namespace Conquest
             state.Decisions.Add(tag+" CANDIDATE "+candidate+" valid areaKm2="+CampaignRules.Number(target.Area));
             return true;
         }
-        // Directional preference uses only observed HQs and known relation metadata.
+        // Directional preference uses only observed contact positions and known relation metadata.
         // Global claim validation remains separate and cannot disclose hidden positions.
         private double Score(CampaignState state,int index,ForecastFrontier target)
         {

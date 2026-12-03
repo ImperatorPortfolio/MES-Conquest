@@ -8,7 +8,7 @@ namespace Conquest
     // Reads committed campaign events, independent of the current-round decision audit.
     internal sealed class CampaignNewsView
     {
-        private enum Filter { News, All, Construction, Territory, Diplomacy, Economy, Significant, Intelligence }
+        private enum Filter { News, All, Construction, Territory, Diplomacy, Economy, Significant, Intelligence, Military }
         private Filter filter;
         private readonly PoliticalSimulation simulation;
         private readonly CampaignData data;
@@ -17,6 +17,8 @@ namespace Conquest
         private readonly List<CampaignEvent> news=new List<CampaignEvent>();
         private int revision=-1,page;
         private bool audit;
+        private int perspective=-1;
+        public void SetPerspective(int slot){if(slot==perspective)return;perspective=slot;audit=false;revision=-1;exportFeedback="";}
         private string exportFeedback="";
         private const int PageSize=10;
         private static readonly ConquestRect AuditToggle=new ConquestRect(.70f,.217f,.12f,.032f),
@@ -29,6 +31,7 @@ namespace Conquest
         public void Reset(){revision=-1;page=0;exportFeedback="";news.Clear();}
         private bool Matches(CampaignEvent e)
         {
+            if(perspective>=0&&e.ActorSlot!=perspective)return false;
             switch(filter)
             {
                 case Filter.News:return e.Category!=CampaignEventCategory.Economy;
@@ -38,6 +41,7 @@ namespace Conquest
                 case Filter.Diplomacy:return e.Category==CampaignEventCategory.Diplomacy;
                 case Filter.Economy:return e.Category==CampaignEventCategory.Economy;
                 case Filter.Intelligence:return e.Category==CampaignEventCategory.Intelligence;
+                case Filter.Military:return e.Category==CampaignEventCategory.Military;
                 case Filter.Significant:return e.Severity!=CampaignEventSeverity.Routine;
                 default:return false;
             }
@@ -61,10 +65,10 @@ namespace Conquest
         {
             if(!simulation.Authorized||!simulation.Started)return false;
             Refresh();
-            if(AuditToggle.Contains(cursor)){audit=!audit;page=0;return true;}
-            if(Export.Contains(cursor)){exportFeedback=simulation.ExportAudit();return true;}
+            if(AuditToggle.Contains(cursor)){if(perspective<0){audit=!audit;page=0;}return true;}
+            if(Export.Contains(cursor)){if(perspective<0)exportFeedback=simulation.ExportAudit();return true;}
             if(FilterButton.Contains(cursor)&&!audit)
-            {filter=(Filter)(((int)filter+1)%8);revision=-1;Refresh();return true;}
+            {filter=(Filter)(((int)filter+1)%9);revision=-1;Refresh();return true;}
             if(Previous.Contains(cursor)){page=Math.Max(0,page-1);return true;}
             if(Next.Contains(cursor)){page=Math.Min(LastPage,page+1);return true;}
             if(!audit)
@@ -86,9 +90,9 @@ namespace Conquest
                 var state=simulation.At(hour);if(state==null)continue;
                 foreach(var e in state.Events)
                 {
-                    if(e.Severity==CampaignEventSeverity.Routine)continue;
+                    if(e.Severity==CampaignEventSeverity.Routine||perspective>=0&&e.ActorSlot!=perspective)continue;
                     significant++;
-                    if(best==null||(int)e.Severity>(int)best.Severity||e.Severity==best.Severity&&(e.Kind==CampaignEventKind.ScoutContact||best.Kind!=CampaignEventKind.ScoutContact))best=e;
+                    if(best==null||(int)e.Severity>(int)best.Severity||e.Severity==best.Severity&&(e.Kind==CampaignEventKind.ContactDiscovered||best.Kind!=CampaignEventKind.ContactDiscovered))best=e;
                 }
             }
             if(best==null)return;
@@ -101,8 +105,8 @@ namespace Conquest
             Refresh();
             c.Rect(new ConquestRect(.682f,.18f,.001f,.72f),ConquestCanvas.Hairline);
             c.Text((audit?"AI DECISIONS":"CAMPAIGN NEWS")+" / "+Count,.70f,.18f,.25f,.85f,Color.White);
-            c.Button(AuditToggle,audit?"Show news":"AI choices",audit);
-            c.Button(Export,"Export log");
+            c.Button(AuditToggle,audit?"Show news":"AI choices",audit,perspective<0);
+            c.Button(Export,"Export log",false,perspective<0);
             if(audit)c.Text("Decision audit / round "+simulation.Round,.70f,.259f,.25f,.63f,ConquestCanvas.Muted);
             else c.Button(FilterButton,"Filter: "+filter);
             if(Count==0)c.Text("No matching events yet.",.70f,.31f,.25f,.66f,ConquestCanvas.Muted);
@@ -126,7 +130,7 @@ namespace Conquest
             }
             c.Button(Previous,"< Newer page",false,page>0);c.Button(Next,"Older >",false,page<LastPage);
             c.Text("Page "+(page+1)+"/"+(LastPage+1),.70f,.84f,.25f,.62f,ConquestCanvas.Muted);
-            c.Text(string.IsNullOrEmpty(exportFeedback)?(audit?"Complete decisions in export.":"Select news to focus installation/HQ."):exportFeedback,
+            c.Text(string.IsNullOrEmpty(exportFeedback)?(audit?"Complete decisions in export.":"Select news to focus site, force or sighting."):exportFeedback,
                 .70f,.877f,.25f,.58f,ConquestCanvas.Gold);
         }
     }

@@ -41,7 +41,8 @@ namespace Conquest
                 if(!retained)
                 {
                     // Retain valuable upgraded interior forts rather than destroy them.
-                    if(a.Level==1&&a.Remaining==0)
+                    bool assigned=false;foreach(var f in c.Forces)if(f.TargetId==a.Id||f.HomeId==a.Id){assigned=true;break;}
+                    if(!assigned&&a.Level==1&&a.Remaining==0)
                     {
                         var available=new InfrastructureCapacity(c);
                         if(available.SecurityUsed<=available.Security-a.Definition.SecurityOutput*a.Level&&available.WorkUsed<available.Work)c.Assets[i]=a.Retire();
@@ -91,7 +92,7 @@ namespace Conquest
             if(kind==InstallationKind.TradingStation)return doctrine=="Commerce"?1.8:.5;
             return 1;
         }
-        private double Value(CampaignColony c,InfrastructureCapacity cap,InstallationDefinition d,int level)
+        private double Value(CampaignColony c,InfrastructureCapacity cap,InstallationDefinition d,int level,int formationDemand)
         {
             int count=cap.Counts[(int)d.Kind],levels=cap.Levels[(int)d.Kind],reserved=cap.ReservedLevels[(int)d.Kind];
             double score=0;
@@ -102,7 +103,7 @@ namespace Conquest
                 case InstallationKind.IndustrialComplex:score= Math.Min(cap.MineLevels/2,cap.RefineryLevels)/2>reserved?125.0/(1+reserved*.2):0;break;
                 case InstallationKind.Headquarters:score=150*Math.Max((double)cap.AdminUsed/Math.Max(1,cap.Admin),(double)cap.WorkUsed/Math.Max(1,cap.Work))-75; if(reserved>levels)score=0;break;
                 case InstallationKind.LogisticsDepot:score=reserved>levels?0:160.0*cap.SupplyUsed/Math.Max(1,cap.Supply)-75;break;
-                case InstallationKind.MilitaryBase:score=reserved>levels?0:140.0*cap.SecurityUsed/Math.Max(1,cap.Security)-65+(c.Contacts.Count>0?35:0)/(1+levels);break;
+                case InstallationKind.MilitaryBase:score=reserved>levels?0:Math.Max(140.0*cap.SecurityUsed/Math.Max(1,cap.Security)-65,formationDemand>2*reserved?85:0);break;
                 // Future route and ship systems: build initial capability when viable; no fictional trade income.
                 case InstallationKind.TradingStation:score=c.Contacts.Count>0&&count==0&&cap.MineLevels>=3?24:0;break;
                 case InstallationKind.Shipyard:score=cap.IndustrialLevels>0&&count==0?22:0;break;
@@ -119,11 +120,12 @@ namespace Conquest
             if(cap.MineLevels>=c.Doctrine.EconomyFirst)PlanFrontier(state,index,cap,reserve);
             cap=new InfrastructureCapacity(c);
             Vector3D site;bool hasSite=Site(c,out site);
+            int formationDemand=ForceSystem.Demand(state,index);
             Installation upgrade=null;InstallationDefinition build=null;double best=0;
             foreach(var d in AssetCatalogue.Entries)
             {
                 if(d.Kind==InstallationKind.FrontierFort)continue;
-                double score=Value(c,cap,d,0);
+                double score=Value(c,cap,d,0,formationDemand);
                 string reject=score<=0?"no marginal benefit":!hasSite?"no available site":cap.Reject(c,d,InfrastructureCapacity.SupplyDemand(c,site,d,1),1,1,d.Cost,reserve);
                 state.Decisions.Add(c.Tag+" BUILD "+d.Kind+" score="+CampaignRules.Number(score)+" "+(reject??"eligible"));
                 if(reject==null&&score>best){best=score;build=d;upgrade=null;}
@@ -136,7 +138,7 @@ namespace Conquest
             {
                 if(!a.Operational||a.Remaining>0||a.Level>=4)continue;
                 int kind=(int)a.Kind,level=a.Level;
-                if(!scoreKnown[kind,level]){upgradeScores[kind,level]=Value(c,cap,a.Definition,level);scoreKnown[kind,level]=true;}
+                if(!scoreKnown[kind,level]){upgradeScores[kind,level]=Value(c,cap,a.Definition,level,formationDemand);scoreKnown[kind,level]=true;}
                 double score=upgradeScores[kind,level];
                 long cost=a.Definition.UpgradeCost(a.Level+1);
                 string reject=score<=0?"no marginal benefit":cap.Reject(c,a.Definition,a.SupplyPerTier,1,1,cost,reserve);

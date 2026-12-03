@@ -25,6 +25,7 @@ namespace Conquest
         public long DecisionChars {get;private set;}
         public long AssetReferences {get;private set;}
         public long ScoutRecords {get;private set;}
+        public long ForceRecords {get;private set;}
         public int OwnershipRevision {get;private set;}
         public int Revision {get;private set;}
         public string LastFailure {get;private set;}
@@ -78,7 +79,7 @@ namespace Conquest
                 initial.Decisions.Add("INITIAL DIPLOMACY "+initial.Colonies[i].Tag+"/"+initial.Colonies[j].Tag+" relation="+initial.Relations[i,j]);
             initial.Record(CampaignEventKind.Initialized,count:n);
             history.Clear();history.Add(initial);timings.Clear();timings.Add(new CampaignTiming());
-            totalMs=PeakStepMs=0;DecisionChars=AssetReferences=ScoutRecords=0;CountHistory(initial);
+            totalMs=PeakStepMs=0;DecisionChars=AssetReferences=ScoutRecords=ForceRecords=0;CountHistory(initial);
             cursor=0;Revision++;OwnershipRevision++;LastFailure=null;
             log("FORECAST RESET | factions="+n);
             return true;
@@ -87,7 +88,7 @@ namespace Conquest
         private void CountHistory(CampaignState state)
         {
             foreach(string line in state.Decisions)DecisionChars+=line.Length;
-            foreach(var c in state.Colonies){AssetReferences+=c.Assets.Count;ScoutRecords+=c.Scouts.Count;}
+            foreach(var c in state.Colonies){AssetReferences+=c.Assets.Count;ScoutRecords+=c.Scouts.Count;ForceRecords+=c.Forces.Count;}
         }
         private void MoveCursor(int next)
         {
@@ -135,14 +136,16 @@ namespace Conquest
             {
                 using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
                 {
-                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v5 | live world unchanged");
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v6 | live world unchanged");
                     writer.WriteLine("planet="+live.PlanetId+" seed="+Current.Seed+" radiusM="+CampaignRules.Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
                     writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink+" no category caps; virtual sites on reference sphere");
                     foreach(var d in AssetCatalogue.Entries)writer.WriteLine("CATALOGUE "+d.Kind+" cost="+d.Cost+" income="+d.Income+" upkeep="+d.Upkeep+" hours="+d.Hours+" admin="+d.Admin+" supply="+d.Supply+" security="+d.Security+" output="+d.AdminOutput+","+d.SupplyOutput+","+d.SecurityOutput+","+d.WorkOutput);
                     foreach(var c in history[0].Colonies)foreach(var a in c.Assets)writer.WriteLine("INITIAL "+a.AuditLine());
                     writer.WriteLine("recon: scoutCost=75000 scoutUpkeep=2000 speedMPerHour=20000 sensorM=5000 sampleM=2500 sectors=48 maxOutboundM=100000 refreshHours="+ReconnaissanceSystem.RefreshHours+" planningHorizon=48/96 hours; procurement based on outstanding survey work");
-                    writer.WriteLine("PROFILE avgStepMs="+CampaignRules.Number(AverageStepMs)+" peakStepMs="+CampaignRules.Number(PeakStepMs)+" retainedDecisionChars="+DecisionChars+" retainedAssetReferences="+AssetReferences+" retainedScoutRecords="+ScoutRecords+" (counts, not measured heap bytes)");
-                    writer.WriteLine("Individual virtual installations, capacity, paid scouts and first-contact knowledge implemented; full fog, military combat, occupation and dynamic diplomacy are NOT implemented. Native baseline relations held; no artificial war timer. Seed determines doctrine and exploration bearings.");
+                    writer.WriteLine("PROFILE avgStepMs="+CampaignRules.Number(AverageStepMs)+" peakStepMs="+CampaignRules.Number(PeakStepMs)+" retainedDecisionChars="+DecisionChars+" retainedAssetReferences="+AssetReferences+" retainedScoutRecords="+ScoutRecords+" retainedForceRecords="+ForceRecords+" (counts, not measured heap bytes)");
+                    writer.WriteLine("forces: trainingHours=3 speedMPerHour=12000 enduranceHours=12 guardHours=2 infantryCost=10000 roverCost=75000 supportPerMilitaryBaseTier=2 productionPerTier=1");
+                    writer.WriteLine("intelligence: grid=64x32 sensorM=5000 freshHours=24 staticRefreshHours=6; sites, scouts and formations have globally unique IDs; knowledge is last recorded, not live truth");
+                    writer.WriteLine("Individual virtual installations, paid scouts, aggregate ground formations, surveyed territory cells and last-known object sightings implemented; military combat, occupation and dynamic diplomacy are NOT implemented. Native baseline relations held; no artificial war timer. Seed determines doctrine and exploration bearings.");
                     for(int i=0;i<history.Count;i++)
                     {
                         writer.WriteLine("=== ROUND "+i+" ===");
@@ -150,6 +153,13 @@ namespace Conquest
                         foreach(var e in history[i].Events)writer.WriteLine("EVENT "+e.AuditLine());
                         foreach(var t in history[i].Transactions)writer.WriteLine("LEDGER "+t.AuditLine());
                         foreach(string line in history[i].Decisions)writer.WriteLine("AI "+line);
+                    }
+                    writer.WriteLine("=== FINAL STRATEGIC INTELLIGENCE ===");
+                    foreach(var c in history[Latest].Colonies)
+                    {
+                        foreach(var f in c.Forces)writer.WriteLine("FINAL FORCE "+c.Tag+" "+f.AuditLine(Latest,live.Radius));
+                        foreach(var contact in c.Contacts)writer.WriteLine("FINAL CONTACT "+c.Tag+" faction="+contact.FactionId+" seen="+contact.Hour+" direction="+Coordinates(contact.Position));
+                        foreach(var s in c.Knowledge.Observations())writer.WriteLine("FINAL SIGHT "+c.Tag+" id="+s.Id+" owner="+s.Tag+" kind="+s.Kind+" levelOrStrength="+s.Level+" seen="+s.Hour+" direction="+Coordinates(s.Direction));
                     }
                 }
                 log("FORECAST AUDIT EXPORTED "+file+" rounds=0.."+Latest);

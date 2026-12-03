@@ -15,8 +15,12 @@ namespace Conquest
         private readonly PoliticalMapTexture political;
         private readonly PlanetMapViewport viewport=new PlanetMapViewport();
         private int selected;
-        private long selectedAsset;
-        private bool showAssets=true,showList;
+        private long selectedAsset,selectedForce,selectedSight;
+        private bool perspective;
+        private int panel;
+        private readonly FogMapView fog=new FogMapView();
+        private readonly StrategicForceView forceView=new StrategicForceView();
+        private bool showAssets=true;
         private readonly InstallationListView installations=new InstallationListView();
         private readonly CampaignNewsView news;
         private bool dragging,showScouts=true;
@@ -29,7 +33,7 @@ namespace Conquest
         private static readonly ConquestRect Back=new ConquestRect(.045f,.164f,.12f,.045f),
             Forward=new ConquestRect(.17f,.164f,.145f,.045f),AdvanceTen=new ConquestRect(.32f,.164f,.085f,.045f),Reset=new ConquestRect(.53f,.164f,.135f,.045f),
             PrevFaction=new ConquestRect(.045f,.704f,.12f,.04f),NextFaction=new ConquestRect(.17f,.704f,.105f,.04f),
-            Focus=new ConquestRect(.49f,.704f,.175f,.04f),ScoutToggle=new ConquestRect(.28f,.704f,.10f,.04f),AssetToggle=new ConquestRect(.38f,.704f,.11f,.04f),ListToggle=new ConquestRect(.70f,.145f,.25f,.032f);
+            Focus=new ConquestRect(.49f,.704f,.175f,.04f),ScoutToggle=new ConquestRect(.28f,.704f,.10f,.04f),AssetToggle=new ConquestRect(.38f,.704f,.11f,.04f),ListToggle=new ConquestRect(.70f,.145f,.25f,.032f),FogToggle=new ConquestRect(.43f,.208f,.235f,.032f);
         public PoliticalSimulationView(CampaignData data,SphericalTerritories geometry,FactionRegistry factions,
             PlanetGeography geography,PoliticalSimulation simulation)
         {
@@ -62,18 +66,33 @@ namespace Conquest
                     news.NotifyNew(advanceStart);
                 }
             }
-            political.Step();
+            if(!perspective)political.Step();
         }
         private Vector2 Local(Vector2 p){return new Vector2((p.X-map.X)/map.W,(p.Y-map.Y)/map.H);}
         private void FocusAsset(Installation a)
         {
-            showAssets=true;selectedAsset=a.Id;viewport.Reset();
+            showAssets=true;selectedAsset=a.Id;selectedForce=selectedSight=0;viewport.Reset();
             viewport.ChangeZoom(1,new Vector2(.5f,.5f));viewport.ChangeZoom(1,new Vector2(.5f,.5f));viewport.ChangeZoom(1,new Vector2(.5f,.5f));
             viewport.Centre(PlanetMapProjection.Coordinates(a.Direction));
         }
+        private void FocusPosition(Vector3D direction)
+        {
+            viewport.Reset();for(int i=0;i<3;i++)viewport.ChangeZoom(1,new Vector2(.5f,.5f));
+            viewport.Centre(PlanetMapProjection.Coordinates(direction));
+        }
+        private void FocusForce(MilitaryFormation f)
+        {selectedForce=f.Id;selectedAsset=selectedSight=0;FocusPosition(f.Position(simulation.Round,data.Radius));}
+        private void FocusSight(Sighting sight)
+        {selectedSight=sight.Id;selectedForce=selectedAsset=0;perspective=true;FocusPosition(sight.Direction);news.SetPerspective(simulation.Current.Colonies[selected].Slot);}
         private void FocusEvent(CampaignEvent e)
         {
             FocusFaction(e.ActorSlot);
+            if(e.Sight!=null){FocusSight(simulation.Current.Colonies[selected].Knowledge.Find(e.Sight.Id)??e.Sight);return;}
+            if(e.Kind==CampaignEventKind.ContactDiscovered)
+            {
+                foreach(var contact in simulation.Current.Colonies[selected].Contacts)if(contact.FactionId==e.TargetId){FocusPosition(contact.Position);return;}
+            }
+            if(e.Force.HasValue){foreach(var f in simulation.Current.Colonies[selected].Forces)if(f.Id==e.Force.Value.Id){FocusForce(f);return;}return;}
             if(e.Asset!=null)FocusAsset(e.Asset);
         }
         private void FocusFaction(int slot)
@@ -82,7 +101,8 @@ namespace Conquest
             for(int i=0;i<state.Colonies.Count;i++)
             {
                 if(state.Colonies[i].Slot!=slot)continue;
-                selected=i;selectedAsset=0;viewport.Reset();
+                selected=i;selectedAsset=selectedForce=selectedSight=0;viewport.Reset();
+                news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);
                 viewport.ChangeZoom(1,new Vector2(.5f,.5f));viewport.ChangeZoom(1,new Vector2(.5f,.5f));
                 viewport.Centre(PlanetMapProjection.Coordinates(state.Colonies[i].Centre));return;
             }
@@ -99,7 +119,7 @@ namespace Conquest
             if(!input.IsNewLeftMousePressed()||advanceRemaining>0)return;
             if(Reset.Contains(cursor))
             {
-                if(simulation.Reset()){selected=0;selectedAsset=0;news.Reset();viewport.Reset();feedback="New forecast from current live HQs.";}
+                if(simulation.Reset()){selected=0;selectedAsset=selectedForce=selectedSight=0;news.Reset();news.SetPerspective(perspective?simulation.Current.Colonies[0].Slot:-1);viewport.Reset();feedback="New forecast from current live HQs.";}
                 else feedback="No commissioned HQs available.";
                 return;
             }
@@ -115,11 +135,13 @@ namespace Conquest
                 return;
             }
             var state=simulation.Current;
-            if(ListToggle.Contains(cursor)){showList=!showList;return;}
-            if(showList){if(installations.Input(cursor,state.Colonies[selected],FocusAsset))return;}
+            if(FogToggle.Contains(cursor)){perspective=!perspective;selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
+            if(ListToggle.Contains(cursor)){panel=(panel+1)%4;return;}
+            if(panel==1){if(installations.Input(cursor,state.Colonies[selected],FocusAsset))return;}
+            else if(panel>=2){if(forceView.Input(cursor,state.Colonies[selected],panel==3,FocusForce,FocusSight))return;}
             else if(news.Input(cursor))return;
-            if(PrevFaction.Contains(cursor)){selected=Math.Max(0,selected-1);selectedAsset=0;return;}
-            if(NextFaction.Contains(cursor)){selected=Math.Min(state.Colonies.Count-1,selected+1);selectedAsset=0;return;}
+            if(PrevFaction.Contains(cursor)){selected=Math.Max(0,selected-1);selectedAsset=selectedForce=selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
+            if(NextFaction.Contains(cursor)){selected=Math.Min(state.Colonies.Count-1,selected+1);selectedAsset=selectedForce=selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
             if(AssetToggle.Contains(cursor)){showAssets=!showAssets;selectedAsset=0;return;}
             if(ScoutToggle.Contains(cursor)){showScouts=!showScouts;return;}
             if(Focus.Contains(cursor))
@@ -128,6 +150,28 @@ namespace Conquest
             }
             if(map.Contains(cursor)&&!dragging)
             {
+                Vector2 pixel=MyScreenSpace.NormalizedToPixels(cursor);
+                double closest=81;long hitForce=0,hitSight=0;int forceOwner=-1;
+                for(int i=0;i<state.Colonies.Count;i++)
+                {
+                    if(perspective&&i!=selected||!VisibleForces(i))continue;
+                    foreach(var f in state.Colonies[i].Forces)
+                    {
+                        if(f.Order==FormationOrder.Training)continue;
+                        Vector2 pos;if(!viewport.Project(PlanetMapProjection.Coordinates(f.Position(state.Hour,data.Radius)),map,out pos))continue;
+                        double distance=(MyScreenSpace.NormalizedToPixels(pos)-pixel).LengthSquared();
+                        if(distance<closest){closest=distance;hitForce=f.Id;forceOwner=i;}
+                    }
+                }
+                if(perspective&&viewport.Zoom>=4)foreach(var sight in state.Colonies[selected].Knowledge.Observations())
+                {
+                    if(!VisibleSight(sight))continue;
+                    Vector2 pos;if(!viewport.Project(PlanetMapProjection.Coordinates(sight.Direction),map,out pos))continue;
+                    double distance=(MyScreenSpace.NormalizedToPixels(pos)-pixel).LengthSquared();
+                    if(distance<closest){closest=distance;hitSight=sight.Id;hitForce=0;}
+                }
+                if(hitSight!=0){selectedSight=hitSight;selectedAsset=selectedForce=0;return;}
+                if(hitForce!=0){selected=forceOwner;selectedForce=hitForce;selectedAsset=selectedSight=0;return;}
                 if(showAssets)
                 {
                     Vector2 mouse=MyScreenSpace.NormalizedToPixels(cursor);
@@ -135,19 +179,22 @@ namespace Conquest
                     for(int i=0;i<state.Colonies.Count;i++)
                     foreach(var asset in state.Colonies[i].Assets)
                     {
-                        if(!VisibleAsset(asset,i))continue;
+                        if(perspective&&i!=selected||!VisibleAsset(asset,i))continue;
                         Vector2 pos;
                         if(!viewport.Project(PlanetMapProjection.Coordinates(asset.Direction),map,out pos))continue;
                         double distance=(MyScreenSpace.NormalizedToPixels(pos)-mouse).LengthSquared();
                         if(distance<best){best=distance;hit=asset.Id;owner=i;}
                     }
-                    if(hit!=0){selected=owner;selectedAsset=hit;return;}
+                    if(hit!=0){selected=owner;selectedAsset=hit;selectedForce=selectedSight=0;return;}
                 }
-                selectedAsset=0;
+                selectedAsset=selectedForce=selectedSight=0;
+                if(perspective)return;
                 int slot=simulation.Classify(viewport.Direction(Local(cursor)));
                 for(int i=0;i<state.Colonies.Count;i++)if(state.Colonies[i].Slot==slot){selected=i;break;}
             }
         }
+        private bool VisibleForces(int faction){return viewport.Zoom>=4||viewport.Zoom>=2&&faction==selected;}
+        private bool VisibleSight(Sighting s){return viewport.Zoom>=8||s.Mobile||s.Name.StartsWith("Headquarters",StringComparison.Ordinal);}
         private bool VisibleAsset(Installation a,int faction)
         {
             if(a.Id==simulation.Current.Colonies[faction].Assets[0].Id)return true;
@@ -162,18 +209,21 @@ namespace Conquest
             c.Button(AdvanceTen,"+10 rounds",false,simulation.CanAdvance);
             c.Text("ROUND "+simulation.Round+" / "+Math.Max(0,simulation.Latest),.41f,.175f,.115f,.78f,ConquestCanvas.Gold);
             c.Button(Reset,"Restart forecast");
-            c.Text("ADMIN FORECAST ONLY — LIVE WORLD UNCHANGED",.045f,.215f,.62f,.64f,ConquestCanvas.Gold);
+            c.Text("ADMIN FORECAST — LIVE WORLD UNCHANGED",.045f,.215f,.38f,.62f,ConquestCanvas.Gold);
+            c.Button(FogToggle,perspective?"Faction intelligence / Fog":"Admin truth / No fog",perspective);
             c.Rect(map,ConquestCanvas.Ink);
             if(geography.Ready)
             {var texture=geography.Texture;c.Texture(texture.MaterialId,map,viewport.Crop(texture.Size.X,texture.Size.Y));}
             if(!simulation.Started)
             {c.Text("No commissioned HQs. Restart once ready.",.05f,.69f,.62f,.75f,Color.White);return;}
-            political.Draw(c,map,viewport);
             var state=simulation.Current;
+            if(perspective)fog.Draw(c,map,viewport,state.Colonies[selected],state.Hour,data,factions);
+            else political.Draw(c,map,viewport);
             using(MyScreenSpace.UsingScissorRectangle(map.Bounds,MyScreenSpaceLayer.BelowHud))
             {
                 for(int i=0;i<state.Colonies.Count;i++)
                 {
+                    if(perspective&&i!=selected)continue;
                     var colony=state.Colonies[i];Vector2 pos;
                     Color color=factions.StarterColor(data.Territories[colony.Slot]);
                     if(showAssets&&viewport.Zoom>=4)foreach(var asset in colony.Assets)
@@ -190,11 +240,38 @@ namespace Conquest
                         if(!scout.Active||!viewport.Project(PlanetMapProjection.Coordinates(scout.Position),map,out pos))continue;
                         c.Marker(pos,2,color,false);
                     }
+                    if(VisibleForces(i))foreach(var force in colony.Forces)
+                    {
+                        if(force.Order==FormationOrder.Training||!viewport.Project(PlanetMapProjection.Coordinates(force.Position(state.Hour,data.Radius)),map,out pos))continue;
+                        bool chosen=force.Id==selectedForce;
+                        c.Marker(pos,chosen?6:4,color,chosen);
+                        if(chosen)
+                        {
+                            c.MapLabel(force.Name,new Vector2(pos.X+.008f,pos.Y-.010f),.13f,color);
+                            if(force.Order==FormationOrder.Patrol||force.Order==FormationOrder.Return)
+                            {
+                                Vector3D from=force.Position(state.Hour,data.Radius);double distance=ForecastFrontier.Distance(from,force.To,data.Radius);
+                                if(distance>.01)for(int k=1;k<=8;k++)
+                                {Vector2 dot;if(viewport.Project(PlanetMapProjection.Coordinates(ForecastFrontier.AtDistance(from,force.To,distance*k/8,data.Radius)),map,out dot))c.Marker(dot,1,color,false);}
+                            }
+                        }
+                    }
                     if(viewport.Project(PlanetMapProjection.Coordinates(colony.Centre),map,out pos))
                     {
                         c.Marker(pos,4,color,i==selected);
                         c.MapLabel(colony.Tag,new Vector2(pos.X+.008f,pos.Y-.008f),.10f,color);
                     }
+                }
+            }
+            if(perspective&&viewport.Zoom>=4)
+            {
+                using(MyScreenSpace.UsingScissorRectangle(map.Bounds,MyScreenSpaceLayer.BelowHud))
+                foreach(var sight in state.Colonies[selected].Knowledge.Observations())
+                {
+                    Vector2 pos;if(!VisibleSight(sight)||!viewport.Project(PlanetMapProjection.Coordinates(sight.Direction),map,out pos))continue;
+                    Color color=state.Hour-sight.Hour>FactionKnowledge.FreshHours?ConquestCanvas.Muted:factions.StarterColor(data.Territories[sight.Slot]);
+                    c.Marker(pos,sight.Mobile?4:3,color,sight.Id==selectedSight);
+                    if(sight.Id==selectedSight)c.MapLabel(sight.Tag+" "+sight.Name,new Vector2(pos.X+.005f,pos.Y-.008f),.15f,color);
                 }
             }
             string lod=viewport.Zoom<4?"Faction overview":viewport.Zoom<8?"Strategic sites":"Local detail";
@@ -213,7 +290,20 @@ namespace Conquest
             Installation inspected=null;
             foreach(var asset in f.Assets)if(asset.Id==selectedAsset){inspected=asset;break;}
             c.Text("Treasury "+CampaignRules.Money(f.Credits)+"  |  Net "+CampaignRules.Money(capacity.Income-capacity.Upkeep)+"/hour",.045f,.786f,.62f,.66f,Color.White);
-            if(inspected!=null)
+            MilitaryFormation? inspectedForce=null;foreach(var force in f.Forces)if(force.Id==selectedForce){inspectedForce=force;break;}
+            Sighting inspectedSight=perspective?f.Knowledge.Find(selectedSight):null;
+            if(inspectedForce.HasValue)
+            {
+                var force=inspectedForce.Value;int eta=force.Order==FormationOrder.Training?force.ReadyHour-state.Hour:Math.Max(0,force.ArrivalHour-state.Hour);
+                c.Text(force.Name+" | "+force.Order+" | "+force.Infantry+" infantry / "+force.Rovers+" rovers | Strength "+force.Strength,.045f,.816f,.62f,.66f,Color.White);
+                c.Text("Base "+force.HomeId+" | Target "+force.TargetId+" | ETA "+eta+"h | Supply "+force.Supply+"/"+MilitaryFormation.Endurance+" | Upkeep "+CampaignRules.Money(force.Upkeep)+"/h",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
+            }
+            else if(inspectedSight!=null)
+            {
+                c.Text(inspectedSight.Tag+" / "+inspectedSight.Name+" | Observed "+(inspectedSight.Mobile?"strength ":"level ")+inspectedSight.Level,.045f,.816f,.62f,.66f,Color.White);
+                c.Text("Last recorded "+(state.Hour-inspectedSight.Hour)+"h ago | Not guaranteed current | No hidden live details",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
+            }
+            else if(inspected!=null)
             {
                 string status=inspected.Retiring?"Retiring":inspected.Level==0?"Construction":inspected.Remaining>0?"Upgrade to L"+inspected.TargetLevel:"Operational";
                 c.Text(inspected.Name+" | Level "+(inspected.Level==0?"I pending":inspected.Level.ToString())+" | "+status+(inspected.Remaining>0?" ("+inspected.Remaining+"h remaining)":"")+" | Invested "+CampaignRules.Money(inspected.PaidCost),.045f,.816f,.62f,.66f,Color.White);
@@ -224,9 +314,9 @@ namespace Conquest
                 c.Text("Installations "+capacity.Operational+" | Projects "+capacity.Projects+" | Area "+simulation.Area(f).ToString("N1",CultureInfo.InvariantCulture)+" km² | "+f.FrontierStatus,.045f,.816f,.62f,.66f,Color.White);
                 c.Text("Admin "+capacity.AdminUsed+"/"+capacity.Admin+" | Supply "+capacity.SupplyUsed+"/"+capacity.Supply+" | Security "+capacity.SecurityUsed+"/"+capacity.Security+" | Work "+capacity.WorkUsed+"/"+capacity.Work,.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
-            c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Scouts "+f.Scouts.Count+" | Contacts "+f.Contacts.Count+" | Audit text "+(simulation.DecisionChars*2.0/1048576).ToString("F1",CultureInfo.InvariantCulture)+" MiB (payload only)"+(advanceRemaining>0?" | Advancing "+advanceRemaining:""):simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
-            c.Button(ListToggle,showList?"Show campaign news":"Show installation list",showList);
-            if(showList)installations.Draw(c,f,selectedAsset);else news.Draw(c);
+            c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Forces "+f.Forces.Count+"/"+capacity.FormationSupport+" | Scouts "+f.Scouts.Count+" | Contacts "+f.Contacts.Count+" | Sightings "+f.Knowledge.Count+(advanceRemaining>0?" | Advancing "+advanceRemaining:""):simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
+            c.Button(ListToggle,panel==0?"View: News >":panel==1?"View: Installations >":panel==2?"View: Formations >":"View: Intelligence >");
+            if(panel==1)installations.Draw(c,f,selectedAsset);else if(panel>=2)forceView.Draw(c,f,panel==3,state.Hour,panel==3?selectedSight:selectedForce);else news.Draw(c);
         }
         public void Dispose(){political.Dispose();}
     }

@@ -5,7 +5,7 @@ namespace Conquest
 {
     internal sealed class InfrastructureCapacity
     {
-        public int Admin,Supply,Security,Work,AdminUsed,SupplyUsed,SecurityUsed,WorkUsed,Projects,Operational,Scouts;
+        public int Admin,Supply,Security,Work,AdminUsed,SupplyUsed,SecurityUsed,WorkUsed,Projects,Operational,Scouts,FormationSupport;
         public int MineLevels,RefineryLevels,IndustrialLevels;
         public long Income,Upkeep,ReservedUpkeep;
         public readonly int[] Counts=new int[AssetCatalogue.Entries.Length],Levels=new int[AssetCatalogue.Entries.Length],ReservedLevels=new int[AssetCatalogue.Entries.Length];
@@ -22,6 +22,7 @@ namespace Conquest
                 Operational++;Levels[(int)a.Kind]+=a.Level;
                 Admin+=d.AdminOutput*a.Level;Supply+=d.SupplyOutput*a.Level;Security+=d.SecurityOutput*a.Level;Work+=d.WorkOutput*a.Level;
                 if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.Mine)Income+=d.Income*a.Level;
+                FormationSupport+=ForceSystem.Support(a);
                 if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.MilitaryBase)Scouts+=a.Level*(a.Kind==InstallationKind.Headquarters?c.Doctrine.ScoutSupport:2);
             }
             MineLevels=Levels[(int)InstallationKind.Mine];RefineryLevels=Levels[(int)InstallationKind.Refinery];IndustrialLevels=Levels[(int)InstallationKind.IndustrialComplex];
@@ -29,6 +30,11 @@ namespace Conquest
             int processed=Math.Min(RefineryLevels,MineLevels/2);
             Income+=processed*AssetCatalogue.Get(InstallationKind.Refinery).Income;
             Income+=Math.Min(IndustrialLevels,processed/2)*AssetCatalogue.Get(InstallationKind.IndustrialComplex).Income;
+            foreach(var force in c.Forces)
+            {
+                AdminUsed+=force.Admin;SupplyUsed+=force.SupplyDemand;SecurityUsed+=force.Security;ReservedUpkeep+=force.Upkeep;
+                if(force.Order==FormationOrder.Training){Projects++;WorkUsed++;}else Upkeep+=force.Upkeep;
+            }
             foreach(var scout in c.Scouts)
             {
                 AdminUsed++;SupplyUsed++;ReservedUpkeep+=ReconnaissanceSystem.Upkeep;

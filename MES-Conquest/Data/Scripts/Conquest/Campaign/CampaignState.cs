@@ -11,6 +11,9 @@ namespace Conquest
         public int Slot,SiteCursor;
         public double PlanetRadius;
         public readonly List<Installation> Assets=new List<Installation>();
+        public readonly List<MilitaryFormation> Forces=new List<MilitaryFormation>();
+        public readonly FactionKnowledge Knowledge;
+        public CampaignColony(FactionKnowledge knowledge=null){Knowledge=knowledge??new FactionKnowledge();}
         public long Id,Credits;
         public FactionDoctrine Doctrine;
         public int NextSector;
@@ -23,11 +26,12 @@ namespace Conquest
         public string FrontierStatus="Awaiting first decision";
         public CampaignColony Copy()
         {
-            var copy=new CampaignColony{Doctrine=Doctrine,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
+            var copy=new CampaignColony(Knowledge.Copy()){Doctrine=Doctrine,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
                 SiteCursor=SiteCursor,PlanetRadius=PlanetRadius,
                 Holding=Holding,PendingHolding=PendingHolding,FrontierStatus=FrontierStatus};
             Array.Copy(SurveyCompleted,copy.SurveyCompleted,SurveyCompleted.Length);
             foreach(var a in Assets)copy.Assets.Add(a);
+            foreach(var f in Forces)copy.Forces.Add(f);
             foreach(var scout in Scouts)copy.Scouts.Add(scout.Copy());
             foreach(var contact in Contacts)copy.Contacts.Add(contact);
             return copy;
@@ -58,9 +62,9 @@ namespace Conquest
             return next;
         }
         public void Record(CampaignEventKind kind,CampaignColony actor=null,CampaignColony target=null,
-            int count=0,long amount=0,double area=0,Installation asset=null)
+            int count=0,long amount=0,double area=0,Installation asset=null,MilitaryFormation? force=null,Sighting sight=null,long subject=0)
         {
-            Events.Add(new CampaignEvent(Hour,Events.Count,kind,actor,target,count,amount,area,asset));
+            Events.Add(new CampaignEvent(Hour,Events.Count,kind,actor,target,count,amount,area,asset,force,sight,subject));
         }
     }
 }
