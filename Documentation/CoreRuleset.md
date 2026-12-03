@@ -1,8 +1,8 @@
-# MES: Conquest — Core ruleset v0.1 (proposed)
+# MES: Conquest — Core ruleset v0.2 (proposed)
 Design draft for review; not an approved runtime specification. Inspired by Total War: Shogun 2.
 
 ## Campaign
-Each eligible faction starts with a small frontier, a basic HQ and starting treasury; most land is unclaimed. No fixed eight-region partition. One strategic round per 60 minutes of active simulation by default (configurable; no offline catch-up initially). Each faction may make one major strategic decision per round: expand, construct, upgrade, produce, trade, negotiate, declare war, attack, defend or save. Decisions depend on treasury, infrastructure, threats, neighbours and faction personality. No omniscient free reinforcements.
+Each eligible faction starts with a small frontier, a basic HQ and starting treasury; most land is unclaimed. No fixed eight-region partition. One strategic round per 60 minutes of active simulation by default (configurable; no offline catch-up initially). Rounds are economic and progress ticks, not action allowances. Factions act concurrently and may issue multiple valid orders; immediate diplomacy, construction commitments, trade and military orders need not wait for a round. Decisions depend on treasury, available construction/production capacity, committed forces, infrastructure, threats, neighbours and faction personality. Reevaluate on strategic ticks and relevant events; no omniscient free reinforcements.
 
 ## Economy
 Proposed tuning values in SC, not existing vanilla/MES prices. Strategic NPC treasury is a persistent ledger, not automatic money minting into native player accounts. Income minus upkeep funds construction and production; assets in construction are paid for once and generate nothing until completed. Trade revenue requires an operational route, cargo capacity and trading endpoints; loss of a route or asset stops its income. No negative balance or duplicate payments.
@@ -30,11 +30,30 @@ Proposed tuning values in SC, not existing vanilla/MES prices. Strategic NPC tre
 
 Mining outpost alone funds a freighter in six gross-income rounds before upkeep. Costs, upkeep, construction duration, starting treasury, route income and unit power are data-driven balance parameters.
 
+## Orders and duration
+Orders commit funds, facilities, workers or military forces atomically before starting. Multiple independent projects progress in parallel; projects competing for the same capacity queue or wait. Credits alone do not permit unlimited simultaneous construction. One shipyard can initially build one ship at a time; construction and colonisation capacity are separate, expandable capabilities. A project starts when its prerequisites and capacity are available, is paid once, and progresses only while its required capacity remains available. It first earns income on the next economic tick after completion. Persistent project state tracks owner, target, required capacity, committed cost, remaining work and status; cancellation, interruption and refunds must be explicit, not duplicate payments. Orders are event-driven; economic income/upkeep and scheduled progress use the common active simulation clock. Durations below are provisional, in strategic rounds.
+
+| Order | Duration |
+|---|---:|
+| Declare war / propose peace | Immediate; peace requires acceptance |
+| Commission a project / deploy existing forces | Immediate order, subject to prerequisites |
+| Expand frontier | 1–3 |
+| Mining outpost | 2 |
+| Refinery | 3 |
+| Headquarters upgrade | 4 |
+| Fighter | 1 |
+| Freighter | 3 |
+| Corvette | 5 |
+| Destroyer | 10 |
+| Attack / capture | Travel, logistics, combat and occupation determine completion |
+
+Attack is an operation, not a single tick: commit available forces, travel, engage, resolve outcome, occupy if successful. Committed forces cannot participate in another operation simultaneously. A live battle is never auto-resolved simply because a round expires. Frontier claims remain pending until colonisation succeeds; opposing claims use deterministic conflict resolution. All timers pause with the simulation; reload preserves progress.
+
 ## Frontiers and progression
 Use a connected spherical cell graph with mutable ownership; frontiers are edges between different owners. Expand only into adjacent unclaimed cells; conquer enemy cells only through successful operations during war. Installations anchor control; isolated holdings can be cut off. Growth upgrades from small outpost to fortified base, industrial centre and shipyard; production requires the relevant installation and time. Losses permanently remove assets. Factions can collapse when they lose their last viable territorial/strategic holding. Planetary victory is control of the planet or a defined negotiated victory; system campaign aggregates planetary and orbital holdings, not just EarthLike.
 
 ## Turn and execution
-Round order: reconcile physical asset events, collect income/pay upkeep, complete queued projects, evaluate all factions against the same snapshot, reserve costs, resolve conflicting claims/operations deterministically, commit persistent state, materialize relevant changes. Nearby combat is resolved in-game; distant combat is simulated using committed forces. Never resolve a live encounter twice. Actual player actions enter the same campaign outcome ledger; player construction and native credit transactions need separate integration design, not double charging. Preserve captured grids and native ownership. No unlimited encounters from the campaign.
+Round order: reconcile physical asset events, collect income/pay upkeep from assets operational at the tick boundary, advance active projects and operations, evaluate all factions against the same snapshot, validate and reserve costs/capacity for any number of feasible orders, resolve competing claims/operations deterministically, commit persistent state, materialize relevant changes. Between ticks, immediate orders and physical events enter the same authoritative event/commit path; they cannot bypass diplomacy, resource, capacity or ownership checks. New orders do not retroactively receive the elapsed round's progress. Persist the clock, project queues, commitments and operation state. Nearby combat is resolved in-game; distant combat is simulated using committed forces. Never resolve a live encounter twice. Actual player actions enter the same campaign outcome ledger; player construction and native credit transactions need separate integration design, not double charging. Preserve captured grids and native ownership. No unlimited encounters from the campaign.
 
 ## Architecture
 Conquest owns strategic clock, faction state, economy, territory graph, diplomacy, decision-making, production and operation resolution, save state and UI. MES executes approved grid encounters and grid AI through supported spawn groups/API; AiEnabled supplies bot combat and crew. Space Engineers remains physical grid/identity authority. Stream distant NPC assets as persistent strategic records; materialize nearby assets with stable IDs, reconcile damage/ownership/loss, and never despawn player property. Unrelated vanilla/MES encounters are not automatically conquest assets. System/planetary maps consume the same authoritative campaign state. No new gameplay code until the rules are agreed, content catalog and dependency contracts validated, and existing-save migration designed.
