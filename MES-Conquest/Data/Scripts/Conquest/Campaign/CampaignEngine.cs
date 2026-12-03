@@ -11,7 +11,12 @@ namespace Conquest
         private readonly double radius;
         private readonly FrontierPlanner frontier;
         public CampaignEngine(double planetRadius)
-        {if(!(planetRadius>0))throw new ArgumentOutOfRangeException("planetRadius");radius=planetRadius;frontier=new FrontierPlanner(radius);}
+        {
+            if(!(planetRadius>0)||double.IsInfinity(planetRadius))
+                throw new ArgumentException("Planet radius must be positive and finite.","planetRadius");
+            radius=planetRadius;
+            frontier=new FrontierPlanner(radius);
+        }
         public CampaignState Advance(CampaignState before)
         {
             if(before==null||before.PlanetRadius!=radius||before.Colonies.Count==0)
