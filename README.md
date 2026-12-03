@@ -1,3 +1,20 @@
-# MES: Conquest
+# MES: Conquest — Stage 01
+Content-independent territorial strategy for Space Engineers 1. This revision targets a single EarthLike planet in an offline world and requires a game build exposing Keen's native MyModScreen API.
 
-A content-independent territorial strategy layer for Space Engineers 1.
+## Repository layout
+The Git working tree is the existing SpaceEngineers/Mods directory. Only the MES-Conquest/ child is the game-loadable mod. Other installed mods are excluded by .gitignore. Do not copy the repository root into another mod folder.
+
+With the game closed, pull from main inside %APPDATA%/SpaceEngineers/Mods. In the world settings enable the local MES-Conquest mod, Experimental Mode and Offline mode. Enable Economy for native NPC factions. Start a fresh Star System EarthLike game for initial acceptance. No imported assets, third-party prefab packs, MES or AiEnabled dependency is required for this stage. MES and AiEnabled can be installed but are not yet integrated.
+
+## Controls
+- Ctrl+Shift+F9 or /cq: open native political map.
+- Ctrl+Shift+F8 or /cq walls: toggle world-space border walls.
+- Ctrl+Shift+F10 or /cq diag: independent text diagnostics.
+- /cq border: print a GPS string to the nearest mathematical border in chat and the log. Paste it into the GPS tab using New from Clipboard. This is a test navigation command, not an HQ reveal.
+- !cq is an alternate prefix.
+
+## Scope
+Eight spherical Voronoi regions; real registered factions; persistent assignment; one surveyed HQ candidate per assigned region where possible; one strategic HQ designation per hostile faction with a valid plan. Existing faction diplomacy is read, never changed. Missing faction roles and unsuitable HQ sites are reported, not invented. The political map is a low-resolution equirectangular classification map (not a terrain texture); hostile HQ coordinates are not displayed. Walls are nonphysical 150 m transparent quads sampled along actual planet surface directions and streamed around the camera. The political layer does not control vanilla or MES encounters yet. HQs are plans only; no grids are spawned. See Documentation/Stage01.md.
+
+## Verification
+Mathematical independent reference checks passed; see Stage01.md. No game compiler or runtime available in the authoring environment. In-game compilation, UI, material appearance, faction pool, HQ suitability and performance are unverified. Report the full SpaceEngineers.log if the startup notification is absent.

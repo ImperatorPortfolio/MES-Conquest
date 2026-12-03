@@ -1,0 +1,18 @@
+# The checkout root is SpaceEngineers/Mods. Never track other installed mods.
+/*
+!/.gitignore
+!/README.md
+!/Documentation/
+!/Documentation/**
+!/MES-Conquest/
+!/MES-Conquest/**
+# Exclude generated caches/editor files inside our mod.
+**/desktop.ini
+**/Thumbs.db
+**/*.sbcB5
+**/*.bak
+**/.vs/
+**/bin/
+**/obj/
+**/*.dll
+**/*.pdb
