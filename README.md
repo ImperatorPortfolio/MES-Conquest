@@ -13,14 +13,14 @@ With the game closed, pull from main inside %APPDATA%/SpaceEngineers/Mods. In th
 - /cq border: create or update a persistent HUD-visible GPS waypoint named CQ Nearest border at the nearest mathematical border. Chat and log report the distance. This is a test navigation command, not an HQ reveal.
 - Ctrl+Shift+F7 or /cq hq: show the current territory's surveyed HQ location as a native GPS marker.
 - /cq hq 04: show a specified region's HQ (01-08); works from outside Earth too if the campaign is ready.
-- /cq hqs: list all regions, owners and HQ planning status.
+- /cq hqs: create/update GPS markers for every surveyed HQ and report a summary; detailed region status in the log.
 - /cq hq clear: remove only Conquest-owned HQ survey GPS markers, leaving border and personal GPS entries intact.
 - !cq is an alternate prefix.
 
-HQ markers are developer survey navigation, including hostile HQs. Each region has one marker, updated on repeated requests, colored according to current faction relation at the time of the request. Missing plans are reported; no coordinates are invented. The map still does not expose HQ positions, and no installations have been spawned.
+HQ markers are developer survey navigation, including hostile HQs. Each region has one marker, updated on repeated requests, colored according to current faction relation at the time of the request. Missing plans are reported; no coordinates are invented. The map still does not expose HQ positions, and installations are proximity-streamed.
 
 ## Scope
-Eight spherical Voronoi regions; real registered factions; persistent assignment; one surveyed HQ candidate per assigned region where possible; one strategic HQ designation per hostile faction with a valid plan. Existing faction diplomacy is read, never changed. Missing faction roles and unsuitable HQ sites are reported, not invented. The political map is a low-resolution equirectangular classification map (not a terrain texture); hostile HQ coordinates are not displayed. Walls are nonphysical 150 m transparent quads sampled along actual planet surface directions and streamed around the camera. The political layer does not control vanilla or MES encounters yet. HQs are plans only; no grids are spawned. See Documentation/Stage01.md.
+Eight spherical Voronoi regions; real registered factions; persistent assignment; one surveyed HQ candidate per assigned region where possible; one strategic HQ designation per hostile faction with a valid plan. Existing faction diplomacy is read, never changed. Missing faction roles and unsuitable HQ sites are reported, not invented. The political map is a low-resolution equirectangular classification map (not a terrain texture); hostile HQ coordinates are not displayed. Walls are nonphysical 150 m transparent quads sampled along actual planet surface directions and streamed around the camera. The political layer does not control vanilla or MES encounters yet. HQs now stream native station prefabs on approach; see Stage02.md. See Documentation/Stage01.md.
 
 ## Verification
 Mathematical independent reference checks passed; see Stage01.md. No game compiler or runtime available in the authoring environment. In-game compilation, UI, material appearance, faction pool, HQ suitability and performance are unverified. Report the full SpaceEngineers.log if the startup notification is absent.

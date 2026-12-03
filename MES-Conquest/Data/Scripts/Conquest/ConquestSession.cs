@@ -20,6 +20,8 @@ namespace Conquest
         private SphericalTerritories geometry;
         private readonly FactionRegistry factions = new FactionRegistry();
         private HeadquartersPlanner planner;
+        private HeadquartersStreamer headquarters;
+        private bool hqStreamingFailed;
         private BorderRenderer renderer;
         private PlanetMapWindow window;
         private string state = "Waiting";
@@ -119,6 +121,11 @@ namespace Conquest
             }
             catch (Exception ex) { Fail(ex); return; }
             if (requestedMap) OpenMapWhenPossible();
+            if (headquarters != null && !hqStreamingFailed && frame % 60 == 0)
+            {
+                try { headquarters.Update(player.GetPosition(), MyAPIGateway.Session.Camera == null ? player.GetPosition() : MyAPIGateway.Session.Camera.Position); }
+                catch (Exception ex) { hqStreamingFailed = true; Log("HQ STREAM FAILED " + ex); Say("HQ streaming stopped. See log."); }
+            }
             if (renderer != null && !rendererFailed && MyAPIGateway.Session.Camera != null)
             {
                 try { renderer.Update(MyAPIGateway.Session.Camera.Position, frame % 30 == 0); }
@@ -130,6 +137,7 @@ namespace Conquest
         {
             renderer = new BorderRenderer(planet, geometry, data.Territories, factions);
             renderer.Enabled = borderEnabled;
+            headquarters = new HeadquartersStreamer(data, planet, Log, Say);
             ready = true; state = "Ready";
             Log("READY territories=" + data.Territories.Count + " arcs=" + geometry.Borders.Count);
             foreach (var r in data.Territories)
@@ -262,26 +270,34 @@ namespace Conquest
                 return;
             }
 
+            SetHeadquartersWaypoint(record, true);
+        }
+
+        private bool SetHeadquartersWaypoint(TerritoryRecord record, bool announce)
+        {
+            string idText = record.Id.ToString("00", Inv);
             string name = "CQ HQ " + idText + " [" + record.AssignedTag + "]" +
                 (record.StrategicHeadquarters ? " Strategic" : "");
-            // Developer survey: the exact saved terrain position, not a spawned installation.
-            SetSurveyWaypoint(name, HqMarkerPrefix + idText, record.Headquarters(),
-                FactionRegistry.PoliticalColor(factions.Relationship(record)));
+            return SetSurveyWaypoint(name, HqMarkerPrefix + idText, record.Headquarters(),
+                FactionRegistry.PoliticalColor(factions.Relationship(record)), announce);
         }
 
         private void ListHeadquarters()
         {
             if (!ready) { Diagnostics(); return; }
-            Say("Earth HQ survey plans (no physical installations yet):");
+            int requested = 0, unavailable = 0, rejected = 0;
             foreach (var record in data.Territories)
             {
-                string status = record.HasHeadquarters ?
-                    (record.StrategicHeadquarters ? "Strategic HQ planned" : "HQ planned") :
-                    (record.FactionId == 0 ? "Unassigned" : "No suitable site");
-                Say("Region " + record.Id.ToString("00", Inv) + " | " + factions.Label(record) +
-                    " | " + status);
+                string status = headquarters == null ? "Not initialized" : headquarters.Status(record);
+                Log("HQ REGION " + record.Id.ToString("00", Inv) + " | " + factions.Label(record) + " | " + status);
+                if (!record.HasHeadquarters) { unavailable++; continue; }
+                if (SetHeadquartersWaypoint(record, false)) requested++;
+                else rejected++;
             }
-            Say("Use /cq hq 01-08 to navigate to a planned HQ.");
+            string message = "HQ GPS requested: " + requested + " | no site: " + unavailable +
+                " | rejected: " + rejected + ". See GPS tab; /cq hq clear removes HQ markers.";
+            Say(message); Log(message);
+            MyAPIGateway.Utilities.ShowNotification(message, 6000, "White");
         }
 
         private void ClearHeadquartersWaypoints()
@@ -309,12 +325,12 @@ namespace Conquest
         }
 
         // Common owner-scoped GPS registration for both border and HQ surveys.
-        private void SetSurveyWaypoint(string name, string description, Vector3D point, Color? color)
+        private bool SetSurveyWaypoint(string name, string description, Vector3D point, Color? color, bool announce = true)
         {
             var player = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.Player;
             var collection = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.GPS;
             if (player == null || collection == null)
-            { Say("GPS service unavailable."); return; }
+            { Say("GPS service unavailable."); return false; }
 
             long playerId = player.IdentityId;
             var existing = collection.GetGpsList(playerId);
@@ -328,7 +344,7 @@ namespace Conquest
                     if (marker == null || gps.Hash == proposed.Hash) marker = gps;
                 }
                 else if (gps.Hash == proposed.Hash)
-                { Say("GPS name/position conflicts with an existing marker. It was left unchanged."); return; }
+                { Log("GPS name/position conflict: " + name); if (announce) Say("GPS name/position conflicts with an existing marker. It was left unchanged."); return false; }
             }
 
             if (marker == null)
@@ -355,9 +371,13 @@ namespace Conquest
             double distance = Vector3D.Distance(player.GetPosition(), point);
             string message = "GPS requested: " + name + " | " +
                 (distance / 1000).ToString("F2", Inv) + " km. Check HUD or GPS tab.";
-            Say(message);
             Log(message + " | " + marker.ToString());
-            MyAPIGateway.Utilities.ShowNotification(message, 5000, "White");
+            if (announce)
+            {
+                Say(message);
+                MyAPIGateway.Utilities.ShowNotification(message, 5000, "White");
+            }
+            return true;
         }
 
         private void Diagnostics()
@@ -368,6 +388,7 @@ namespace Conquest
                 { if (r.FactionId != 0) assigned++; if (r.HasHeadquarters) hqs++; if (r.StrategicHeadquarters) strategic++; }
             string text = "State=" + state + " | regions=" + (geometry == null ? 0 : SphericalTerritories.Count) +
                 " | assigned=" + assigned + " | HQ plans=" + hqs + " | strategic HQ=" + strategic +
+                " | HQ streaming=" + (headquarters == null ? "waiting" : hqStreamingFailed ? "failed" : headquarters.Summary()) +
                 " | factions H/F/N=" + factions.HostileCount + "/" + factions.FriendlyCount + "/" + factions.NeutralCount;
             string render = "Current=" + (current >= 0 ? (current + 1).ToString("00") : "outside") +
                 " | walls=" + borderEnabled + " | render failed=" + rendererFailed +
@@ -415,6 +436,7 @@ namespace Conquest
             if (window != null && window.IsOpen) window.CloseNow();
             if (chatAttached) MyAPIGateway.Utilities.MessageEntered -= Chat;
             if (renderer != null) renderer.Clear();
+            if (headquarters != null) headquarters.Stop();
             Log("UNLOAD");
         }
     }

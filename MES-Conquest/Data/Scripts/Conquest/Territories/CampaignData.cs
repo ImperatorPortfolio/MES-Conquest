@@ -19,6 +19,11 @@ namespace Conquest
         public string AssignedTag = "";
         public bool PrimaryEnemy, StrategicHeadquarters, HasHeadquarters;
         public double HqX, HqY, HqZ;
+        // Additive fields: older Stage 01 saves default to dormant.
+        public string HqPrefab = "";
+        public long HqGridId;
+        public bool HqSpawnPending, HqUnloading, HqProtected, HqBlocked;
+        public string HqBaseline = "";
         public Vector3D Seed() { return new Vector3D(X, Y, Z); }
         public Vector3D Headquarters() { return new Vector3D(HqX, HqY, HqZ); }
     }
