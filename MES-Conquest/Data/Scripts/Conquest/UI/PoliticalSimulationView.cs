@@ -21,7 +21,7 @@ namespace Conquest
         private ConquestRect map=new ConquestRect(.045f,.242f,.62f,.42f);
         private const int LogPageSize=12;
         private static readonly ConquestRect Back=new ConquestRect(.045f,.164f,.12f,.045f),
-            Forward=new ConquestRect(.17f,.164f,.15f,.045f),Reset=new ConquestRect(.48f,.164f,.185f,.045f),
+            Forward=new ConquestRect(.17f,.164f,.145f,.045f),AdvanceTen=new ConquestRect(.32f,.164f,.085f,.045f),Reset=new ConquestRect(.53f,.164f,.135f,.045f),
             PrevLog=new ConquestRect(.70f,.79f,.12f,.04f),NextLog=new ConquestRect(.83f,.79f,.12f,.04f),
             PrevFaction=new ConquestRect(.045f,.704f,.12f,.04f),NextFaction=new ConquestRect(.17f,.704f,.12f,.04f),
             Focus=new ConquestRect(.49f,.704f,.175f,.04f);
@@ -78,6 +78,13 @@ namespace Conquest
                 }
                 return;
             }
+            if(AdvanceTen.Contains(cursor))
+            {
+                int advanced=0;
+                while(advanced<10&&simulation.CanAdvance&&simulation.Forward())advanced++;
+                if(advanced>0){logPage=0;feedback="Advanced "+advanced+" rounds; now "+simulation.Round;}
+                return;
+            }
             if(PrevLog.Contains(cursor)){logPage=Math.Max(0,logPage-1);return;}
             if(NextLog.Contains(cursor)){logPage=Math.Min(LastLogPage,logPage+1);return;}
             var state=simulation.Current;
@@ -99,7 +106,8 @@ namespace Conquest
             if(!simulation.Authorized)return;
             c.Button(Back,"< Previous round",false,simulation.CanBack);
             c.Button(Forward,simulation.Round<simulation.Latest?"Next stored round >":"Simulate +1 round >",false,simulation.CanAdvance);
-            c.Text("ROUND "+simulation.Round+" / "+Math.Max(0,simulation.Latest),.33f,.175f,.145f,.78f,ConquestCanvas.Gold);
+            c.Button(AdvanceTen,"+10 rounds",false,simulation.CanAdvance);
+            c.Text("ROUND "+simulation.Round+" / "+Math.Max(0,simulation.Latest),.41f,.175f,.115f,.78f,ConquestCanvas.Gold);
             c.Button(Reset,"Restart forecast");
             c.Text("ADMIN FORECAST ONLY — LIVE WORLD UNCHANGED",.045f,.215f,.62f,.64f,ConquestCanvas.Gold);
             c.Rect(map,ConquestCanvas.Ink);
@@ -114,10 +122,16 @@ namespace Conquest
                 for(int i=0;i<state.Colonies.Count;i++)
                 {
                     var colony=state.Colonies[i];Vector2 pos;
-                    if(!viewport.Project(PlanetMapProjection.Coordinates(colony.Centre),map,out pos))continue;
                     Color color=factions.StarterColor(data.Territories[colony.Slot]);
-                    c.Marker(pos,4,color,i==selected);
-                    c.MapLabel(colony.Tag,new Vector2(pos.X+.008f,pos.Y-.008f),.10f,color);
+                    if(i==selected||viewport.Zoom>=2)
+                        foreach(var point in colony.Holding.Points)
+                            if(viewport.Project(PlanetMapProjection.Coordinates(point),map,out pos))
+                                c.Marker(pos,2,color,false);
+                    if(viewport.Project(PlanetMapProjection.Coordinates(colony.Centre),map,out pos))
+                    {
+                        c.Marker(pos,4,color,i==selected);
+                        c.MapLabel(colony.Tag,new Vector2(pos.X+.008f,pos.Y-.008f),.10f,color);
+                    }
                 }
             }
             c.Text("Wheel zoom / RMB pan / Select territory",map.X,map.Y+map.H+.006f,map.W,.60f,ConquestCanvas.Muted);
@@ -129,8 +143,8 @@ namespace Conquest
             Color owner=factions.StarterColor(data.Territories[f.Slot]);
             c.Text(f.Name,.045f,.754f,.62f,.82f,owner);
             c.Text("Treasury "+PoliticalSimulation.Money(f.Credits)+"  |  Net income "+PoliticalSimulation.Money(f.Income-f.Upkeep)+"/round",.045f,.786f,.62f,.66f,Color.White);
-            c.Text("Mines "+f.Mines+"/16  |  Forts "+f.Forts+"/12  |  Area "+simulation.Area(f).ToString("N1",CultureInfo.InvariantCulture)+" km²",.045f,.816f,.62f,.66f,Color.White);
-            c.Text("Projects: "+(f.MineRemaining>0?"Mine "+f.MineRemaining+"r  ":"")+(f.RingRemaining>0?f.TargetForts+" forts "+f.RingRemaining+"r  ":"")+(f.RetireRemaining>0?"Retire "+f.RetiringForts+" forts":"")+(f.MineRemaining+f.RingRemaining+f.RetireRemaining==0?"None":""),.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
+            c.Text("Mines "+f.Mines+"/16  |  Forts "+f.Holding.Points.Length+"/12"+(f.RetiringForts>0?" (+1 retiring)":"")+"  |  Area "+simulation.Area(f).ToString("N1",CultureInfo.InvariantCulture)+" km²",.045f,.816f,.62f,.66f,Color.White);
+            c.Text("Projects: "+(f.MineRemaining>0?"Mine "+f.MineRemaining+"r  ":"")+(f.FrontierRemaining>0?(f.PendingRetire>0?"Relocate fort ":f.TargetForts+" new forts ")+f.FrontierRemaining+"r  ":"")+(f.RetireRemaining>0?"Retire "+f.RetiringForts+" forts":"")+(f.MineRemaining+f.FrontierRemaining+f.RetireRemaining==0?f.FrontierStatus:""),.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             int enemies=0,friends=0;
             for(int i=0;i<state.Colonies.Count;i++){if(state.Relations[selected,i]<0)enemies++;else if(state.Relations[selected,i]>0)friends++;}
             c.Text("Diplomacy: "+enemies+" at war / "+friends+" friendly  |  "+feedback,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
