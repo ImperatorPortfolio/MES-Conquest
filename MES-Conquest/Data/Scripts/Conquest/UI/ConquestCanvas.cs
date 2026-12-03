@@ -28,8 +28,19 @@ namespace Conquest
     {
         private readonly MyStringId square=MyStringId.GetOrCompute("Square");
         private const MyGuiDrawAlignEnum Align=MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP;
-        public static readonly Color Background=new Color(12,21,30), Panel=new Color(20,33,45),
-            Raised=new Color(35,51,65), Muted=new Color(166,187,203), Gold=new Color(224,190,115);
+        public static readonly Color Muted=new Color(183,203,216), Gold=new Color(224,190,115),
+            Accent=new Color(118,199,244), Ink=new Color(11,23,33),
+            Hairline=new Color(70,91,105,110);
+        private readonly MyStringId circle=MyStringId.GetOrCompute("Circle");
+        private readonly MyStringId ring=MyStringId.GetOrCompute("CircleHollow");
+        private bool circleAvailable,ringAvailable,materialsChecked;
+        public void Prepare()
+        {
+            if(materialsChecked)return;
+            circleAvailable=MyScreenSpaceSprite.IsMaterialAvailable(circle);
+            ringAvailable=MyScreenSpaceSprite.IsMaterialAvailable(ring);
+            materialsChecked=true;
+        }
         public float Alpha;
         public Vector2 Cursor;
         public bool HasCursor;
@@ -40,14 +51,49 @@ namespace Conquest
         }
         public void Text(string text,float x,float y,float width,float scale,Color color)
         {
+            if(string.IsNullOrEmpty(text)||width<=0)return;
+            // Keep native font metrics authoritative at the player's current UI scale.
+            float measured=MyScreenSpaceText.Measure("White",text,scale).X;
+            if(measured>width)scale*=width/measured;
             MyScreenSpaceText.Draw("White",text,new Vector2(x,y),scale,color*Alpha,Align,width,MyScreenSpaceLayer.BelowHud);
         }
         public void Button(ConquestRect r,string text,bool selected=false,bool enabled=true)
         {
             bool hover=enabled && HasCursor && r.Contains(Cursor);
-            Rect(r,selected?new Color(45,76,108):hover?Raised:Panel);
-            if(selected) Rect(new ConquestRect(r.X,r.Y+r.H-.003f,r.W,.003f),new Color(91,161,225));
-            Text(text,r.X+.009f,r.Y+.006f,r.W-.016f,.66f,enabled?Color.White:Muted*.65f);
+            if(hover)Rect(r,new Color(28,48,62,70));
+            if(selected||hover)
+                Rect(new ConquestRect(r.X,r.Y+r.H-.002f,r.W,.002f),selected?Accent:Hairline);
+            float scale=.72f,width=r.W-.012f;
+            Vector2 size=MyScreenSpaceText.Measure("White",text,scale);
+            if(size.X>width){scale*=width/size.X;size=MyScreenSpaceText.Measure("White",text,scale);}
+            Text(text,r.X+(r.W-size.X)/2,r.Y+(r.H-size.Y)/2,width,scale,
+                !enabled?Muted*.5f:selected||hover?Accent:Color.White);
+        }
+        // List selection is a quiet leading rule rather than another button tile.
+        public void ListRow(ConquestRect r,string label,Color status,bool selected)
+        {
+            bool hover=HasCursor&&r.Contains(Cursor);
+            if(selected||hover)Rect(r,new Color(22,39,50,65));
+            if(selected)Rect(new ConquestRect(r.X,r.Y+.004f,.002f,r.H-.008f),Accent);
+            Text(label,r.X+.010f,r.Y+.006f,r.W-.033f,.67f,selected?Color.White:Muted);
+            Marker(new Vector2(r.X+r.W-.012f,r.Y+r.H/2),5,status,false);
+        }
+        // Native LCD/GUI sprite glyphs are pixel-square, independent of screen aspect.
+        public void Marker(Vector2 centre,int radius,Color color,bool selected)
+        {
+            Vector2 p=MyScreenSpace.NormalizedToPixels(centre);
+            int x=(int)Math.Round(p.X),y=(int)Math.Round(p.Y);
+            int outer=radius+3;
+            MyScreenSpaceSprite.DrawPixels(circleAvailable?circle:square,
+                new Rectangle(x-outer,y-outer,outer*2,outer*2),null,Ink*Alpha,0,MyScreenSpaceLayer.BelowHud);
+            MyScreenSpaceSprite.DrawPixels(circleAvailable?circle:square,
+                new Rectangle(x-radius,y-radius,radius*2,radius*2),null,color*Alpha,0,MyScreenSpaceLayer.BelowHud);
+            if(selected&&ringAvailable)
+            {
+                int rim=radius+6;
+                MyScreenSpaceSprite.DrawPixels(ring,new Rectangle(x-rim,y-rim,rim*2,rim*2),
+                    null,Gold*Alpha,0,MyScreenSpaceLayer.BelowHud);
+            }
         }
         public void Texture(MyStringId id,ConquestRect bounds,Rectangle? source)
         {

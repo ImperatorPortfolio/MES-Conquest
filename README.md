@@ -49,3 +49,5 @@ Military victory is persisted when every hostile territorial objective is captur
 
 ## Strategic conquest workspace — Stage 03
 Ctrl+Shift+F9 or /cq map opens a tabbed native command workspace. Planetary: select a territory by clicking the map or sidebar, switch Combined/Political/Terrain/Military layers, wheel zoom (1x–8x), right-drag pan, reset/recentre, inspect ownership, HQ status and spherical area, set an existing HQ GPS, and review victory. System: browse actual world planets/moons by entity, select chart symbols or list entries, and return to the active EarthLike campaign. Other bodies are informational; no fake system ownership or orbit simulation. Political overlay is a cached 2048x1024 premultiplied texture, regenerated only on relationship changes; geography progressively refines from 512x256 to 2048x1024. See Documentation/StrategicWorkspace.md.
+
+The strategic workspace and victory screen use Warfare 3's standard native background panel and close button. Navigation is flat, the intelligence sidebar can be hidden for a larger atlas, and map/system markers use validated native sprite glyphs. All Stage 03 controls remain available.

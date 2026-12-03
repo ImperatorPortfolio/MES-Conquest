@@ -15,16 +15,16 @@ namespace Conquest
         private readonly PlanetaryConquestView planetary;
         private readonly SystemConquestView system;
         private readonly ConquestCanvas canvas=new ConquestCanvas();
-        private static readonly ConquestRect PlanetTab=new ConquestRect(.045f,.116f,.205f,.045f),
-            SystemTab=new ConquestRect(.26f,.116f,.205f,.045f),
-            CloseTab=new ConquestRect(.865f,.116f,.085f,.045f);
+        private static readonly ConquestRect PlanetTab=new ConquestRect(.045f,.109f,.205f,.041f),
+            SystemTab=new ConquestRect(.255f,.109f,.205f,.041f);
         public bool HasDrawn {get;private set;}
         public ConquestWindow(CampaignData data,SphericalTerritories geometry,FactionRegistry factions,
             PlanetGeography geography,CampaignVictory victory,HeadquartersStreamer headquarters,
-            Func<Vector3D> playerDirection,Func<TerritoryRecord,bool> markHQ,Action showVictory):base("Conquest.StrategicWorkspace")
+            Func<Vector3D> playerDirection,Func<TerritoryRecord,bool> markHQ,Action showVictory):base("Conquest.StrategicWorkspace",new Vector2(.5f,.5f),new Vector2(.95f,.91f),Vector4.One)
         {
             this.data=data;this.geography=geography;
-            EnabledBackgroundFade=true;CloseOnEscape=true;DrawMouseCursor=true;PausesGameInSinglePlayer=true;
+            EnabledBackgroundFade=true;CloseOnEscape=true;CloseButtonEnabled=true;
+            DrawMouseCursor=true;PausesGameInSinglePlayer=true;
             planetary=new PlanetaryConquestView(data,geometry,factions,geography,victory,headquarters,
                 playerDirection,markHQ,()=>{Close();showVictory();});
             system=new SystemConquestView(data,victory,()=>Switch(Scope.Planetary));
@@ -36,7 +36,7 @@ namespace Conquest
         }
         protected override void OnOpened()
         {
-            HasDrawn=false;
+            HasDrawn=false;canvas.Prepare();
             if(scope==Scope.Planetary)planetary.Open();else system.Open();
             MyLog.Default.WriteLineAndConsole("[MES-Conquest] STRATEGIC WORKSPACE OPENED");
         }
@@ -54,7 +54,6 @@ namespace Conquest
             if(MyAPIGateway.Input==null||!MyScreenSpace.TryGetCursorPosition(out cursor))return;
             if(MyAPIGateway.Input.IsNewLeftMousePressed())
             {
-                if(CloseTab.Contains(cursor)){Close();return;}
                 if(PlanetTab.Contains(cursor)){Switch(Scope.Planetary);return;}
                 if(SystemTab.Contains(cursor)){Switch(Scope.System);return;}
             }
@@ -66,14 +65,15 @@ namespace Conquest
             Vector2 cursor=Vector2.Zero;canvas.HasCursor=HasFocus&&MyScreenSpace.TryGetCursorPosition(out cursor);
             // Definite assignment even if HasFocus is false.
             if(canvas.HasCursor)canvas.Cursor=cursor;
-            canvas.Rect(new ConquestRect(.025f,.045f,.95f,.91f),ConquestCanvas.Background);
-            canvas.Text("CONQUEST  /  STRATEGIC COMMAND",.045f,.058f,.68f,1.08f,Color.White);
-            canvas.Text(data.VictoryAchieved?"EARTHLIKE VICTORY":"CAMPAIGN ACTIVE",.72f,.069f,.23f,.72f,data.VictoryAchieved?ConquestCanvas.Gold:ConquestCanvas.Muted);
+            // MyModScreen draws the game's own background and close button.
+            canvas.Text("CONQUEST  /  STRATEGIC COMMAND",.045f,.062f,.65f,1.10f,Color.White);
+            canvas.Text(data.VictoryAchieved?"EARTHLIKE VICTORY":"CAMPAIGN ACTIVE",.70f,.073f,.20f,.68f,data.VictoryAchieved?ConquestCanvas.Gold:ConquestCanvas.Muted);
+            canvas.Rect(new ConquestRect(.045f,.151f,.91f,.001f),ConquestCanvas.Hairline);
             canvas.Button(PlanetTab,"Planetary conquest",scope==Scope.Planetary);
             canvas.Button(SystemTab,"System conquest",scope==Scope.System);
-            canvas.Button(CloseTab,"Close");
             if(scope==Scope.Planetary)planetary.Draw(canvas);else system.Draw(canvas);
-            canvas.Text("MES: CONQUEST   /   ESC to close",.045f,.929f,.9f,.60f,ConquestCanvas.Muted);
+            canvas.Rect(new ConquestRect(.045f,.918f,.91f,.001f),ConquestCanvas.Hairline);
+            canvas.Text("MES: CONQUEST   /   ESC to close",.045f,.925f,.9f,.59f,ConquestCanvas.Muted);
         }
         public void Dispose(){planetary.Dispose();}
     }

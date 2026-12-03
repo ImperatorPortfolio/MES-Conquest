@@ -60,27 +60,28 @@ namespace Conquest
         public void Draw(ConquestCanvas c)
         {
             c.Text("SYSTEM OVERVIEW",.045f,.183f,.62f,.90f,Color.White);
-            c.Rect(new ConquestRect(.045f,.23f,.62f,.49f),new Color(16,28,40));
-            c.Rect(new ConquestRect(.355f,.24f,.001f,.47f),ConquestCanvas.Raised);
-            c.Rect(new ConquestRect(.055f,.46f,.60f,.001f),ConquestCanvas.Raised);
+            c.Rect(new ConquestRect(.045f,.23f,.62f,.49f),ConquestCanvas.Ink);
+            c.Rect(new ConquestRect(.355f,.24f,.001f,.47f),ConquestCanvas.Hairline);
+            c.Rect(new ConquestRect(.055f,.46f,.60f,.001f),ConquestCanvas.Hairline);
             c.Text("WORLD X/Z  /  schematic positions",.055f,.244f,.58f,.64f,ConquestCanvas.Muted);
             foreach(var b in catalog.Bodies)
             {
                 Vector2 p=Position(b);
                 Color color=b.Id==selected?ConquestCanvas.Gold:b.Id==data.PlanetId?new Color(91,161,225):ConquestCanvas.Muted;
-                c.Rect(new ConquestRect(p.X-.005f,p.Y-.007f,.010f,.014f),color);
+                c.Marker(p,b.Id==data.PlanetId?8:5,color,b.Id==selected);
                 c.MapLabel(b.Name,new Vector2(Math.Min(.55f,p.X+.008f),p.Y+.004f),.10f,color);
             }
-            c.Rect(new ConquestRect(.045f,.75f,.62f,.154f),ConquestCanvas.Panel);
+            c.Rect(new ConquestRect(.045f,.75f,.62f,.001f),ConquestCanvas.Hairline);
             c.Text("SYSTEM CONQUEST",.057f,.765f,.59f,.87f,ConquestCanvas.Gold);
             c.Text("Strategic scope foundation  /  "+catalog.Bodies.Count+" world bodies",.057f,.808f,.59f,.70f,Color.White);
             c.Text("Only EarthLike has an active territorial campaign.",.057f,.841f,.59f,.65f,ConquestCanvas.Muted);
             c.Text("Other bodies have no assigned conquest ownership or objectives.",.057f,.87f,.59f,.61f,ConquestCanvas.Muted);
-            c.Rect(new ConquestRect(.685f,.18f,.28f,.737f),ConquestCanvas.Panel);
+            c.Rect(new ConquestRect(.685f,.18f,.001f,.724f),ConquestCanvas.Hairline);
             c.Text("PLANETS / MOONS",.70f,.195f,.25f,.84f,Color.White);
             for(int i=0;i<PageSize&&page*PageSize+i<catalog.Bodies.Count;i++)
             {
-                var b=catalog.Bodies[page*PageSize+i];c.Button(Row(i),b.Name+(b.Id==data.PlanetId?"  /  ACTIVE":""),selected==b.Id);
+                var b=catalog.Bodies[page*PageSize+i];
+                c.ListRow(Row(i),b.Name+(b.Id==data.PlanetId?"  /  ACTIVE":""),b.Id==data.PlanetId?ConquestCanvas.Accent:ConquestCanvas.Muted,selected==b.Id);
             }
             c.Button(Prev,"Previous",false,page>0);c.Button(Next,"Next",false,page<LastPage);
             c.Text("Page "+(page+1)+" / "+(LastPage+1),.70f,.65f,.25f,.58f,ConquestCanvas.Muted);
