@@ -1,109 +1,243 @@
 using System;
+using System.Collections.Generic;
 using Sandbox.ModAPI;
 using VRage.Game.ModAPI;
+using VRage.Utils;
 using VRageMath;
 
 namespace Conquest
 {
-    // Fixed spherical region raster, recoloured only when the effective ownership changes.
-    // Two pixels at the native texture resolution form each shared border, filtered on display.
+    // One political model. Its baseline raster is also the allocation-independent
+    // presentation, so a failed texture never removes ownership or region areas.
     internal sealed class PoliticalMapTexture : IDisposable
     {
-        public const int Width=2048,Height=1024;
-        private const int Count=Width*Height;
+        private const int BaselineWidth=512, MaxWidth=2048;
+        private const byte Boundary=128;
         private readonly CampaignData data;
         private readonly SphericalTerritories geometry;
         private readonly FactionRegistry factions;
-        private readonly byte[] regions=new byte[Count];
-        private readonly double[] areas=new double[SphericalTerritories.Count];
+        private readonly Raster baseline;
+        private Raster raster;
+        private readonly List<Run> runs=new List<Run>();
         private readonly Relation[] snapshot=new Relation[SphericalTerritories.Count];
         private readonly Color[] fill=new Color[SphericalTerritories.Count],edge=new Color[SphericalTerritories.Count];
+        private int candidateWidth=MaxWidth,painted;
+        private bool painting,ready,exhausted;
         private byte[] pixels;
-        private int classified,painted;
-        private bool painting,failed,ready;
-        public IMyGeneratedTexture Texture { get; private set; }
-        public bool Ready { get { return ready && Texture!=null && Texture.IsValid; } }
+        public IMyGeneratedTexture Texture {get;private set;}
+
+        private sealed class Raster
+        {
+            public readonly int Width,Height;
+            public readonly byte[] Cells;
+            public readonly double[] Areas=new double[SphericalTerritories.Count];
+            public int Classified;
+            public Raster(int width)
+            {Width=width;Height=width/2;Cells=new byte[Width*Height];}
+            public bool Complete {get{return Classified==Cells.Length;}}
+            public void Classify(SphericalTerritories geometry,int rows)
+            {
+                int end=Math.Min(Cells.Length,Classified+Width*rows);
+                while(Classified<end)
+                {
+                    int y=Classified/Width;
+                    double area=(Math.Sin(Math.PI/2-y*Math.PI/Height)-Math.Sin(Math.PI/2-(y+1)*Math.PI/Height))*2*Math.PI/Width;
+                    for(int x=0;x<Width;x++)
+                    {
+                        int region=geometry.Classify(PlanetMapProjection.Direction((x+.5)/Width,(y+.5)/Height));
+                        Cells[Classified++]=(byte)region;Areas[region]+=area;
+                    }
+                }
+            }
+            public byte Sample(int x,int y)
+            {
+                int i=y*Width+x;byte r=Cells[i];
+                bool border=Cells[y*Width+(x+Width-1)%Width]!=r ||
+                    Cells[y*Width+(x+1)%Width]!=r ||
+                    (y>0&&Cells[i-Width]!=r)||(y<Height-1&&Cells[i+Width]!=r);
+                return border?(byte)(r|Boundary):r;
+            }
+        }
+
+        private struct Run
+        {
+            public int X,Y,Length;
+            public byte Value;
+        }
+
+        public PoliticalMapTexture(CampaignData data,SphericalTerritories geometry,FactionRegistry factions)
+        {
+            this.data=data;this.geometry=geometry;this.factions=factions;
+            baseline=new Raster(BaselineWidth);
+            // At most 131,072 cheap spherical classifications; no voxel reads or GPU allocation.
+            baseline.Classify(geometry,baseline.Height);
+            for(int y=0;y<baseline.Height;y++)
+            {
+                int x=0;
+                while(x<baseline.Width)
+                {
+                    byte value=baseline.Sample(x,y);int end=x+1;
+                    while(end<baseline.Width&&baseline.Sample(end,y)==value)end++;
+                    runs.Add(new Run{X=x,Y=y,Length=end-x,Value=value});x=end;
+                }
+            }
+        }
+
+        private bool MatchesOwnership()
+        {
+            for(int i=0;i<snapshot.Length;i++)
+                if(snapshot[i]!=factions.Relationship(data.Territories[i]))return false;
+            return true;
+        }
+
+        public bool Ready {get{return ready&&Texture!=null&&Texture.IsValid&&MatchesOwnership();}}
         public string Status
         {
             get
             {
-                if(failed)return Ready?"Political layer stale; see log":"Political layer unavailable";
-                if(classified<Count)return "Political survey "+(classified*100/Count)+"%";
-                if(painting)return "Updating political layer";
-                return Ready?"Political layer ready":"Preparing political layer";
+                if(Ready)return Texture.Size.X+"x"+Texture.Size.Y+" territorial overlay";
+                if(exhausted)return "Territorial overlay / native sprites";
+                if(raster!=null&&!raster.Complete)return "Territorial overlay / refining "+(raster.Classified*100/raster.Cells.Length)+"%";
+                return "Territorial overlay / preparing texture";
             }
         }
-        public PoliticalMapTexture(CampaignData data,SphericalTerritories geometry,FactionRegistry factions)
-        {this.data=data;this.geometry=geometry;this.factions=factions;}
-        public double AreaFraction(int region) {return classified==Count?areas[region]/(4*Math.PI):0;}
-        public bool AreasReady { get {return classified==Count;} }
+        public bool AreasReady {get{return true;}}
+        public double AreaFraction(int region)
+        {
+            Raster source=raster!=null&&raster.Complete?raster:baseline;
+            return source.Areas[region]/(4*Math.PI);
+        }
 
         public void Step()
         {
-            if(failed)return;
+            if(exhausted)return;
             try
             {
-                var service=MyAPIGateway.GeneratedTextures;
-                if(service==null||!service.IsSupported||service.MaxTextureSide<Width)
-                    throw new InvalidOperationException("Political texture service unavailable");
-                // Work in complete rows; integrate exact spherical strip areas, not pixel counts.
-                if(classified<Count)
+                if(raster==null)
                 {
-                    int end=Math.Min(Count,classified+Width*8);
-                    while(classified<end)
+                    var service=MyAPIGateway.GeneratedTextures;
+                    if(service==null||!service.IsSupported)
                     {
-                        int y=classified/Width;
-                        double area=(Math.Sin(Math.PI/2-y*Math.PI/Height)-Math.Sin(Math.PI/2-(y+1)*Math.PI/Height))*2*Math.PI/Width;
-                        for(int x=0;x<Width;x++)
-                        {
-                            int region=geometry.Classify(PlanetMapProjection.Direction((x+.5)/Width,(y+.5)/Height));
-                            regions[classified++]=(byte)region;areas[region]+=area;
-                        }
+                        exhausted=true;
+                        MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP native sprites: generated textures unsupported");
+                        return;
                     }
-                    if(classified<Count)return;
+                    while(candidateWidth>service.MaxTextureSide)candidateWidth/=2;
+                    if(candidateWidth<BaselineWidth)
+                    {
+                        exhausted=true;
+                        MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP native sprites: maximum texture side="+service.MaxTextureSide);
+                        return;
+                    }
+                    // Allocate before classifying a large raster. Null is a documented size/budget rejection.
+                    Texture=service.Create("MES-Conquest political "+candidateWidth,
+                        new Vector2I(candidateWidth,candidateWidth/2),MyGeneratedTextureFormat.Srgb);
+                    if(Texture==null||!Texture.IsValid)
+                    {
+                        RejectTexture("allocation rejected; max side="+service.MaxTextureSide);
+                        return;
+                    }
+                    raster=candidateWidth==BaselineWidth?baseline:new Raster(candidateWidth);
+                    MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP allocated "+candidateWidth+"x"+(candidateWidth/2)+" | max side="+service.MaxTextureSide);
                 }
-                bool changed=!Ready;
-                for(int i=0;i<snapshot.Length;i++) if(snapshot[i]!=factions.Relationship(data.Territories[i]))changed=true;
-                if(!painting && changed)
+                if(!Texture.IsValid){RejectTexture("texture invalidated");return;}
+                if(!raster.Complete)
+                {
+                    raster.Classify(geometry,8);
+                    if(!raster.Complete)return;
+                }
+                // Do not publish a stale ownership image; a live sprite layer covers all transitions.
+                if(!painting&&Ready)return;
+                if(!painting||!MatchesOwnership())
                 {
                     for(int i=0;i<snapshot.Length;i++)
                     {
                         snapshot[i]=factions.Relationship(data.Territories[i]);
-                        Color c=FactionRegistry.PoliticalColor(snapshot[i]);
-                        // Explicit premultiplied RGBA bytes, as required by generated sprites.
-                        fill[i]=Premultiply(c,snapshot[i]==Relation.Unassigned?26:120);
-                        edge[i]=Premultiply(c,235);
+                        fill[i]=TerritoryColor(snapshot[i],false);
+                        edge[i]=TerritoryColor(snapshot[i],true);
                     }
-                    pixels=new byte[Count*4];painted=0;painting=true;
+                    if(pixels==null)pixels=new byte[raster.Cells.Length*4];
+                    painted=0;painting=true;ready=false;
                 }
-                if(!painting)return;
-                int limit=Math.Min(Count,painted+32768);
+                int limit=Math.Min(raster.Cells.Length,painted+32768);
                 for(;painted<limit;painted++)
                 {
-                    int x=painted%Width,y=painted/Width,r=regions[painted];
-                    bool border=regions[y*Width+(x+Width-1)%Width]!=r ||
-                        regions[y*Width+(x+1)%Width]!=r ||
-                        (y>0&&regions[painted-Width]!=r) || (y<Height-1&&regions[painted+Width]!=r);
-                    Color c=border?edge[r]:fill[r];int p=painted*4;
+                    byte value=raster.Sample(painted%raster.Width,painted/raster.Width);
+                    int region=value&127;
+                    Color c=(value&Boundary)!=0?edge[region]:fill[region];int p=painted*4;
                     pixels[p]=c.R;pixels[p+1]=c.G;pixels[p+2]=c.B;pixels[p+3]=c.A;
                 }
-                if(painted<Count)return;
-                if(Texture==null)Texture=service.Create("MES-Conquest political overlay",new Vector2I(Width,Height),MyGeneratedTextureFormat.Srgb);
-                if(Texture==null||!Texture.IsValid)throw new InvalidOperationException("Political texture allocation failed");
+                if(painted<raster.Cells.Length)return;
                 byte[] buffer=Texture.BeginUpdate();
-                if(buffer==null||buffer.Length!=pixels.Length)throw new InvalidOperationException("Political texture buffer unavailable");
+                if(buffer==null)return; // The renderer can still own the update buffers; retry on the next update.
+                if(buffer.Length!=pixels.Length){RejectTexture("unexpected update buffer size");return;}
                 Array.Copy(pixels,buffer,pixels.Length);Texture.EndUpdate(buffer);
                 pixels=null;painting=false;ready=true;
+                MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP READY "+raster.Width+"x"+raster.Height);
             }
-            catch(Exception ex)
+            catch(Exception ex){RejectTexture(ex.ToString());}
+        }
+
+        private void RejectTexture(string reason)
+        {
+            MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP "+candidateWidth+" rejected: "+reason);
+            if(Texture!=null){Texture.Dispose();Texture=null;}
+            raster=null;pixels=null;painted=0;painting=false;ready=false;
+            candidateWidth/=2;
+            if(candidateWidth<BaselineWidth)
             {
-                failed=true;pixels=null;
-                VRage.Utils.MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP FAILED "+ex);
+                exhausted=true;
+                MyLog.Default.WriteLineAndConsole("[MES-Conquest] POLITICAL MAP native sprites retained");
             }
         }
-        private static Color Premultiply(Color c,int a)
-        {return new Color((byte)(c.R*a/255),(byte)(c.G*a/255),(byte)(c.B*a/255),(byte)a);}
+
+        private static Color TerritoryColor(Relation relation,bool boundary)
+        {
+            Color c=FactionRegistry.PoliticalColor(relation);
+            int a=boundary?250:relation==Relation.Unassigned?72:relation==Relation.Missing?100:156;
+            return new Color((byte)(c.R*a/255),(byte)(c.G*a/255),(byte)(c.B*a/255),(byte)a);
+        }
+
+        // Uses the same classifier, seam handling and palette as the generated image.
+        // Runs are cached once; crop and clip against the exact shared viewport domain.
+        public void Draw(ConquestCanvas canvas,ConquestRect map,PlanetMapViewport viewport)
+        {
+            if(Ready)
+            {
+                canvas.Texture(Texture.MaterialId,map,viewport.Crop(Texture.Size.X,Texture.Size.Y));
+                return;
+            }
+            for(int i=0;i<snapshot.Length;i++)
+            {
+                Relation relation=factions.Relationship(data.Territories[i]);
+                // Do not change the texture's in-progress palette or ownership snapshot.
+                directFill[i]=TerritoryColor(relation,false);
+                directEdge[i]=TerritoryColor(relation,true);
+            }
+            Rectangle crop=viewport.Crop(baseline.Width,baseline.Height);
+            Rectangle destination=map.Pixels;
+            int right=crop.X+crop.Width,bottom=crop.Y+crop.Height;
+            foreach(Run run in runs)
+            {
+                if(run.Y<crop.Y||run.Y>=bottom)continue;
+                int left=Math.Max(run.X,crop.X),end=Math.Min(run.X+run.Length,right);
+                if(left>=end)continue;
+                int x0=destination.X+(left-crop.X)*destination.Width/crop.Width;
+                int x1=destination.X+(end-crop.X)*destination.Width/crop.Width;
+                int y0=destination.Y+(run.Y-crop.Y)*destination.Height/crop.Height;
+                int y1=destination.Y+(run.Y+1-crop.Y)*destination.Height/crop.Height;
+                if(x1<=x0||y1<=y0)continue;
+                int region=run.Value&127;
+                canvas.FillPixels(new Rectangle(x0,y0,x1-x0,y1-y0),
+                    (run.Value&Boundary)!=0?directEdge[region]:directFill[region]);
+            }
+        }
+        private readonly Color[] directFill=new Color[SphericalTerritories.Count],directEdge=new Color[SphericalTerritories.Count];
+
         public void Dispose()
-        {if(Texture!=null){Texture.Dispose();Texture=null;}pixels=null;ready=false;}
+        {
+            if(Texture!=null){Texture.Dispose();Texture=null;}
+            raster=null;pixels=null;ready=false;exhausted=true;
+        }
     }
 }

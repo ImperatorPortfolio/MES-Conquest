@@ -95,6 +95,10 @@ namespace Conquest
                     null,Gold*Alpha,0,MyScreenSpaceLayer.BelowHud);
             }
         }
+        public void FillPixels(Rectangle bounds,Color color)
+        {
+            MyScreenSpaceSprite.DrawPixels(square,bounds,null,color*Alpha,0,MyScreenSpaceLayer.BelowHud);
+        }
         public void Texture(MyStringId id,ConquestRect bounds,Rectangle? source)
         {
             MyScreenSpaceSprite.DrawPixels(id,bounds.Pixels,source,Color.White*Alpha,0,MyScreenSpaceLayer.BelowHud);

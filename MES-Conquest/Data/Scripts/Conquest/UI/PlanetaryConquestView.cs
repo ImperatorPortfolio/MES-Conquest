@@ -99,8 +99,7 @@ namespace Conquest
                 var texture=geography.Texture;
                 c.Texture(texture.MaterialId,map,viewport.Crop(texture.Size.X,texture.Size.Y));
             }
-            if(political.Ready)
-                c.Texture(political.Texture.MaterialId,map,viewport.Crop(PoliticalMapTexture.Width,PoliticalMapTexture.Height));
+            political.Draw(c,map,viewport);
             using(MyScreenSpace.UsingScissorRectangle(map.Bounds,MyScreenSpaceLayer.BelowHud))
             {
                 DrawGrid(c);
