@@ -65,7 +65,7 @@ namespace Conquest
                 TreasuryLedger.Post(initial,c,CampaignTransactionKind.OpeningGrant,CampaignRules.StartingCredits);
             }
             TreasuryLedger.Validate(null,initial);
-            initial.Relations=new int[n,n];
+            initial.Relations=new int[n,n];initial.TruceUntil=new int[n,n];initial.WarIds=new long[n,n];initial.Grievances=new BorderGrievance[n,n];
             var native=MyAPIGateway.Session.Factions;
             for(int i=0;i<n;i++)for(int j=i+1;j<n;j++)
             {
@@ -136,7 +136,7 @@ namespace Conquest
             {
                 using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
                 {
-                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v6 | live world unchanged");
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v7 | live world unchanged");
                     writer.WriteLine("planet="+live.PlanetId+" seed="+Current.Seed+" radiusM="+CampaignRules.Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
                     writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink+" no category caps; virtual sites on reference sphere");
                     foreach(var d in AssetCatalogue.Entries)writer.WriteLine("CATALOGUE "+d.Kind+" cost="+d.Cost+" income="+d.Income+" upkeep="+d.Upkeep+" hours="+d.Hours+" admin="+d.Admin+" supply="+d.Supply+" security="+d.Security+" output="+d.AdminOutput+","+d.SupplyOutput+","+d.SecurityOutput+","+d.WorkOutput);
@@ -145,7 +145,8 @@ namespace Conquest
                     writer.WriteLine("PROFILE avgStepMs="+CampaignRules.Number(AverageStepMs)+" peakStepMs="+CampaignRules.Number(PeakStepMs)+" retainedDecisionChars="+DecisionChars+" retainedAssetReferences="+AssetReferences+" retainedScoutRecords="+ScoutRecords+" retainedForceRecords="+ForceRecords+" (counts, not measured heap bytes)");
                     writer.WriteLine("forces: trainingHours=3 speedMPerHour=12000 enduranceHours=12 guardHours=2 infantryCost=10000 roverCost=75000 supportPerMilitaryBaseTier=2 productionPerTier=1");
                     writer.WriteLine("intelligence: grid=64x32 sensorM=5000 freshHours=24 staticRefreshHours=6; sites, scouts and formations have globally unique IDs; knowledge is last recorded, not live truth");
-                    writer.WriteLine("Individual virtual installations, paid scouts, aggregate ground formations, surveyed territory cells and last-known object sightings implemented; military combat, occupation and dynamic diplomacy are NOT implemented. Native baseline relations held; no artificial war timer. Seed determines doctrine and exploration bearings.");
+                    writer.WriteLine("diplomacy: mobilizationSC="+DiplomacySystem.Mobilization+" expeditionSupplySC="+DiplomacySystem.SortieCost+" grievanceDecay=1/12h escalation=24 peaceQuiet=24h truce=72h; no combat or forced war timer");
+                    writer.WriteLine("Individual virtual installations, paid scouts, aggregate ground formations, surveyed territory cells and last-known object sightings implemented; formal wars, diplomatic access, scout warnings and military expeditions implemented. Battle damage, capture and occupation are NOT implemented. Native world unchanged; no artificial war timer. Seed determines doctrine and exploration bearings.");
                     for(int i=0;i<history.Count;i++)
                     {
                         writer.WriteLine("=== ROUND "+i+" ===");
@@ -154,6 +155,11 @@ namespace Conquest
                         foreach(var t in history[i].Transactions)writer.WriteLine("LEDGER "+t.AuditLine());
                         foreach(string line in history[i].Decisions)writer.WriteLine("AI "+line);
                     }
+                    writer.WriteLine("=== FINAL DIPLOMACY ===");
+                    var last=history[Latest];
+                    foreach(var war in last.Wars)writer.WriteLine("FINAL WAR "+war.AuditLine());
+                    for(int a=0;a<last.Colonies.Count;a++)for(int b=0;b<last.Colonies.Count;b++)if(a!=b)
+                    {var g=last.Grievances[a,b];writer.WriteLine("FINAL RELATION "+last.Colonies[a].Tag+"/"+last.Colonies[b].Tag+" attitude="+last.Relations[a,b]+" war="+last.WarIds[a,b]+" truce="+last.TruceUntil[a,b]+" incidents="+g.Count+" pressure="+g.At(last.Hour)+" lastIncident="+g.LastHour);}
                     writer.WriteLine("=== FINAL STRATEGIC INTELLIGENCE ===");
                     foreach(var c in history[Latest].Colonies)
                     {

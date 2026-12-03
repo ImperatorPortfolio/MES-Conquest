@@ -6,11 +6,11 @@ namespace Conquest
 {
     // Deterministic strategic transition. No native session, save, UI or grid APIs.
     // Reconnaissance and differentiated investment share this transition.
-    // Native diplomatic metadata remains unchanged until the war system.
+    // Native diplomacy is baseline only; the forecast owns its own war state.
     internal struct CampaignTiming
     {
-        public double SettlementMs,ReconMs,ForceMs,PlanningMs,ValidationMs,TotalMs;
-        public string AuditLine(){return "settleMs="+CampaignRules.Number(SettlementMs)+" reconMs="+CampaignRules.Number(ReconMs)+" forceMs="+CampaignRules.Number(ForceMs)+" planMs="+CampaignRules.Number(PlanningMs)+" validateMs="+CampaignRules.Number(ValidationMs)+" totalMs="+CampaignRules.Number(TotalMs);}
+        public double SettlementMs,ReconMs,ForceMs,DiplomacyMs,PlanningMs,ValidationMs,TotalMs;
+        public string AuditLine(){return "settleMs="+CampaignRules.Number(SettlementMs)+" reconMs="+CampaignRules.Number(ReconMs)+" forceMs="+CampaignRules.Number(ForceMs)+" diplomacyMs="+CampaignRules.Number(DiplomacyMs)+" planMs="+CampaignRules.Number(PlanningMs)+" validateMs="+CampaignRules.Number(ValidationMs)+" totalMs="+CampaignRules.Number(TotalMs);}
     }
     internal sealed class CampaignEngine
     {
@@ -19,12 +19,13 @@ namespace Conquest
         private readonly ReconnaissanceSystem recon;
         private readonly ForceSystem forces;
         private readonly IntelligenceSystem intelligence;
+        private readonly DiplomacySystem diplomacy;
         public CampaignEngine(double planetRadius,Vector3D origin)
         {
             if(!(planetRadius>0)||double.IsInfinity(planetRadius))
                 throw new ArgumentException("Planet radius must be positive and finite.","planetRadius");
             radius=planetRadius;
-            construction=new ConstructionSystem(radius,origin);recon=new ReconnaissanceSystem(radius);forces=new ForceSystem(radius);intelligence=new IntelligenceSystem(radius);
+            construction=new ConstructionSystem(radius,origin);recon=new ReconnaissanceSystem(radius);forces=new ForceSystem(radius);intelligence=new IntelligenceSystem(radius);diplomacy=new DiplomacySystem(radius);
         }
         public CampaignState Advance(CampaignState before,out CampaignTiming timing)
         {
@@ -43,32 +44,33 @@ namespace Conquest
                 next.Decisions.Add(c.Tag+" SETTLE opening="+opening+" income="+cap.Income+" upkeep="+cap.Upkeep+" balance="+c.Credits+" "+cap.AuditLine());
             }
             timing.SettlementMs=timer.Elapsed.TotalMilliseconds;
-            forces.Advance(next);
+            forces.Advance(next,diplomacy);
             timing.ForceMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs;
             recon.Advance(next);intelligence.Begin(next);recon.Observe(next,intelligence);forces.Observe(before,next,intelligence);
             timing.ReconMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs-timing.ForceMs;
+            diplomacy.Advance(next);forces.RecallInvalid(next,diplomacy,next.Hour);forces.UpdatePursuits(next);
+            timing.DiplomacyMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs-timing.ForceMs-timing.ReconMs;
             for(int step=0;step<n;step++)
             {
                 int i=(round+step)%n;var c=next.Colonies[i];
                 if(c.Doctrine.EconomyFirst<=2||c.Mines>0)recon.Plan(next,c);
                 else next.Decisions.Add(c.Tag+" SCOUT PROCUREMENT defer: establish first operating mine");
-                forces.Plan(next,i);
+                forces.Plan(next,i,diplomacy);
                 construction.Plan(next,i);
             }
-            // Baseline relations and observation events are recorded independently.
-            // No diplomatic decisions are made in this stage; do not generate fake
-            // all-pairs 'hold' evaluations every hour.
+            // Formal diplomatic decisions are committed before new orders.
             foreach(var c in next.Colonies)
             {
-                var cap=new InfrastructureCapacity(c);
+                var cap=new InfrastructureCapacity(c);int wars=0,ci=DiplomacySystem.Index(next,c.Id);
+                for(int j=0;j<n;j++)if(next.WarIds[ci,j]!=0)wars++;
                 next.Decisions.Add(c.Tag+" END cash="+c.Credits+" assets="+c.Assets.Count+" operational="+cap.Operational+
-                    " areaKm2="+CampaignRules.Number(c.Holding.Area)+" scouts="+c.Scouts.Count+" contacts="+c.Contacts.Count+" knownObjects="+c.Knowledge.Count+" forces="+c.Forces.Count+" "+cap.AuditLine()+" combat=NOT_IMPLEMENTED");
+                    " areaKm2="+CampaignRules.Number(c.Holding.Area)+" scouts="+c.Scouts.Count+" contacts="+c.Contacts.Count+" knownObjects="+c.Knowledge.Count+" forces="+c.Forces.Count+" wars="+wars+" "+cap.AuditLine()+" combat=NOT_IMPLEMENTED");
             }
-            timing.PlanningMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs-timing.ReconMs-timing.ForceMs;
-            construction.Validate(next);forces.Validate(next);
+            timing.PlanningMs=timer.Elapsed.TotalMilliseconds-timing.SettlementMs-timing.ReconMs-timing.ForceMs-timing.DiplomacyMs;
+            construction.Validate(next);forces.Validate(next,diplomacy);diplomacy.Validate(next);
             TreasuryLedger.Validate(before,next);
             timing.TotalMs=timer.Elapsed.TotalMilliseconds;
-            timing.ValidationMs=timing.TotalMs-timing.SettlementMs-timing.ReconMs-timing.ForceMs-timing.PlanningMs;
+            timing.ValidationMs=timing.TotalMs-timing.SettlementMs-timing.ReconMs-timing.ForceMs-timing.DiplomacyMs-timing.PlanningMs;
             return next;
         }
 

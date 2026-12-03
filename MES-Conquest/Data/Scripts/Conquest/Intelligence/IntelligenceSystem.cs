@@ -37,7 +37,7 @@ namespace Conquest
                 foreach(var s in c.Scouts)if(s.Remaining==0)objects.Add(s.Position,new Target{Id=s.Id,Owner=c.Id,Level=1,Name="Scout rover",Kind=SightingKind.Scout,Direction=s.Position});
             }
         }
-        public void Observe(CampaignState state,CampaignColony observer,Vector3D direction,long unit)
+        public void Observe(CampaignState state,CampaignColony observer,Vector3D direction,long unit,bool scoutObserver=false)
         {
             cells.Query(direction,cellHits);
             foreach(int id in cellHits)
@@ -59,7 +59,14 @@ namespace Conquest
             }
             objects.Query(direction,hits);
             foreach(var target in hits)if(target.Owner!=observer.Id)
-                ObserveObject(state,observer,owners[target.Owner],target.Id,target.Name,target.Kind,target.Level,target.Direction,unit);
+            {
+                var other=owners[target.Owner];
+                ObserveObject(state,observer,other,target.Id,target.Name,target.Kind,target.Level,target.Direction,unit);
+                if(!scoutObserver&&target.Kind==SightingKind.Scout&&observer.Holding.Contains(target.Direction))
+                    DiplomacySystem.ReportIncursion(state,observer,other,target.Id,target.Direction,true);
+                if(scoutObserver&&target.Kind!=SightingKind.Scout&&other.Holding.Contains(direction)&&DiplomacySystem.ReportIncursion(state,other,observer,unit,direction,target.Kind==SightingKind.Formation))
+                    ObserveObject(state,other,observer,unit,"Scout rover",SightingKind.Scout,1,direction,target.Id);
+            }
         }
         private bool Discover(CampaignState state,CampaignColony observer,CampaignColony owner,Vector3D position,Sighting sight)
         {

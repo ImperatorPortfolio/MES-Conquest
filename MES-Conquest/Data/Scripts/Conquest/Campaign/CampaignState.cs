@@ -50,21 +50,26 @@ namespace Conquest
         public readonly List<CampaignEvent> Events=new List<CampaignEvent>();
         public readonly List<string> Decisions=new List<string>();
         public readonly List<CampaignTransaction> Transactions=new List<CampaignTransaction>();
-        public int[,] Relations;
+        public int[,] Relations,TruceUntil;
+        public long[,] WarIds;
+        public BorderGrievance[,] Grievances;
+        public readonly List<CampaignWar> Wars=new List<CampaignWar>();
         public CampaignState(int hour,long seed,double planetRadius)
         {Hour=hour;Seed=seed;PlanetRadius=planetRadius;}
         public CampaignState Next()
         {
             var next=new CampaignState(checked(Hour+1),Seed,PlanetRadius);next.NextAssetId=NextAssetId;
             foreach(var c in Colonies)next.Colonies.Add(c.Copy());
-            int n=Colonies.Count;next.Relations=new int[n,n];
-            for(int i=0;i<n;i++)for(int j=0;j<n;j++)next.Relations[i,j]=Relations[i,j];
+            int n=Colonies.Count;next.Relations=new int[n,n];next.TruceUntil=new int[n,n];next.WarIds=new long[n,n];next.Grievances=new BorderGrievance[n,n];
+            for(int i=0;i<n;i++)for(int j=0;j<n;j++)
+            {next.Relations[i,j]=Relations[i,j];next.TruceUntil[i,j]=TruceUntil[i,j];next.WarIds[i,j]=WarIds[i,j];next.Grievances[i,j]=Grievances[i,j];}
+            foreach(var w in Wars)next.Wars.Add(w);
             return next;
         }
         public void Record(CampaignEventKind kind,CampaignColony actor=null,CampaignColony target=null,
-            int count=0,long amount=0,double area=0,Installation asset=null,MilitaryFormation? force=null,Sighting sight=null,long subject=0)
+            int count=0,long amount=0,double area=0,Installation asset=null,MilitaryFormation? force=null,Sighting sight=null,long subject=0,Vector3D? location=null,string detail=null)
         {
-            Events.Add(new CampaignEvent(Hour,Events.Count,kind,actor,target,count,amount,area,asset,force,sight,subject));
+            Events.Add(new CampaignEvent(Hour,Events.Count,kind,actor,target,count,amount,area,asset,force,sight,subject,location,detail));
         }
     }
 }

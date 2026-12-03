@@ -20,6 +20,7 @@ namespace Conquest
         private int panel;
         private readonly FogMapView fog=new FogMapView();
         private readonly StrategicForceView forceView=new StrategicForceView();
+        private readonly DiplomacyView diplomacyView=new DiplomacyView();
         private bool showAssets=true;
         private readonly InstallationListView installations=new InstallationListView();
         private readonly CampaignNewsView news;
@@ -86,13 +87,16 @@ namespace Conquest
         {selectedSight=sight.Id;selectedForce=selectedAsset=0;perspective=true;FocusPosition(sight.Direction);news.SetPerspective(simulation.Current.Colonies[selected].Slot);}
         private void FocusEvent(CampaignEvent e)
         {
-            FocusFaction(e.ActorSlot);
+            if(!perspective||simulation.Current.Colonies[selected].Slot==e.ActorSlot)FocusFaction(e.ActorSlot);
+            if(e.Category==CampaignEventCategory.Diplomacy)
+            {panel=4;if(e.Location.HasValue)FocusPosition(e.Location.Value);return;}
+            if(e.Force.HasValue){foreach(var f in simulation.Current.Colonies[selected].Forces)if(f.Id==e.Force.Value.Id){FocusForce(f);return;}return;}
             if(e.Sight!=null){FocusSight(simulation.Current.Colonies[selected].Knowledge.Find(e.Sight.Id)??e.Sight);return;}
             if(e.Kind==CampaignEventKind.ContactDiscovered)
             {
                 foreach(var contact in simulation.Current.Colonies[selected].Contacts)if(contact.FactionId==e.TargetId){FocusPosition(contact.Position);return;}
             }
-            if(e.Force.HasValue){foreach(var f in simulation.Current.Colonies[selected].Forces)if(f.Id==e.Force.Value.Id){FocusForce(f);return;}return;}
+
             if(e.Asset!=null)FocusAsset(e.Asset);
         }
         private void FocusFaction(int slot)
@@ -136,8 +140,9 @@ namespace Conquest
             }
             var state=simulation.Current;
             if(FogToggle.Contains(cursor)){perspective=!perspective;selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
-            if(ListToggle.Contains(cursor)){panel=(panel+1)%4;return;}
+            if(ListToggle.Contains(cursor)){panel=(panel+1)%5;return;}
             if(panel==1){if(installations.Input(cursor,state.Colonies[selected],FocusAsset))return;}
+            else if(panel==4){if(diplomacyView.Input(cursor,state,selected,perspective,FocusPosition))return;}
             else if(panel>=2){if(forceView.Input(cursor,state.Colonies[selected],panel==3,FocusForce,FocusSight))return;}
             else if(news.Input(cursor))return;
             if(PrevFaction.Contains(cursor)){selected=Math.Max(0,selected-1);selectedAsset=selectedForce=selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
@@ -244,11 +249,12 @@ namespace Conquest
                     {
                         if(force.Order==FormationOrder.Training||!viewport.Project(PlanetMapProjection.Coordinates(force.Position(state.Hour,data.Radius)),map,out pos))continue;
                         bool chosen=force.Id==selectedForce;
-                        c.Marker(pos,chosen?6:4,color,chosen);
+                        Color forceColor=DiplomacySystem.IsSortie(force)?new Color(244,111,100):color;
+                        c.Marker(pos,chosen?6:4,forceColor,chosen);
                         if(chosen)
                         {
                             c.MapLabel(force.Name,new Vector2(pos.X+.008f,pos.Y-.010f),.13f,color);
-                            if(force.Order==FormationOrder.Patrol||force.Order==FormationOrder.Return)
+                            if(force.Order==FormationOrder.Patrol||force.Order==FormationOrder.Return||force.Order==FormationOrder.Expedition||force.Order==FormationOrder.Investigate)
                             {
                                 Vector3D from=force.Position(state.Hour,data.Radius);double distance=ForecastFrontier.Distance(from,force.To,data.Radius);
                                 if(distance>.01)for(int k=1;k<=8;k++)
@@ -274,6 +280,8 @@ namespace Conquest
                     if(sight.Id==selectedSight)c.MapLabel(sight.Tag+" "+sight.Name,new Vector2(pos.X+.005f,pos.Y-.008f),.15f,color);
                 }
             }
+            using(MyScreenSpace.UsingScissorRectangle(map.Bounds,MyScreenSpaceLayer.BelowHud))
+                diplomacyView.DrawMarkers(c,state,selected,perspective,viewport,map);
             string lod=viewport.Zoom<4?"Faction overview":viewport.Zoom<8?"Strategic sites":"Local detail";
             c.Text(lod+" | Wheel zoom / RMB pan | AI "+simulation.LastTiming.TotalMs.ToString("F2",CultureInfo.InvariantCulture)+" ms (peak "+simulation.PeakStepMs.ToString("F2",CultureInfo.InvariantCulture)+")",map.X,map.Y+map.H+.006f,map.W,.60f,ConquestCanvas.Muted);
             c.Rect(new ConquestRect(.045f,.69f,.62f,.001f),ConquestCanvas.Hairline);
@@ -296,7 +304,7 @@ namespace Conquest
             {
                 var force=inspectedForce.Value;int eta=force.Order==FormationOrder.Training?force.ReadyHour-state.Hour:Math.Max(0,force.ArrivalHour-state.Hour);
                 c.Text(force.Name+" | "+force.Order+" | "+force.Infantry+" infantry / "+force.Rovers+" rovers | Strength "+force.Strength,.045f,.816f,.62f,.66f,Color.White);
-                c.Text("Base "+force.HomeId+" | Target "+force.TargetId+" | ETA "+eta+"h | Supply "+force.Supply+"/"+MilitaryFormation.Endurance+" | Upkeep "+CampaignRules.Money(force.Upkeep)+"/h",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
+                c.Text("Base "+force.HomeId+" | Target "+force.TargetId+(force.MissionWar!=0?" | War #"+force.MissionWar:"")+" | ETA "+eta+"h | Supply "+force.Supply+"/"+MilitaryFormation.Endurance+" | Upkeep "+CampaignRules.Money(force.Upkeep)+"/h",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
             else if(inspectedSight!=null)
             {
@@ -314,10 +322,12 @@ namespace Conquest
                 c.Text("Installations "+capacity.Operational+" | Projects "+capacity.Projects+" | Area "+simulation.Area(f).ToString("N1",CultureInfo.InvariantCulture)+" km² | "+f.FrontierStatus,.045f,.816f,.62f,.66f,Color.White);
                 c.Text("Admin "+capacity.AdminUsed+"/"+capacity.Admin+" | Supply "+capacity.SupplyUsed+"/"+capacity.Supply+" | Security "+capacity.SecurityUsed+"/"+capacity.Security+" | Work "+capacity.WorkUsed+"/"+capacity.Work,.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
-            c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Forces "+f.Forces.Count+"/"+capacity.FormationSupport+" | Scouts "+f.Scouts.Count+" | Contacts "+f.Contacts.Count+" | Sightings "+f.Knowledge.Count+(advanceRemaining>0?" | Advancing "+advanceRemaining:""):simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
-            c.Button(ListToggle,panel==0?"View: News >":panel==1?"View: Installations >":panel==2?"View: Formations >":"View: Intelligence >");
-            if(panel==1)installations.Draw(c,f,selectedAsset);else if(panel>=2)forceView.Draw(c,f,panel==3,state.Hour,panel==3?selectedSight:selectedForce);else news.Draw(c);
+            c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Forces "+f.Forces.Count+"/"+capacity.FormationSupport+" | Scouts "+f.Scouts.Count+" | Contacts "+f.Contacts.Count+" | Wars "+ActiveWars(state,selected)+" | Sightings "+f.Knowledge.Count+(advanceRemaining>0?" | Advancing "+advanceRemaining:""):simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
+            c.Button(ListToggle,panel==0?"View: News >":panel==1?"View: Installations >":panel==2?"View: Formations >":panel==3?"View: Intelligence >":"View: Diplomacy >");
+            if(panel==1)installations.Draw(c,f,selectedAsset);else if(panel==4)diplomacyView.Draw(c,state,selected,perspective);else if(panel>=2)forceView.Draw(c,f,panel==3,state.Hour,panel==3?selectedSight:selectedForce);else news.Draw(c);
         }
+        private static int ActiveWars(CampaignState state,int index)
+        {int count=0;for(int j=0;j<state.Colonies.Count;j++)if(state.WarIds[index,j]!=0)count++;return count;}
         public void Dispose(){political.Dispose();}
     }
 }

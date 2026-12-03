@@ -10,9 +10,10 @@ namespace Conquest
         public int Serial,Remaining,Sector=-1;
         public Vector3D Position,Heading;
         public double Distance;
-        public bool Active,Returning;
+        public bool Active,Returning,Interrupted;
+        public int WarnedSlots,InterceptedSlots;
         public ReconScout Copy()
-        {return new ReconScout{Id=Id,OwnerId=OwnerId,Serial=Serial,Remaining=Remaining,Sector=Sector,Position=Position,Heading=Heading,Distance=Distance,Active=Active,Returning=Returning};}
+        {return new ReconScout{Id=Id,OwnerId=OwnerId,Serial=Serial,Remaining=Remaining,Sector=Sector,Position=Position,Heading=Heading,Distance=Distance,Active=Active,Returning=Returning,Interrupted=Interrupted,WarnedSlots=WarnedSlots,InterceptedSlots=InterceptedSlots};}
     }
     internal sealed class ReconContact
     {
@@ -36,7 +37,9 @@ namespace Conquest
         public void Advance(CampaignState state)
         {
             samples.Clear();
-            foreach(var c in state.Colonies)
+            for(int actor=0;actor<state.Colonies.Count;actor++)
+            {
+            var c=state.Colonies[actor];
             foreach(var s in c.Scouts)
             {
                 if(s.Remaining>0)
@@ -49,6 +52,17 @@ namespace Conquest
                 while(travel>0&&s.Active)
                 {
                     double step=Math.Min(Sample,Math.Min(travel,s.Returning?s.Distance:range-s.Distance));
+                    if(!s.Returning&&c.Doctrine.Name!="Raider")
+                    {
+                        var candidate=ForecastFrontier.AtDistance(c.Centre,s.Heading,s.Distance+step,radius);
+                        var uv=PlanetMapProjection.Coordinates(candidate);
+                        int x=Math.Max(0,Math.Min(FactionKnowledge.Width-1,(int)(uv.X*FactionKnowledge.Width)));
+                        int y=Math.Max(0,Math.Min(FactionKnowledge.Height-1,(int)(uv.Y*FactionKnowledge.Height)));
+                        int known=c.Knowledge.Cell(x,y),slot=FactionKnowledge.Slot(known);
+                        int owner=slot>=0?DiplomacySystem.SlotIndex(state,slot):-1;
+                        if(known!=0&&owner>=0&&!c.Holding.Contains(candidate)&&!DiplomacySystem.Access(state,actor,owner))
+                        {s.Returning=true;s.Interrupted=true;continue;}
+                    }
                     s.Distance+=s.Returning?-step:step;
                     travel-=step;
                     s.Position=ForecastFrontier.AtDistance(c.Centre,s.Heading,s.Distance,radius);
@@ -56,17 +70,19 @@ namespace Conquest
                     if(!s.Returning&&s.Distance>=range-1e-6)s.Returning=true;
                     else if(s.Returning&&s.Distance<=1e-6)
                     {
+                        // A challenged mission records its attempt time, not full coverage.
                         c.SurveyCompleted[s.Sector]=state.Hour;
                         s.Sector=-1;s.Active=false;s.Position=c.Centre;s.Distance=0;
-                        state.Record(CampaignEventKind.ScoutReturned,c,count:s.Serial,subject:s.Id);
+                        state.Record(CampaignEventKind.ScoutReturned,c,count:s.Serial,subject:s.Id,detail:s.Interrupted?"Survey curtailed by border warning or known closed access":"Survey completed");
                     }
                 }
                 state.Decisions.Add(c.Tag+" SCOUT MOVE unit="+s.Id+" position="+Coordinates(s.Position)+" distanceM="+CampaignRules.Number(s.Distance)+" returning="+s.Returning);
             }
+            }
         }
         public void Observe(CampaignState state,IntelligenceSystem intelligence)
         {
-            foreach(var s in samples)intelligence.Observe(state,s.Observer,s.Direction,s.Unit);
+            foreach(var s in samples)intelligence.Observe(state,s.Observer,s.Direction,s.Unit,true);
             samples.Clear();
         }
         public void Plan(CampaignState state,CampaignColony c)
@@ -83,7 +99,7 @@ namespace Conquest
             int demand=(due*missionHours+horizon-1)/horizon;
             var cap=new InfrastructureCapacity(c);
             bool eligible=c.Scouts.Count<demand&&c.Scouts.Count<cap.Scouts&&(c.Scouts.Count==0||cap.MineLevels>=c.Doctrine.EconomyFirst)&&cap.WorkUsed<cap.Work&&cap.AdminUsed<cap.Admin&&cap.SupplyUsed<cap.Supply&&cap.ReservedUpkeep+Upkeep<=cap.Income;
-            long reserve=c.Doctrine.Reserve;
+            long reserve=c.Doctrine.StrategicReserve(state,DiplomacySystem.Index(state,c.Id));
             bool affordable=c.Credits>=Cost+reserve;
             state.Decisions.Add(c.Tag+" SCOUT PROCUREMENT "+(!eligible?"reject: survey demand or support/economic capacity":!affordable?"reject: reserve":"accept")+" count="+c.Scouts.Count+" support="+cap.Scouts+" demand="+demand+" dueSectors="+due+" missionHours="+missionHours+" horizon="+horizon+" cash="+c.Credits+" reserve="+reserve);
             if(eligible&&affordable)
@@ -109,7 +125,7 @@ namespace Conquest
                 int spoke=((sector%24)*11)%24;
                 double bearing=c.Doctrine.Bearing+2*Math.PI*(spoke+(sector>=24?.5:0))/24;
                 s.Heading=c.U*Math.Cos(bearing)+c.V*Math.Sin(bearing);
-                s.Distance=0;s.Returning=false;s.Active=true;
+                s.Distance=0;s.Returning=false;s.Active=true;s.Interrupted=false;s.WarnedSlots=s.InterceptedSlots=0;
                 state.Record(CampaignEventKind.ScoutDeparted,c,count:s.Serial,subject:s.Id);
                 state.Decisions.Add(c.Tag+" SCOUT DISPATCH unit="+s.Id+" sector="+sector+" bearing="+CampaignRules.Number(bearing)+" rangeM="+CampaignRules.Number(range)+" objective=survey unknown or stale sector");
             }

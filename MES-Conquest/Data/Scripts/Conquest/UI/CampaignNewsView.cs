@@ -31,7 +31,7 @@ namespace Conquest
         public void Reset(){revision=-1;page=0;exportFeedback="";news.Clear();}
         private bool Matches(CampaignEvent e)
         {
-            if(perspective>=0&&e.ActorSlot!=perspective)return false;
+            if(!e.VisibleTo(perspective))return false;
             switch(filter)
             {
                 case Filter.News:return e.Category!=CampaignEventCategory.Economy;
@@ -90,7 +90,7 @@ namespace Conquest
                 var state=simulation.At(hour);if(state==null)continue;
                 foreach(var e in state.Events)
                 {
-                    if(e.Severity==CampaignEventSeverity.Routine||perspective>=0&&e.ActorSlot!=perspective)continue;
+                    if(e.Severity==CampaignEventSeverity.Routine||!e.VisibleTo(perspective))continue;
                     significant++;
                     if(best==null||(int)e.Severity>(int)best.Severity||e.Severity==best.Severity&&(e.Kind==CampaignEventKind.ContactDiscovered||best.Kind!=CampaignEventKind.ContactDiscovered))best=e;
                 }
