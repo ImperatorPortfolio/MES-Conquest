@@ -7,8 +7,6 @@ namespace Conquest
 {
     internal sealed class PlanetaryConquestView : IDisposable
     {
-        private enum Mode { Combined,Political,Terrain,Military }
-        private static readonly string[] Modes={"Combined","Political","Terrain","Military"};
         private static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
         private readonly CampaignData data;
         private readonly SphericalTerritories geometry;
@@ -21,7 +19,6 @@ namespace Conquest
         private readonly Action showVictory;
         private readonly PoliticalMapTexture political;
         private readonly PlanetMapViewport viewport=new PlanetMapViewport();
-        private Mode mode;
         private int selected;
         private bool dragging,selectionInitialized,showIntel=true;
         private Vector2 dragStart,dragOrigin;
@@ -31,7 +28,6 @@ namespace Conquest
             CentreButton=new ConquestRect(.17f,.775f,.16f,.037f),GpsButton=new ConquestRect(.755f,.814f,.20f,.037f),
             VictoryButton=new ConquestRect(.755f,.864f,.20f,.037f),
             IntelButton=new ConquestRect(.755f,.165f,.20f,.039f);
-        private static ConquestRect ModeButton(int i){return new ConquestRect(.045f+i*.17f,.165f,.162f,.039f);}
         private static ConquestRect RegionRow(int i){return new ConquestRect(.755f,.249f+i*.037f,.20f,.034f);}
         public PlanetaryConquestView(CampaignData data,SphericalTerritories geometry,FactionRegistry factions,
             PlanetGeography geography,CampaignVictory victory,HeadquartersStreamer headquarters,
@@ -73,7 +69,6 @@ namespace Conquest
             int wheel=input.DeltaMouseScrollWheelValue();
             if(wheel!=0&&map.Contains(cursor)&&!dragging)viewport.ChangeZoom(Math.Sign(wheel),Local(cursor));
             if(!input.IsNewLeftMousePressed())return;
-            for(int i=0;i<Modes.Length;i++)if(ModeButton(i).Contains(cursor)){mode=(Mode)i;return;}
             if(IntelButton.Contains(cursor)){showIntel=!showIntel;dragging=false;Layout();return;}
             if(showIntel)
                 for(int i=0;i<data.Territories.Count;i++)if(RegionRow(i).Contains(cursor)){selected=i;feedback="";return;}
@@ -96,37 +91,33 @@ namespace Conquest
         }
         public void Draw(ConquestCanvas c)
         {
-            for(int i=0;i<Modes.Length;i++)c.Button(ModeButton(i),Modes[i],(int)mode==i);
+            c.Text("EARTHLIKE  /  TERRITORIAL CONTROL",.045f,.176f,.68f,.84f,Color.White);
             c.Button(IntelButton,showIntel?"Hide intelligence":"Show intelligence",showIntel);
             c.Rect(map,ConquestCanvas.Ink);
-            bool terrain=mode!=Mode.Political;
-            if(terrain&&geography.Ready)
+            if(geography.Ready)
             {
                 var texture=geography.Texture;
                 c.Texture(texture.MaterialId,map,viewport.Crop(texture.Size.X,texture.Size.Y));
             }
-            if(mode!=Mode.Terrain&&political.Ready)
+            if(political.Ready)
                 c.Texture(political.Texture.MaterialId,map,viewport.Crop(PoliticalMapTexture.Width,PoliticalMapTexture.Height));
             using(MyScreenSpace.UsingScissorRectangle(map.Bounds,MyScreenSpaceLayer.BelowHud))
             {
                 DrawGrid(c);
-                if(mode!=Mode.Terrain)
+                for(int i=0;i<data.Territories.Count;i++)
                 {
-                    for(int i=0;i<data.Territories.Count;i++)
+                    var r=data.Territories[i];Vector2 p;
+                    if(viewport.Project(PlanetMapProjection.Coordinates(geometry.Seed(i)),map,out p))
+                        c.MapLabel(r.Id.ToString("00")+" "+(r.CapturedBy!=0?r.CapturedTag:r.FactionId==0?"Unassigned":r.AssignedTag),
+                            p,.14f,i==selected?ConquestCanvas.Gold:Color.White);
+                    if(r.HasHeadquarters)
                     {
-                        var r=data.Territories[i];Vector2 p;
-                        if(viewport.Project(PlanetMapProjection.Coordinates(geometry.Seed(i)),map,out p))
-                            c.MapLabel(r.Id.ToString("00")+" "+(r.CapturedBy!=0?r.CapturedTag:r.AssignedTag),
-                                p,.14f,i==selected?ConquestCanvas.Gold:Color.White);
-                        if((mode==Mode.Military||mode==Mode.Combined||i==selected)&&r.HasHeadquarters)
+                        Vector3D d=r.Headquarters()-new Vector3D(data.CentreX,data.CentreY,data.CentreZ);
+                        if(viewport.Project(PlanetMapProjection.Coordinates(d),map,out p))
                         {
-                            Vector3D d=r.Headquarters()-new Vector3D(data.CentreX,data.CentreY,data.CentreZ);
-                            if(viewport.Project(PlanetMapProjection.Coordinates(d),map,out p))
-                            {
-                                Color color=FactionRegistry.PoliticalColor(factions.Relationship(r));
-                                c.Marker(p,5,color,i==selected);
-                                c.MapLabel("HQ "+r.Id.ToString("00"),new Vector2(p.X+.008f,p.Y-.009f),.10f,i==selected?ConquestCanvas.Gold:Color.White);
-                            }
+                            Color color=FactionRegistry.PoliticalColor(factions.Relationship(r));
+                            c.Marker(p,5,color,i==selected);
+                            c.MapLabel("HQ "+r.Id.ToString("00"),new Vector2(p.X+.008f,p.Y-.009f),.10f,i==selected?ConquestCanvas.Gold:Color.White);
                         }
                     }
                 }
@@ -140,8 +131,8 @@ namespace Conquest
             // Keep the map and its quiet caption together; no separate dashboard cards.
             float footerWidth=showIntel ? .68f : .91f;
             float captionY=map.Y+map.H+.006f;
-            c.Text(terrain?geography.Status:"Political ownership",map.X,captionY,map.W*.54f,.60f,ConquestCanvas.Muted);
-            c.Text(mode==Mode.Terrain?"":political.Status,map.X+map.W*.56f,captionY,map.W*.44f,.60f,ConquestCanvas.Muted);
+            c.Text(geography.Status,map.X,captionY,map.W*.54f,.60f,ConquestCanvas.Muted);
+            c.Text(political.Status,map.X+map.W*.56f,captionY,map.W*.44f,.60f,ConquestCanvas.Muted);
             c.Button(ResetButton,"Reset map");c.Button(CentreButton,"Centre on player",false,playerDirection().LengthSquared()>0);
             c.Text(viewport.Zoom+"x   /   Wheel zoom   /   RMB pan",.35f,.785f,footerWidth-.305f,.61f,ConquestCanvas.Muted);
             c.Rect(new ConquestRect(.045f,.821f,footerWidth,.001f),ConquestCanvas.Hairline);
