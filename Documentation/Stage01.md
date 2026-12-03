@@ -45,7 +45,7 @@ All sampled arc points tie their two owners and are not dominated by a third see
 1. Enable local mod in offline EarthLike world, Economy on. Confirm [MES-Conquest] LOAD DATA, BEFORE START, FIRST UPDATE and READY in SpaceEngineers.log. Check green startup notice.
 2. Ctrl+Shift+F10: report eight regions, actual faction counts, assigned count, HQ count and shortfalls. Inspect log REGION records for unique IDs and one primary faction if hostiles exist.
 3. Ctrl+Shift+F9: native map draws and Escape closes. Map first-draw log present.
-4. /cq border: copy GPS string from log into GPS tab. Approach from both sides in a rover and aircraft. At <=3 km and near ground the translucent wall should be visible. Check quads count and no renderer failure. Ctrl+Shift+F8 hides/restores wall.
+4. /cq border: confirm CQ Nearest border appears in the GPS tab and on the HUD without copying coordinates. Run the command again from another location; the same waypoint should move, without duplicates. Approach from both sides in a rover and aircraft. At <=3 km and near ground the translucent wall should be visible. Check quads count and no renderer failure. Ctrl+Shift+F8 hides/restores wall.
 5. Cross border: notification matches the map. No collision. Verify different relationship colors. Inspect mountainous terrain and junctions for gaps.
 6. Save/reload: compare REGION records, identical political boundaries and HQ plans. No regeneration. Confirm FPS and simulation speed against baseline.
 7. Record any compile errors, missing factions, unsurveyed HQs or material errors. Do not advance to physical HQ spawning until this foundation passes.

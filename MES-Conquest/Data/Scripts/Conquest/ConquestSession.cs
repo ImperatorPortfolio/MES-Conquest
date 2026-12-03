@@ -209,14 +209,50 @@ namespace Conquest
 
         private void MarkNearestBorder()
         {
+            if (!ready) { Diagnostics(); return; }
             Vector3D d = PlayerDirection();
-            if (!ready || d.LengthSquared() < 1) { Say("Enter Earth territory first."); return; }
+            if (d.LengthSquared() < 1) { Say("Enter Earth territory first."); return; }
+            var player = MyAPIGateway.Session.Player;
+            var collection = MyAPIGateway.Session.GPS;
+            if (player == null || collection == null)
+            { Say("GPS service unavailable."); return; }
+
             Vector3D near = geometry.NearestBorder(Vector3D.Normalize(d));
             Vector3D point = planet.Surface(near) + near * 10;
-            // Paste a GPS string into the game's GPS tab; no hostile HQ coordinates are revealed.
-            string gps = "GPS:CQ Nearest border:" + point.X.ToString("F2", Inv) + ":" +
-                point.Y.ToString("F2", Inv) + ":" + point.Z.ToString("F2", Inv) + ":";
-            Say(gps); Log(gps);
+            const string name = "CQ Nearest border";
+            const string description = "MES-Conquest border survey waypoint";
+            long playerId = player.IdentityId;
+            var existing = collection.GetGpsList(playerId);
+            VRage.Game.ModAPI.IMyGps marker = null;
+            foreach (var gps in existing)
+            {
+                if (gps.Name == name && gps.Description == description)
+                {
+                    if (marker == null) marker = gps;
+                    else collection.RemoveGps(playerId, gps.Hash);
+                }
+            }
+
+            if (marker == null)
+            {
+                marker = collection.Create(name, description, point, true, false);
+                collection.AddGps(playerId, marker);
+            }
+            else
+            {
+                // ModifyGps requires the original hash; do not call UpdateHash.
+                marker.Coords = point;
+                marker.ShowOnHud = true;
+                marker.DiscardAt = null;
+                collection.ModifyGps(playerId, marker);
+            }
+
+            double distance = Vector3D.Distance(player.GetPosition(), point);
+            string message = "Border GPS requested: " + name + " | " +
+                (distance / 1000).ToString("F2", Inv) + " km. Check HUD or GPS tab.";
+            Say(message);
+            Log(message + " | " + marker.ToString());
+            MyAPIGateway.Utilities.ShowNotification(message, 5000, "White");
         }
 
         private void Diagnostics()

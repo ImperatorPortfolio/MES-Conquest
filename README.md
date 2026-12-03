@@ -10,7 +10,7 @@ With the game closed, pull from main inside %APPDATA%/SpaceEngineers/Mods. In th
 - Ctrl+Shift+F9 or /cq: open native political map.
 - Ctrl+Shift+F8 or /cq walls: toggle world-space border walls.
 - Ctrl+Shift+F10 or /cq diag: independent text diagnostics.
-- /cq border: print a GPS string to the nearest mathematical border in chat and the log. Paste it into the GPS tab using New from Clipboard. This is a test navigation command, not an HQ reveal.
+- /cq border: create or update a persistent HUD-visible GPS waypoint named CQ Nearest border at the nearest mathematical border. Chat and log report the distance. This is a test navigation command, not an HQ reveal.
 - !cq is an alternate prefix.
 
 ## Scope
