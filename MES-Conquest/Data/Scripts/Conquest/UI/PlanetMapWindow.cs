@@ -86,7 +86,7 @@ namespace Conquest
             }
             Rect(.035f, .045f, .93f, .91f, new Color(12, 21, 30));
             Text("CONQUEST / EARTHLIKE", .06f, .065f, .88f, 1.15f, Color.White);
-            Text("POLITICAL MAP   |   8 REGIONS   |   HQ locations surveyed, not spawned", .06f, .115f, .88f, .68f, new Color(174, 192, 204));
+            Text("POLITICAL MAP   |   8 REGIONS   |   HQ proximity streaming", .06f, .115f, .88f, .68f, new Color(174, 192, 204));
             foreach (Run run in runs)
                 Rect(X + W * run.X / Width, Y + H * run.Y / Height, W * run.Length / Width, H / Height,
                     FactionRegistry.PoliticalColor(factions.Relationship(data.Territories[run.Territory])) * .82f);
@@ -111,7 +111,10 @@ namespace Conquest
                 float x = .06f + (i / 4) * .45f, y = .76f + (i % 4) * .038f;
                 Color c = FactionRegistry.PoliticalColor(factions.Relationship(r));
                 Rect(x, y + .004f, .015f, .019f, c);
-                string hq = r.CapturedBy != 0 ? " / CAPTURED" : r.HasHeadquarters ? (r.StrategicHeadquarters ? " / STRATEGIC HQ" : " / HQ planned") : " / HQ unavailable";
+                string hq = r.CapturedBy != 0 ? " / CAPTURED" :
+                    r.HasHeadquarters ? (r.StrategicHeadquarters ? " / STRATEGIC HQ" : " / HQ planned") :
+                    r.FactionId == 0 ? " / No HQ" :
+                    HeadquartersPlanner.CanSurvey(r) ? " / HQ survey pending" : " / HQ recovery blocked";
                 Text(r.Id.ToString("00") + " " + factions.Label(r) + hq, x + .022f, y, .41f, .61f, Color.White);
             }
         }

@@ -34,7 +34,8 @@ namespace Conquest
 
         public string Status(TerritoryRecord r)
         {
-            if (!r.HasHeadquarters) return r.FactionId == 0 ? "Unassigned" : "No surveyed site";
+            if (!r.HasHeadquarters) return r.FactionId == 0 ? "Unassigned" :
+                HeadquartersPlanner.CanSurvey(r) ? "Survey pending (attempts=" + r.HqSurveyAttempts + ")" : "HQ recovery blocked: existing state";
             if (r.CapturedBy != 0) return "Captured / persistent player property";
             if (r.CapturePendingBy != 0) return "Capture ownership pending";
             if (r.CoreInstallFailed) return "Capture core installation failed; see log";
@@ -60,43 +61,6 @@ namespace Conquest
             }
             return active + " active/" + pending + " pending/" + retained + " retained/" + blocked + " blocked" +
                 " | ViewDistance=" + (viewDistance > 0 ? viewDistance.ToString(CultureInfo.InvariantCulture) + " m" : "unavailable");
-        }
-
-        private struct Prefab
-        {
-            public string Name;
-            public int MinY, HalfWidth;
-            public Prefab(string name, int minY, int halfWidth)
-            { Name = name; MinY = minY; HalfWidth = halfWidth; }
-        }
-
-        // Vanilla reference archive: static single large grids, +Y local up.
-        // Width is a conservative radial footprint around grid origin, metres.
-        private static Prefab Select(IMyFaction f, string saved)
-        {
-            var builder = new Prefab("P3_ManufacturingFacility", -2, 36);
-            var miner = new Prefab("P6_OreProcessingFacility", -3, 39);
-            var trader = new Prefab("P9_RegionalHeadquarters", -4, 43);
-            var military = new Prefab("P12_MilitaryWatchtower", -2, 46);
-            var pirate = new Prefab("P15_PirateStronghold", -4, 49);
-            if (!string.IsNullOrEmpty(saved))
-            {
-                foreach (var p in new[] { builder, miner, trader, military, pirate })
-                    if (p.Name == saved) return p;
-                throw new InvalidOperationException("Unknown saved HQ prefab " + saved);
-            }
-            // Factorum has no verified surface HQ in the supplied catalogue.
-            // Use the vanilla military station as its temporary exploration proxy.
-            if (f.Tag == "FCTM") return military;
-            switch (f.FactionType.ToString())
-            {
-                case "Builder": return builder;
-                case "Miner": return miner;
-                case "Trader": return trader;
-                case "Military": return military;
-                case "Pirate": return pirate;
-                default: return f.Tag == "SPRT" ? pirate : military;
-            }
         }
 
         public void Update(Vector3D player, Vector3D observer)
@@ -294,25 +258,14 @@ namespace Conquest
             var faction = MyAPIGateway.Session.Factions.TryGetFactionById(r.FactionId);
             if (faction == null || faction.FounderId == 0 || !faction.IsEveryoneNpc())
             { Block(r, "assigned NPC faction unavailable"); return; }
-            Prefab prefab = Select(faction, r.HqPrefab);
+            HeadquartersSite.Prefab prefab = HeadquartersSite.Select(faction, r.HqPrefab);
             if (MyDefinitionManager.Static.GetPrefabDefinition(prefab.Name) == null)
             { Block(r, "native prefab missing: " + prefab.Name); return; }
             Vector3D site = r.Headquarters();
-            Vector3D up = Vector3D.Normalize(site - planet.Centre);
-            Vector3D forward = Vector3D.Normalize(Vector3D.Cross(Math.Abs(up.Y) < .9 ? Vector3D.Up : Vector3D.Right, up));
-            Vector3D right = Vector3D.Normalize(Vector3D.Cross(forward, up));
-            double radius = (site - planet.Centre).Length(), min = double.MaxValue, max = double.MinValue;
-            // Resurvey the larger prefab footprint at the existing GPS, never move the plan.
-            for (int x = -2; x <= 2; x++)
-            for (int z = -2; z <= 2; z++)
-            {
-                Vector3D offset = (right * x + forward * z) * (prefab.HalfWidth / 2.0);
-                Vector3D d = Vector3D.Normalize(up + offset / radius);
-                Vector3D surface = planet.Surface(d);
-                double height = Vector3D.Dot(surface - site, up);
-                min = Math.Min(min, height); max = Math.Max(max, height);
-            }
-            if (max - min > 6)
+            Vector3D up, forward;
+            double min, max;
+            HeadquartersSite.Measure(planet, site, prefab, out up, out forward, out min, out max);
+            if (max - min > HeadquartersSite.MaxVariation)
             { Block(r, "prefab terrain varies " + (max - min).ToString("F1", CultureInfo.InvariantCulture) + " m; site needs resurvey"); return; }
             var nearby = new HashSet<IMyEntity>();
             var exclusion = new BoundingSphereD(site, 150);

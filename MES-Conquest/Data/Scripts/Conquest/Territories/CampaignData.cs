@@ -19,6 +19,7 @@ namespace Conquest
         public string AssignedTag = "";
         public bool PrimaryEnemy, StrategicHeadquarters, HasHeadquarters;
         public double HqX, HqY, HqZ;
+        public long HqSurveyAttempts; // Additive cursor for resumable missing-site surveys.
         // Additive fields: older Stage 01 saves default to dormant.
         public string HqPrefab = "";
         public long HqGridId;
