@@ -8,10 +8,11 @@ With the game closed, pull from main inside %APPDATA%/SpaceEngineers/Mods. In th
 
 ## Controls
 - Ctrl+Shift+Q or /cq: open native political map.
-- Ctrl+Shift+F8 or /cq walls: toggle world-space border walls.
-- Ctrl+Shift+F10 or /cq diag: independent text diagnostics.
+- Controls tab: toggle world-space borders, mark current/all HQs, clear HQ waypoints, mark nearest border.
+- Administrators see a separate section with live diagnostics, log export and safe missing-HQ resurvey. /cq diag and /cq resurvey require native administrator permission.
+- /cq walls: optional chat equivalent.
 - /cq border: create or update a persistent HUD-visible GPS waypoint named CQ Nearest border at the nearest mathematical border. Chat and log report the distance. This is a test navigation command, not an HQ reveal.
-- Ctrl+Shift+F7 or /cq hq: show the current territory's surveyed HQ location as a native GPS marker.
+- /cq hq: optional chat equivalent for the current territory HQ GPS.
 - /cq hq 04: show a specified region's HQ (01-08); works from outside Earth too if the campaign is ready.
 - /cq hqs: create/update GPS markers for every surveyed HQ; report pending surveys, unassigned regions and protected recovery blockers.
 - /cq resurvey: resume missing-site surveys without resetting progress, ownership or existing HQ positions.

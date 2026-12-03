@@ -178,8 +178,8 @@ namespace Conquest
             foreach (var r in data.Territories)
                 Log("REGION " + r.Id + " | " + factions.Label(r) + " | " + factions.Relationship(r) +
                     " | HQ=" + r.HasHeadquarters + " | PRIMARY=" + r.PrimaryEnemy + " | STRATEGIC=" + r.StrategicHeadquarters);
-            MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+Q map | /cq border for test GPS", 8000, "Green");
-            Say("Earth ready. " + factions.Shortfall() + ". /cq diag for health.");
+            MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+Q | Controls tab", 8000, "Green");
+            Say("Earth ready. " + factions.Shortfall() + ". Open the conquest window for controls.");
             EvaluateVictory();
         }
 
@@ -214,13 +214,6 @@ namespace Conquest
                 MyAPIGateway.Session == null || MyAPIGateway.Session.Player == null) return;
             if (!MyAPIGateway.Input.IsAnyCtrlKeyPressed() || !MyAPIGateway.Input.IsAnyShiftKeyPressed()) return;
             if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.Q)) RequestMap();
-            else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F10)) Diagnostics();
-            else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F8)) ToggleBorders();
-            else if (MyAPIGateway.Input.IsNewKeyPressed(MyKeys.F7))
-            {
-                try { MarkHeadquarters(null); }
-                catch (Exception ex) { Log("HQ HOTKEY FAILED " + ex); Say("HQ GPS failed: " + ex.Message); }
-            }
         }
 
         private void Chat(string message, ref bool send)
@@ -256,13 +249,9 @@ namespace Conquest
                         ListHeadquarters(); break;
                     case "resurvey":
                         if (args.Length != 2) { Say("Usage: /cq resurvey"); break; }
-                        if (!ready) { Diagnostics(); break; }
-                        planner = new HeadquartersPlanner(planet, geometry, data.Territories, Log, Say);
-                        if (planner.Complete)
-                        { planner = null; Say("No eligible missing HQs to survey. Existing HQs and captures are unchanged."); }
-                        else Say("HQ survey resumed from saved progress. Existing HQs and captures are unchanged.");
-                        break;
-                    default: Say("/cq map | diag | walls | border | hq [01-08|clear] | hqs | resurvey | victory. Ctrl+Shift+F7 HQ, F8 walls, Q map, F10 diag."); break;
+                        ResurveyHeadquarters(); break;
+                    default: Say("Ctrl+Shift+Q: conquest window, Controls tab. /cq map | walls | border | hq [01-08|clear] | hqs | victory" +
+                        (CanAdmin() ? " | diag | resurvey (admin)." : ".")); break;
                 }
             }
             catch (Exception ex) { Log("COMMAND FAILED " + ex); Say("Command failed: " + ex.Message); }
@@ -285,7 +274,8 @@ namespace Conquest
             try
             {
                 if (window == null) window = new ConquestWindow(data, geometry, factions, geography, victory,
-                    headquarters, PlayerDirection, r => SetHeadquartersWaypoint(r, false), () => requestedVictory = true);
+                    headquarters, PlayerDirection, r => SetHeadquartersWaypoint(r, false), () => requestedVictory = true,
+                    new ConquestControlsView(CanAdmin, () => borderEnabled, ExecuteControl, AdminDiagnostics));
                 // The focused screen advances the same map producer even while the world is paused.
                 window.PausesGameInSinglePlayer = true;
                 window.Open();
@@ -301,32 +291,78 @@ namespace Conquest
             return planet.Contains(p) ? p - planet.Centre : Vector3D.Zero;
         }
 
-        private void ToggleBorders()
+        // Authoritative native permission check, not spectator mode or a UI checkbox.
+        private bool CanAdmin()
+        {
+            var session = MyAPIGateway.Session;
+            return session != null && session.Player != null && session.IsUserAdmin(session.Player.SteamUserId);
+        }
+
+        private string ExecuteControl(ConquestControl action)
+        {
+            try
+            {
+                if (!ready) return "Campaign is not ready.";
+                switch (action)
+                {
+                    case ConquestControl.CurrentHQ: return MarkHeadquarters(null);
+                    case ConquestControl.AllHQs: return ListHeadquarters();
+                    case ConquestControl.ClearHQs: return ClearHeadquartersWaypoints();
+                    case ConquestControl.Borders: return ToggleBorders();
+                    case ConquestControl.BorderGPS: return MarkNearestBorder();
+                    case ConquestControl.Diagnostics:
+                        if (!CanAdmin()) return "Administrator permission required.";
+                        Diagnostics(); return "Diagnostics written to chat and log.";
+                    case ConquestControl.Resurvey: return ResurveyHeadquarters();
+                    default: return "Unknown control.";
+                }
+            }
+            catch (Exception ex) { Log("CONTROL FAILED " + ex); return "Action failed; see log."; }
+        }
+
+        private string ResurveyHeadquarters()
+        {
+            string message;
+            if (!CanAdmin()) message = "Administrator permission required.";
+            else if (!ready) message = "Campaign is not ready.";
+            else
+            {
+                planner = new HeadquartersPlanner(planet, geometry, data.Territories, Log, Say);
+                if (planner.Complete)
+                { planner = null; message = "No eligible missing HQs to survey."; }
+                else message = "HQ survey resumed. Existing HQs and captures are unchanged.";
+            }
+            Say(message); Log(message); return message;
+        }
+
+        private string ToggleBorders()
         {
             borderEnabled = !borderEnabled;
             if (renderer != null) { renderer.Enabled = borderEnabled; renderer.Clear(); }
-            Say("Border walls " + (borderEnabled ? "enabled" : "disabled"));
+            string message = "Border walls " + (borderEnabled ? "enabled" : "disabled");
+            Say(message); return message;
         }
 
-        private void MarkNearestBorder()
+        private string MarkNearestBorder()
         {
-            if (!ready) { Diagnostics(); return; }
+            if (!ready) { Diagnostics(); return "Campaign is not ready."; }
             Vector3D d = PlayerDirection();
-            if (d.LengthSquared() < 1) { Say("Enter Earth territory first."); return; }
+            if (d.LengthSquared() < 1) { Say("Enter Earth territory first."); return "Enter Earth territory first."; }
             Vector3D near = geometry.NearestBorder(Vector3D.Normalize(d));
             Vector3D point = planet.Surface(near) + near * 10;
-            SetSurveyWaypoint("CQ Nearest border", "MES-Conquest border survey waypoint", point, null);
+            return SetSurveyWaypoint("CQ Nearest border", "MES-Conquest border survey waypoint", point, null)
+                ? "Nearest border GPS requested." : "GPS rejected; check log.";
         }
 
-        private void MarkHeadquarters(string region)
+        private string MarkHeadquarters(string region)
         {
-            if (!ready) { Diagnostics(); return; }
+            if (!ready) { Diagnostics(); return "Campaign is not ready."; }
             int index;
             if (region == null)
             {
                 Vector3D direction = PlayerDirection();
                 if (direction.LengthSquared() < 1)
-                { Say("Enter Earth territory or specify /cq hq 01-08."); return; }
+                { const string message = "Enter Earth territory or select a region."; Say(message); return message; }
                 index = geometry.Classify(direction);
             }
             else
@@ -334,7 +370,7 @@ namespace Conquest
                 int id;
                 if (!int.TryParse(region, NumberStyles.None, Inv, out id) ||
                     id < 1 || id > data.Territories.Count)
-                { Say("Usage: /cq hq [01-08|clear]"); return; }
+                { const string message = "Usage: /cq hq [01-08|clear]"; Say(message); return message; }
                 index = id - 1;
             }
 
@@ -342,14 +378,14 @@ namespace Conquest
             string idText = record.Id.ToString("00", Inv);
             if (!record.HasHeadquarters)
             {
-                Say("Region " + idText + " | " + factions.Label(record) +
+                string message = "Region " + idText + " | " + factions.Label(record) +
                     (record.FactionId == 0 ? " | Unassigned; no HQ planned." :
-                    HeadquartersPlanner.CanSurvey(record) ? " | HQ survey pending; /cq hqs after site ready." :
-                    " | HQ recovery blocked by existing state; see log."));
-                return;
+                    HeadquartersPlanner.CanSurvey(record) ? " | HQ survey pending." :
+                    " | HQ recovery blocked by existing state; see log.");
+                Say(message); return message;
             }
 
-            SetHeadquartersWaypoint(record, true);
+            return SetHeadquartersWaypoint(record, true) ? "HQ " + idText + " GPS requested." : "GPS rejected; check log.";
         }
 
         private bool SetHeadquartersWaypoint(TerritoryRecord record, bool announce, bool existingOnly = false)
@@ -361,9 +397,9 @@ namespace Conquest
                 FactionRegistry.PoliticalColor(factions.Relationship(record)), announce, existingOnly);
         }
 
-        private void ListHeadquarters()
+        private string ListHeadquarters()
         {
-            if (!ready) { Diagnostics(); return; }
+            if (!ready) { Diagnostics(); return "Campaign is not ready."; }
             int requested = 0, unassigned = 0, pending = 0, blocked = 0, rejected = 0;
             foreach (var record in data.Territories)
             {
@@ -384,14 +420,15 @@ namespace Conquest
                 " | GPS rejected: " + rejected + ". See GPS tab; /cq hq clear removes HQ markers.";
             Say(message); Log(message);
             MyAPIGateway.Utilities.ShowNotification(message, 6000, "White");
+            return message;
         }
 
-        private void ClearHeadquartersWaypoints()
+        private string ClearHeadquartersWaypoints()
         {
             var player = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.Player;
             var collection = MyAPIGateway.Session == null ? null : MyAPIGateway.Session.GPS;
             if (player == null || collection == null)
-            { Say("GPS service unavailable."); return; }
+            { Say("GPS service unavailable."); return "GPS service unavailable."; }
 
             int count = 0;
             foreach (var gps in collection.GetGpsList(player.IdentityId))
@@ -407,7 +444,7 @@ namespace Conquest
                 count++;
             }
             string message = "HQ GPS removal requested for " + count + " marker(s).";
-            Say(message); Log(message);
+            Say(message); Log(message); return message;
         }
 
         // Common owner-scoped GPS registration for both border and HQ surveys.
@@ -473,8 +510,9 @@ namespace Conquest
             return true;
         }
 
-        private void Diagnostics()
+        private string[] AdminDiagnostics()
         {
+            if (!CanAdmin()) return new string[0];
             int assigned = 0, hqs = 0, strategic = 0, captured = 0, cores = 0, coreErrors = 0, pendingCaptures = 0;
             if (data != null && data.Territories != null)
                 foreach (var r in data.Territories)
@@ -495,8 +533,16 @@ namespace Conquest
                 " | map failed=" + mapFailed + " | map drawn=" + (window != null && window.HasDrawn) +
                 " | geography=" + (geography == null ? "waiting" : geography.Status) +
                 " | victory=" + (data == null ? "waiting" : data.VictoryAchieved ? "COMPLETE" : "active");
-            Log("HEALTH " + text + " | " + render);
-            Say(text); Say(render); Say(factions.Shortfall());
+            return new[] { text, render, factions.Shortfall() };
+        }
+
+        private void Diagnostics()
+        {
+            if (!CanAdmin()) { Say("Campaign state: " + state + " | Full diagnostics require administrator permission."); return; }
+            string[] lines = AdminDiagnostics();
+            if (lines.Length == 0) return;
+            Log("HEALTH " + lines[0] + " | " + lines[1]);
+            foreach (string line in lines) Say(line);
         }
 
         public override void Draw()
