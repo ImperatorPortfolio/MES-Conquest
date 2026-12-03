@@ -13,7 +13,6 @@ namespace Conquest
     // Single-player exploration streaming. It never adopts or deletes an unrelated grid.
     internal sealed class HeadquartersStreamer
     {
-        private const double SpawnRange = 3000, UnloadRange = 5000;
         private readonly CampaignData data;
         private readonly EarthPlanet planet;
         private readonly Action<string> log, say;
@@ -22,7 +21,7 @@ namespace Conquest
         private readonly List<IMyCubeGrid> group = new List<IMyCubeGrid>();
         private bool stopped;
         private TerritoryRecord inFlight;
-        private int tick, deadline;
+        private int tick, deadline, viewDistance = -1;
 
         public HeadquartersStreamer(CampaignData data, EarthPlanet planet, Action<string> log, Action<string> say)
         {
@@ -56,7 +55,8 @@ namespace Conquest
                 if (r.HqProtected) retained++;
                 if (r.HqBlocked) blocked++;
             }
-            return active + " active/" + pending + " pending/" + retained + " retained/" + blocked + " blocked";
+            return active + " active/" + pending + " pending/" + retained + " retained/" + blocked + " blocked" +
+                " | ViewDistance=" + (viewDistance > 0 ? viewDistance.ToString(CultureInfo.InvariantCulture) + " m" : "unavailable");
         }
 
         private struct Prefab
@@ -106,6 +106,17 @@ namespace Conquest
                 inFlight = null;
                 Block(timedOut, "spawn callback timed out; automatic retry blocked");
             }
+            // Offline worlds use the native world view distance. One value for
+            // both transitions; no separate mod distance or spatial hysteresis.
+            var settings = MyAPIGateway.Session.SessionSettings;
+            int range = settings == null ? 0 : settings.ViewDistance;
+            if (viewDistance != range)
+            {
+                viewDistance = range;
+                log(range > 0 ? "HQ streaming ViewDistance=" + range + " m (load and unload)" :
+                    "HQ streaming paused: native ViewDistance unavailable or invalid");
+            }
+            if (range <= 0) return;
             foreach (var r in data.Territories)
             {
                 if (!r.HasHeadquarters) continue;
@@ -141,7 +152,7 @@ namespace Conquest
                         log("HQ " + r.Id + " unexpectedly missing; automatic respawn blocked.");
                         continue;
                     }
-                    if (distance <= UnloadRange)
+                    if (distance <= range)
                     {
                         waitReasons.Remove(r.Id);
                         continue;
@@ -177,7 +188,7 @@ namespace Conquest
                         grid.Close();
                         log("HQ " + r.Id + " UNLOAD REQUEST grid=" + grid.EntityId +
                             " observer distance=" + distance.ToString("F0", CultureInfo.InvariantCulture) +
-                            " snapshot blocks=" + check.CubeBlocks.Count);
+                            " view distance=" + range + " m snapshot blocks=" + check.CubeBlocks.Count);
                         return; // Bound snapshot/close work to one station per update.
                     }
                     catch (Exception ex)
@@ -189,7 +200,7 @@ namespace Conquest
                     }
                     continue;
                 }
-                if (r.HqBlocked || r.HqProtected || r.HqSpawnPending || inFlight != null || distance > SpawnRange) continue;
+                if (r.HqBlocked || r.HqProtected || r.HqSpawnPending || inFlight != null || distance > range) continue;
                 int next;
                 if (retry.TryGetValue(r.Id, out next) && tick < next) continue;
                 retry[r.Id] = tick + 30;
