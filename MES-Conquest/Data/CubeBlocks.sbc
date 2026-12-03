@@ -1,0 +1,222 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+	<Components>
+	<Component>
+            <Id>
+                <TypeId>Component</TypeId>
+                <SubtypeId>DarkMatterCoreKey</SubtypeId>
+            </Id>
+            <DisplayName>Dark Matter Core Key</DisplayName>
+            <Icon>textures\darth_biomech\GUI\DarkMatterCoreKey.dds</Icon>
+			<!-- <Icon>Textures\GUI\Icons\component\BatteryComponent.dds</Icon> -->
+            <Size>
+                <X>0.5</X>
+                <Y>0.3</Y>
+                <Z>0.3</Z>
+            </Size>
+            <Mass>25</Mass>
+            <Volume>40</Volume>
+            <Model>Models\darth_biomech\DarkMatterCoreKey.mwm</Model>
+            <PhysicalMaterial>Metal</PhysicalMaterial>
+            <MaxIntegrity>5</MaxIntegrity>
+            <DropProbability>1</DropProbability>
+            <Health>100</Health>
+    </Component>
+	</Components>
+	
+	<CategoryClasses>
+        <Category xsi:type="MyObjectBuilder_GuiBlockCategoryDefinition">
+            <Id>
+                <TypeId>GuiBlockCategoryDefinition</TypeId>
+                <SubtypeId/>
+            </Id>
+            <DisplayName>Dark Matter</DisplayName>
+            <Name>DarkMatter</Name>
+            <ItemIds>
+                <string>BatteryBlock/AdminLargeBlockBatteryBlock</string>
+				<string>BatteryBlock/AdminSmallBlockBatteryBlock</string>
+				<string>BatteryBlock/AdminSmallBlockSmallBatteryBlock</string>
+            </ItemIds>
+        </Category>
+    </CategoryClasses>
+	
+	<Blueprints>
+      <Blueprint>
+            <Id>
+                <TypeId>BlueprintDefinition</TypeId>
+                <SubtypeId>DarkMatterCoreKey</SubtypeId>
+            </Id>
+            <DisplayName>Dark Matter Core Key</DisplayName>
+            <Icon>textures\darth_biomech\GUI\DarkMatterCoreKey.dds</Icon>
+            <Prerequisites>
+                <Item Amount="1" TypeId="Component" SubtypeId="DarkMatterCoreKey" />
+            </Prerequisites>
+            <Result Amount="1" TypeId="Component" SubtypeId="DarkMatterCoreKey" />
+            <BaseProductionTimeInSeconds>99999</BaseProductionTimeInSeconds>
+        </Blueprint>
+    </Blueprints>
+
+    <CubeBlocks>
+		<Definition xsi:type="MyObjectBuilder_BatteryBlockDefinition">
+            <Id>
+                <TypeId>BatteryBlock</TypeId>
+                <SubtypeId>AdminLargeBlockBatteryBlock</SubtypeId>
+            </Id>
+            <DisplayName>Dark Matter Core</DisplayName>
+            <Icon>textures\darth_biomech\GUI\DarkMatterCoreL.dds</Icon>
+            <Description>Dark Matter Core Large</Description>
+            <CubeSize>Large</CubeSize>
+            <BlockTopology>TriangleMesh</BlockTopology>
+            <Size x="1" y="1" z="1" />
+            <ModelOffset x="0" y="0" z="0" />
+            <!-- <Model>Models\Cubes\Large\BatteryLarge.mwm</Model> -->
+			<Model>models\darth_biomech\AI_core.mwm</Model>
+            <Components>
+                <Component Subtype="SteelPlate" Count="100" />
+                <Component Subtype="Computer" Count="500" />
+				<Component Subtype="Detector" Count="600" />
+				<Component Subtype="GravityGenerator" Count="20" />
+				<Component Subtype="Superconductor" Count="500" />
+				<Component Subtype="MetalGrid" Count="150" />
+				<!--<Component Subtype="" Count="125" />-->
+                <Component Subtype="DarkMatterCoreKey" Count="5">
+                    <DeconstructId>
+                        <TypeId>Ore</TypeId>
+                        <SubtypeId>Scrap</SubtypeId>
+                    </DeconstructId>
+                </Component>
+                <Component Subtype="SteelPlate" Count="100" />
+            </Components>
+            <CriticalComponent Subtype="DarkMatterCoreKey" Index="0" />
+			<MountPoints>
+			<MountPoint Side="Front" StartX="0" StartY="0" EndX="1" EndY="1" />
+			<MountPoint Side="Back" StartX="0" StartY="0" EndX="1" EndY="1" />
+			<MountPoint Side="Top" StartX="0" StartY="0" EndX="1" EndY="1" />
+			<MountPoint Side="Bottom" StartX="0" StartY="0" EndX="1" EndY="1" />
+			<MountPoint Side="Left" StartX="0" StartY="0" EndX="1" EndY="1" />
+			<MountPoint Side="Right" StartX="0" StartY="0" EndX="1" EndY="1" />
+			</MountPoints>
+			<PhysicsOption>Box</PhysicsOption>
+			<BuildProgressModels>
+			<Model BuildPercentUpperBound="0.24" File="models\Darth_Biomech\ai_core_progress_01.mwm" />
+			<Model BuildPercentUpperBound="0.40" File="models\Darth_Biomech\ai_core_progress_02.mwm" />
+			<Model BuildPercentUpperBound="0.50" File="models\Darth_Biomech\ai_core_progress_03.mwm" />
+			<Model BuildPercentUpperBound="0.82" File="models\Darth_Biomech\ai_core_progress_04.mwm" />
+			<Model BuildPercentUpperBound="0.85" File="models\Darth_Biomech\ai_core_progress_05.mwm" />
+			<Model BuildPercentUpperBound="1.00" File="models\Darth_Biomech\ai_core_progress_06.mwm" />
+			</BuildProgressModels>
+            <BlockPairName>AdminBatteryBlock</BlockPairName>
+            <EdgeType>Light</EdgeType>
+			<DisassembleRatio>20</DisassembleRatio>
+            <BuildTimeSeconds>60</BuildTimeSeconds>
+
+            <ResourceSourceGroup>Battery</ResourceSourceGroup>
+            <MaxPowerOutput>10000</MaxPowerOutput>
+            <ResourceSinkGroup>BatteryBlock</ResourceSinkGroup>
+            <RequiredPowerInput>0</RequiredPowerInput>
+			<AdaptibleInput>true</AdaptibleInput>
+            <MaxStoredPower>1000000000</MaxStoredPower>
+            <InitialStoredPowerRatio>1000000000</InitialStoredPowerRatio>
+            <RechargeMultiplier>1000000000</RechargeMultiplier>
+
+            <InventorySize>
+                <X>1</X>
+                <Y>1</Y>
+                <Z>1</Z>
+            </InventorySize>
+            <Public>true</Public>
+            <DamageEffectName>Damage_Electrical_Damaged</DamageEffectName>
+            <DamagedSound>ParticleElectrical</DamagedSound>
+            <EmissiveColorPreset>Extended</EmissiveColorPreset>
+            <DestroyEffect>BlockDestroyedExplosion_Large</DestroyEffect>
+            <DestroySound>WepSmallWarheadExpl</DestroySound>
+            <PCU>35000</PCU>
+            <IsAirTight>true</IsAirTight>
+            <MirroringZ>Y</MirroringZ>
+            <MirroringY>Z</MirroringY>
+            <TargetingGroups>
+                <string>PowerSystems</string>
+            </TargetingGroups>
+        </Definition>
+		
+        <Definition xsi:type="MyObjectBuilder_BatteryBlockDefinition">
+            <Id>
+                <TypeId>BatteryBlock</TypeId>
+                <SubtypeId>AdminSmallBlockSmallBatteryBlock</SubtypeId>
+            </Id>
+            <DisplayName>Dark Matter Core</DisplayName>
+            <Icon>textures\darth_biomech\GUI\DarkMatterCoreS.dds</Icon>
+            <Description>Dark Matter Core Small</Description>
+            <CubeSize>Small</CubeSize>
+            <GuiVisible>false</GuiVisible>
+            <BlockTopology>TriangleMesh</BlockTopology>
+            <Size x="1" y="1" z="1" />
+            <ModelOffset x="0" y="0" z="0" />
+            <Model>Models\darth_biomech\AI_core_mini.mwm</Model>
+            <Components>
+                <Component Subtype="SteelPlate" Count="50" />
+                <Component Subtype="Computer" Count="250" />
+				<Component Subtype="Detector" Count="300" />
+				<Component Subtype="GravityGenerator" Count="10" />
+				<Component Subtype="Superconductor" Count="250" />
+				<Component Subtype="MetalGrid" Count="75" />
+				<!--<Component Subtype="" Count="125" />-->
+                <Component Subtype="DarkMatterCoreKey" Count="5">
+                    <DeconstructId>
+                        <TypeId>Ore</TypeId>
+                        <SubtypeId>Scrap</SubtypeId>
+                    </DeconstructId>
+                </Component>
+            </Components>
+            <CriticalComponent Subtype="SteelPlate" Index="25" />
+			<MountPoints>
+			<MountPoint Side="Front" StartX="0" StartY="0" EndX="2" EndY="2" />
+			<MountPoint Side="Back" StartX="0" StartY="0" EndX="2" EndY="2" />
+			<MountPoint Side="Top" StartX="0" StartY="0" EndX="2" EndY="2" />
+			<MountPoint Side="Bottom" StartX="0" StartY="0" EndX="2" EndY="2" />
+			<MountPoint Side="Left" StartX="0" StartY="0" EndX="2" EndY="2" />
+			<MountPoint Side="Right" StartX="0" StartY="0" EndX="2" EndY="2" />
+			</MountPoints>
+			<PhysicsOption>Box</PhysicsOption>
+			<BuildProgressModels>
+			<Model BuildPercentUpperBound="0.40" File="models\Darth_Biomech\ai_core_mini_progress_01.mwm" />
+			<Model BuildPercentUpperBound="1.00" File="models\Darth_Biomech\ai_core_mini_progress_02.mwm" />
+			</BuildProgressModels>
+			<BlockPairName>AdminBatteryBlock</BlockPairName>
+            <EdgeType>Light</EdgeType>
+			<DisassembleRatio>10</DisassembleRatio>
+            <BuildTimeSeconds>40</BuildTimeSeconds>
+
+            <ResourceSourceGroup>Battery</ResourceSourceGroup>
+            <MaxPowerOutput>10000</MaxPowerOutput>
+            <ResourceSinkGroup>BatteryBlock</ResourceSinkGroup>
+            <RequiredPowerInput>0</RequiredPowerInput>
+			<AdaptibleInput>true</AdaptibleInput>
+            <MaxStoredPower>1000000000</MaxStoredPower>
+            <InitialStoredPowerRatio>1000000000</InitialStoredPowerRatio>
+            <RechargeMultiplier>1000000000</RechargeMultiplier>
+
+            <InventorySize>
+                <X>1</X>
+                <Y>1</Y>
+                <Z>1</Z>
+            </InventorySize>
+            <Public>true</Public>
+            <DamageEffectName>Damage_Electrical_Damaged</DamageEffectName>
+            <DestroyEffect>BlockDestroyedExplosion_Small</DestroyEffect>
+            <DamagedSound>ParticleElectrical</DamagedSound>
+            <DestroySound>WepSmallWarheadExpl</DestroySound>
+            <EmissiveColorPreset>Extended</EmissiveColorPreset>
+			<IsAirTight>true</IsAirTight>
+            <PCU>17500</PCU>
+            <TargetingGroups>
+                <string>PowerSystems</string>
+            </TargetingGroups>
+        </Definition>
+		
+		-->
+		
+		
+        <!-- End Region BatteryBlock-->
+    </CubeBlocks>
+</Definitions>
