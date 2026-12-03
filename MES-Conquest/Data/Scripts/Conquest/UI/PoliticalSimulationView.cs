@@ -16,14 +16,14 @@ namespace Conquest
         private readonly PlanetMapViewport viewport=new PlanetMapViewport();
         private int selected;
         private readonly CampaignNewsView news;
-        private bool dragging;
+        private bool dragging,showScouts=true;
         private Vector2 dragStart,dragOrigin;
         private string feedback="";
         private ConquestRect map=new ConquestRect(.045f,.242f,.62f,.42f);
         private static readonly ConquestRect Back=new ConquestRect(.045f,.164f,.12f,.045f),
             Forward=new ConquestRect(.17f,.164f,.145f,.045f),AdvanceTen=new ConquestRect(.32f,.164f,.085f,.045f),Reset=new ConquestRect(.53f,.164f,.135f,.045f),
             PrevFaction=new ConquestRect(.045f,.704f,.12f,.04f),NextFaction=new ConquestRect(.17f,.704f,.12f,.04f),
-            Focus=new ConquestRect(.49f,.704f,.175f,.04f);
+            Focus=new ConquestRect(.49f,.704f,.175f,.04f),ScoutToggle=new ConquestRect(.30f,.704f,.18f,.04f);
         public PoliticalSimulationView(CampaignData data,SphericalTerritories geometry,FactionRegistry factions,
             PlanetGeography geography,PoliticalSimulation simulation)
         {
@@ -90,6 +90,7 @@ namespace Conquest
             var state=simulation.Current;
             if(PrevFaction.Contains(cursor)){selected=Math.Max(0,selected-1);return;}
             if(NextFaction.Contains(cursor)){selected=Math.Min(state.Colonies.Count-1,selected+1);return;}
+            if(ScoutToggle.Contains(cursor)){showScouts=!showScouts;return;}
             if(Focus.Contains(cursor))
             {
                 FocusFaction(state.Colonies[selected].Slot);return;
@@ -126,6 +127,12 @@ namespace Conquest
                         foreach(var point in colony.Holding.Points)
                             if(viewport.Project(PlanetMapProjection.Coordinates(point),map,out pos))
                                 c.Marker(pos,2,color,false);
+                    if(showScouts)foreach(var scout in colony.Scouts)
+                    {
+                        if(!scout.Active||!viewport.Project(PlanetMapProjection.Coordinates(scout.Position),map,out pos))continue;
+                        c.Marker(pos,3,color,true);
+                        c.MapLabel(colony.Tag+" S"+scout.Serial,new Vector2(pos.X+.006f,pos.Y+.006f),.085f,color);
+                    }
                     if(viewport.Project(PlanetMapProjection.Coordinates(colony.Centre),map,out pos))
                     {
                         c.Marker(pos,4,color,i==selected);
@@ -138,15 +145,16 @@ namespace Conquest
             c.Button(PrevFaction,"< Faction",false,selected>0);
             c.Button(NextFaction,"Faction >",false,selected+1<state.Colonies.Count);
             c.Button(Focus,"Focus selected HQ");
+            c.Button(ScoutToggle,showScouts?"Hide scouts":"Show scouts",showScouts);
             var f=state.Colonies[selected];
             Color owner=factions.StarterColor(data.Territories[f.Slot]);
-            c.Text(f.Name,.045f,.754f,.62f,.82f,owner);
+            c.Text(f.Name+" / "+f.Doctrine.Name,.045f,.754f,.62f,.82f,owner);
             c.Text("Treasury "+CampaignRules.Money(f.Credits)+"  |  Net income "+CampaignRules.Money(f.Income-f.Upkeep)+"/hour",.045f,.786f,.62f,.66f,Color.White);
             c.Text("Mines "+f.Mines+"/"+CampaignRules.MineLimit+"  |  Forts "+f.Holding.Points.Length+"/"+CampaignRules.FortLimit+(f.RetiringForts>0?" (+1 retiring)":"")+"  |  Area "+simulation.Area(f).ToString("N1",CultureInfo.InvariantCulture)+" km²",.045f,.816f,.62f,.66f,Color.White);
             c.Text("Projects: "+(f.MineRemaining>0?"Mine "+f.MineRemaining+"h  ":"")+(f.FrontierRemaining>0?(f.PendingRetire>0?"Relocate fort ":f.TargetForts+" new forts ")+f.FrontierRemaining+"h  ":"")+(f.RetireRemaining>0?"Retire "+f.RetiringForts+" forts":"")+(f.MineRemaining+f.FrontierRemaining+f.RetireRemaining==0?f.FrontierStatus:""),.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             int enemies=0,friends=0;
             for(int i=0;i<state.Colonies.Count;i++){if(state.Relations[selected,i]<0)enemies++;else if(state.Relations[selected,i]>0)friends++;}
-            c.Text("Test relations: "+enemies+" hostile / "+friends+" friendly  |  "+feedback,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
+            c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Scouts "+f.Scouts.Count+" | Contacts "+f.Contacts.Count+" | Native relations "+enemies+" hostile / "+friends+" friendly":simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
             news.Draw(c);
         }
         public void Dispose(){political.Dispose();}

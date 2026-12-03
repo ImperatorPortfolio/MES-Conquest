@@ -7,9 +7,9 @@ namespace Conquest
     internal enum CampaignEventKind
     {
         Initialized, Income, MineOrdered, MineCommissioned, FrontierOrdered, FrontierRelocationOrdered,
-        FrontierCommissioned, FortsRetired, FrontierBlocked, TestHostility, TestPeace, TestFriendly
+        FrontierCommissioned, FortsRetired, FrontierBlocked, TestHostility, TestPeace, TestFriendly, ScoutOrdered, ScoutCommissioned, ScoutDeparted, ScoutContact, ScoutReturned
     }
-    internal enum CampaignEventCategory { System, Economy, Construction, Territory, Diplomacy }
+    internal enum CampaignEventCategory { System, Economy, Construction, Territory, Diplomacy, Intelligence }
     internal enum CampaignEventSeverity { Routine, Significant, Critical }
 
     // Stable IDs are unique inside a timeline, and do not change on rewind/replay.
@@ -37,6 +37,7 @@ namespace Conquest
                 switch(Kind)
                 {
                     case CampaignEventKind.Initialized:return CampaignEventCategory.System;
+                    case CampaignEventKind.ScoutOrdered:case CampaignEventKind.ScoutCommissioned:case CampaignEventKind.ScoutDeparted:case CampaignEventKind.ScoutContact:case CampaignEventKind.ScoutReturned:return CampaignEventCategory.Intelligence;
                     case CampaignEventKind.Income:return CampaignEventCategory.Economy;
                     case CampaignEventKind.MineOrdered:case CampaignEventKind.MineCommissioned:return CampaignEventCategory.Construction;
                     case CampaignEventKind.TestHostility:case CampaignEventKind.TestPeace:case CampaignEventKind.TestFriendly:return CampaignEventCategory.Diplomacy;
@@ -50,6 +51,7 @@ namespace Conquest
             {
                 switch(Kind)
                 {
+                    case CampaignEventKind.ScoutContact:case CampaignEventKind.ScoutCommissioned:
                     case CampaignEventKind.MineCommissioned:case CampaignEventKind.FrontierCommissioned:
                     case CampaignEventKind.TestHostility:case CampaignEventKind.TestPeace:case CampaignEventKind.TestFriendly:
                         return CampaignEventSeverity.Significant;
@@ -64,6 +66,11 @@ namespace Conquest
             {
                 switch(Kind)
                 {
+                    case CampaignEventKind.ScoutOrdered:return ActorTag+" has ordered a scout rover.";
+                    case CampaignEventKind.ScoutCommissioned:return ActorTag+" has commissioned a scout rover.";
+                    case CampaignEventKind.ScoutDeparted:return ActorTag+" has dispatched reconnaissance patrol "+Count+".";
+                    case CampaignEventKind.ScoutContact:return ActorTag+" scouts have discovered "+TargetTag+"'s headquarters.";
+                    case CampaignEventKind.ScoutReturned:return ActorTag+" reconnaissance patrol "+Count+" has returned to HQ.";
                     case CampaignEventKind.Initialized:return "Campaign initialized with "+Count+" headquarters.";
                     case CampaignEventKind.Income:return ActorTag+" received "+CampaignRules.Money(Amount)+" net income.";
                     case CampaignEventKind.MineOrdered:return ActorTag+" has ordered a mining outpost.";
@@ -88,6 +95,7 @@ namespace Conquest
             switch(Kind)
             {
                 case CampaignEventKind.Income:ledger=LedgerId(CampaignTransactionKind.Income)+","+LedgerId(CampaignTransactionKind.Upkeep);break;
+                case CampaignEventKind.ScoutOrdered:ledger=LedgerId(CampaignTransactionKind.ScoutConstruction);break;
                 case CampaignEventKind.MineOrdered:ledger=LedgerId(CampaignTransactionKind.MineConstruction);break;
                 case CampaignEventKind.FrontierOrdered:case CampaignEventKind.FrontierRelocationOrdered:ledger=LedgerId(CampaignTransactionKind.FrontierConstruction);break;
                 case CampaignEventKind.FortsRetired:ledger=LedgerId(CampaignTransactionKind.Salvage);break;

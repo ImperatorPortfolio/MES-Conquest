@@ -47,7 +47,11 @@ namespace Conquest
             }
             int n=initial.Colonies.Count;
             if(n==0)return false;
-            foreach(var c in initial.Colonies)TreasuryLedger.Post(initial,c,CampaignTransactionKind.OpeningGrant,CampaignRules.StartingCredits);
+            foreach(var c in initial.Colonies)
+            {
+                c.Doctrine=new FactionDoctrine(c.Type,c.Tag,c.Id,initial.Seed);
+                TreasuryLedger.Post(initial,c,CampaignTransactionKind.OpeningGrant,CampaignRules.StartingCredits);
+            }
             TreasuryLedger.Validate(null,initial);
             initial.Relations=new int[n,n];
             var native=MyAPIGateway.Session.Factions;
@@ -58,7 +62,7 @@ namespace Conquest
                 initial.Relations[i,j]=initial.Relations[j,i]=value;
             }
             foreach(var c in initial.Colonies)
-                initial.Decisions.Add(c.Tag+" id="+c.Id+" type="+c.Type+" HQ="+Coordinates(c.Centre)+" treasury="+c.Credits);
+                initial.Decisions.Add(c.Tag+" id="+c.Id+" type="+c.Type+" HQ="+Coordinates(c.Centre)+" treasury="+c.Credits+" doctrine="+c.Doctrine.Name+" economyFirst="+c.Doctrine.EconomyFirst+" reserve="+c.Doctrine.Reserve+" scoutSupport="+c.Doctrine.ScoutSupport+" bearing="+CampaignRules.Number(c.Doctrine.Bearing)+" expansionStep="+CampaignRules.Number(c.Doctrine.ExpansionStep));
             for(int i=0;i<n;i++)for(int j=i+1;j<n;j++)
                 initial.Decisions.Add("INITIAL DIPLOMACY "+initial.Colonies[i].Tag+"/"+initial.Colonies[j].Tag+" relation="+initial.Relations[i,j]);
             initial.Record(CampaignEventKind.Initialized,count:n);
@@ -106,10 +110,11 @@ namespace Conquest
             {
                 using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
                 {
-                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v2 | live world unchanged");
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v3 | live world unchanged");
                     writer.WriteLine("planet="+live.PlanetId+" seed="+Current.Seed+" radiusM="+CampaignRules.Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
                     writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" HQ="+CampaignRules.HqIncome+" mineCost="+CampaignRules.MineCost+" mineIncome="+CampaignRules.MineIncome+" mineUpkeep="+CampaignRules.MineUpkeep+" fortCost="+CampaignRules.FortCost+" fortUpkeep="+CampaignRules.FortUpkeep+" mineCap="+CampaignRules.MineLimit+" fortCap="+CampaignRules.FortLimit+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink);
-                    writer.WriteLine("Military, occupation and combat are NOT implemented. Relations are hypothetical. Seed is reserved for later stochastic rules; Stage 03 is deterministic without random draws.");
+                    writer.WriteLine("recon: scoutCost=75000 scoutUpkeep=2000 speedMPerHour=20000 sensorM=5000 sampleM=2500 sectors=48 maxOutboundM=100000");
+                    writer.WriteLine("Paid scouts and first-contact knowledge implemented; full fog, military combat, occupation and dynamic diplomacy are NOT implemented. Native baseline relations held; no artificial war timer. Seed determines doctrine and exploration bearings.");
                     for(int i=0;i<history.Count;i++)
                     {
                         writer.WriteLine("=== ROUND "+i+" ===");

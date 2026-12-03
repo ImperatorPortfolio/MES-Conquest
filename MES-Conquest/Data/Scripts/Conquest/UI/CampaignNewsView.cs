@@ -8,7 +8,7 @@ namespace Conquest
     // Reads committed campaign events, independent of the current-round decision audit.
     internal sealed class CampaignNewsView
     {
-        private enum Filter { News, All, Construction, Territory, Diplomacy, Economy, Significant }
+        private enum Filter { News, All, Construction, Territory, Diplomacy, Economy, Significant, Intelligence }
         private Filter filter;
         private readonly PoliticalSimulation simulation;
         private readonly CampaignData data;
@@ -37,6 +37,7 @@ namespace Conquest
                 case Filter.Territory:return e.Category==CampaignEventCategory.Territory;
                 case Filter.Diplomacy:return e.Category==CampaignEventCategory.Diplomacy;
                 case Filter.Economy:return e.Category==CampaignEventCategory.Economy;
+                case Filter.Intelligence:return e.Category==CampaignEventCategory.Intelligence;
                 case Filter.Significant:return e.Severity!=CampaignEventSeverity.Routine;
                 default:return false;
             }
@@ -63,7 +64,7 @@ namespace Conquest
             if(AuditToggle.Contains(cursor)){audit=!audit;page=0;return true;}
             if(Export.Contains(cursor)){exportFeedback=simulation.ExportAudit();return true;}
             if(FilterButton.Contains(cursor)&&!audit)
-            {filter=(Filter)(((int)filter+1)%7);revision=-1;Refresh();return true;}
+            {filter=(Filter)(((int)filter+1)%8);revision=-1;Refresh();return true;}
             if(Previous.Contains(cursor)){page=Math.Max(0,page-1);return true;}
             if(Next.Contains(cursor)){page=Math.Min(LastPage,page+1);return true;}
             if(!audit)
@@ -87,7 +88,7 @@ namespace Conquest
                 {
                     if(e.Severity==CampaignEventSeverity.Routine)continue;
                     significant++;
-                    if(best==null||(int)e.Severity>=(int)best.Severity)best=e;
+                    if(best==null||(int)e.Severity>(int)best.Severity||e.Severity==best.Severity&&(e.Kind==CampaignEventKind.ScoutContact||best.Kind!=CampaignEventKind.ScoutContact))best=e;
                 }
             }
             if(best==null)return;

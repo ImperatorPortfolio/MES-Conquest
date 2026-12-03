@@ -10,22 +10,29 @@ namespace Conquest
     {
         public int Slot, Mines, MineRemaining, FrontierRemaining, RetiringForts, RetireRemaining, PendingForts, PendingRetire;
         public long Id,Credits;
+        public FactionDoctrine Doctrine;
+        public int NextSector;
+        public readonly List<ReconScout> Scouts=new List<ReconScout>();
+        public readonly List<ReconContact> Contacts=new List<ReconContact>();
         public string Tag,Name,Type;
         public Vector3D Centre,U,V;
         public ForecastFrontier Holding, PendingHolding;
         public string FrontierStatus="Awaiting first decision";
         public CampaignColony Copy()
         {
-            return new CampaignColony{Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
+            var copy=new CampaignColony{Doctrine=Doctrine,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
                 Mines=Mines,MineRemaining=MineRemaining,FrontierRemaining=FrontierRemaining,
                 RetiringForts=RetiringForts,RetireRemaining=RetireRemaining,PendingForts=PendingForts,PendingRetire=PendingRetire,
                 Holding=Holding,PendingHolding=PendingHolding,FrontierStatus=FrontierStatus};
+            foreach(var scout in Scouts)copy.Scouts.Add(scout.Copy());
+            foreach(var contact in Contacts)copy.Contacts.Add(contact);
+            return copy;
         }
         public int Forts {get{return Holding.Points.Length+RetiringForts;}}
         public int TargetForts {get{return PendingForts;}}
         public double Radius {get{return Holding.Radius;}}
         public long Income {get{return CampaignRules.HqIncome+Mines*CampaignRules.MineIncome;}}
-        public long Upkeep {get{return Mines*CampaignRules.MineUpkeep+Forts*CampaignRules.FortUpkeep;}}
+        public long Upkeep {get{long cost=Mines*CampaignRules.MineUpkeep+Forts*CampaignRules.FortUpkeep;foreach(var scout in Scouts)if(scout.Remaining==0)cost+=ReconnaissanceSystem.Upkeep;return cost;}}
     }
 
     internal sealed class CampaignState
