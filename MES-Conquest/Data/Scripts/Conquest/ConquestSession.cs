@@ -25,7 +25,7 @@ namespace Conquest
         private bool captureFailed;
         private bool hqStreamingFailed;
         private BorderRenderer renderer;
-        private PlanetMapWindow window;
+        private ConquestWindow window;
         private PlanetGeography geography;
         private CampaignVictory victory;
         private VictoryWindow victoryWindow;
@@ -127,7 +127,7 @@ namespace Conquest
                 }
             }
             catch (Exception ex) { Fail(ex); return; }
-            if (geography != null) geography.Step(128);
+            if (geography != null && (window == null || !window.IsOpen)) geography.Step(128);
             if (requestedVictory) OpenVictoryWhenPossible();
             else if (requestedMap) OpenMapWhenPossible();
             if (capture != null && !captureFailed && frame % 60 == 0)
@@ -284,9 +284,10 @@ namespace Conquest
             requestedMap = false;
             try
             {
-                if (window == null) window = new PlanetMapWindow(data, geometry, factions, geography, victory, PlayerDirection);
-                // An early map opening must not pause its still-running terrain survey.
-                window.PausesGameInSinglePlayer = !geography.Pending;
+                if (window == null) window = new ConquestWindow(data, geometry, factions, geography, victory,
+                    headquarters, PlayerDirection, r => SetHeadquartersWaypoint(r, false), () => requestedVictory = true);
+                // The focused screen advances the same map producer even while the world is paused.
+                window.PausesGameInSinglePlayer = true;
                 window.Open();
                 if (!window.IsOpen) { mapFailed = true; Say("Native map open rejected. See log."); Log("MAP REJECTED"); }
             }
@@ -530,7 +531,11 @@ namespace Conquest
         protected override void UnloadData()
         {
             ready = false;
-            if (window != null && window.IsOpen) window.CloseNow();
+            if (window != null)
+            {
+                if (window.IsOpen) window.CloseNow();
+                window.Dispose(); window = null;
+            }
             if (victoryWindow != null && victoryWindow.IsOpen) victoryWindow.CloseNow();
             if (geography != null) geography.Dispose();
             if (chatAttached) MyAPIGateway.Utilities.MessageEntered -= Chat;
