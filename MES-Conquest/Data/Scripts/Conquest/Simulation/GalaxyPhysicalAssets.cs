@@ -64,8 +64,10 @@ namespace Conquest
             if(kind==GalaxyOperations.Escort)return "CQ_EscortDrone";
             if(kind==GalaxyOperations.LightAttack)return "CQ_LightAttackCraft";
             if(kind==GalaxyOperations.OrbitalEscort)return "CQ_OrbitalEscort";
+            if(kind==GalaxyOperations.FleetTender)return "CQ_FleetTender";
             if(kind==GalaxyOperations.Interceptor)return "CQ_InterceptorDrone";
             if(kind==GalaxyOperations.HeavyAssault)return "CQ_HeavyAssaultCraft";
+            if(kind==GalaxyOperations.SiegeBomber)return "CQ_SiegeBomber";
             return AssetCatalogue.PrefabAt((InstallationKind)kind,1);
         }
 
@@ -632,7 +634,7 @@ namespace Conquest
         private bool TryDetachmentSite(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,GalaxyPhysicalAssetRecord r,out MatrixD pose)
         {
             pose=MatrixD.Identity;
-            bool special=GalaxySpecialOperations.Is(op),heavy=GalaxyOperations.HeavyInfantry(op);
+            bool special=GalaxySpecialOperations.Is(op),signals=GalaxySpecialOperations.Signals(op),heavy=GalaxyOperations.HeavyInfantry(op);
             double footX=heavy?2.25:special?1:1.5;
             var root=GalaxyOperations.Direction(op,w,0);
             var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
@@ -655,7 +657,7 @@ namespace Conquest
                 bool support=true;
                 for(int sx=-1;sx<=1;sx+=2)for(int row=0;row<2;row++)
                 {
-                    var terrain=Voxel(planet,ground+pose.Right*(footX*sx)-pose.Forward*(heavy?(row==0?-1.75:1.75):row==0?(special?-1.25:-1.75):1.25),up);
+                    var terrain=Voxel(planet,ground+pose.Right*(footX*sx)-pose.Forward*(heavy?(row==0?-1.75:1.75):signals?(row==0?-.75:.75):row==0?(special?-1.25:-1.75):1.25),up);
                     if(!terrain.HasValue){support=false;continue;}
                     double h=Vector3D.Dot(terrain.Value-ground,up);
                     low=Math.Min(low,h);high=Math.Max(high,h);
@@ -669,7 +671,7 @@ namespace Conquest
                         {support=false;break;}
                     }
                 if(!support)continue;
-                pose.Translation=ground+up*((special?1.36:.86)+high);return true;
+                pose.Translation=ground+up*((special&&!signals?1.36:.86)+high);return true;
             }
             return false;
         }
@@ -713,8 +715,8 @@ namespace Conquest
             Vector3D planned,Vector3D observer,int turn,double fraction,out MatrixD pose,out string detail)
         {
             pose=MatrixD.Identity;detail="Deployment waiting: no clear site";
-            if(GalaxyOrbitalGuard.Is(op))
-            {detail="Deployment waiting: no supported orbital escort apron";return TryOrbitalEscortApron(w,planet,op,out pose);}
+            if(GalaxyOrbitalGuard.OrbitalCraft(op))
+            {detail="Deployment waiting: no supported orbital ship apron";return TryOrbitalEscortApron(w,planet,op,out pose);}
             var d=Vector3D.Normalize(planned-w.Centre);
             if(GalaxyFieldFlight.IsAircraft(op))
             {

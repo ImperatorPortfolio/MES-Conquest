@@ -120,7 +120,7 @@ namespace Conquest
             double clearance=Clearance+(scout?route.Stalls*28:0);double radial=Math.Max(high+clearance,(here-planet.Centre).Length());
             remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
             remote.Direction=Base6Directions.Direction.Forward;
-            remote.SpeedLimit=GalaxyAirPatrol.Heavy(op)?12:16;remote.SetCollisionAvoidance(true);
+            remote.SpeedLimit=GalaxyAirPatrol.Bomber(op)?10:GalaxyAirPatrol.Heavy(op)?12:16;remote.SetCollisionAvoidance(true);
             remote.FlightMode=FlightMode.OneWay;
             if((here-planet.Centre).Length()<high+clearance*.8)
                 remote.AddWaypoint(planet.Centre+up*radial,"CQ climb");

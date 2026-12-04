@@ -32,15 +32,15 @@ namespace Conquest
             new Recipe("ENGINEERS","Combat engineers","CQ_CombatEngineerSquad",GalaxyOperations.Troops,2,2,90000,true,InstallationKind.Barracks),
             new Recipe("HEAVYINF","Bastion heavy infantry","CQ_HeavyInfantrySquad",GalaxyOperations.Troops,3,2,120000,true,InstallationKind.Barracks),
             new Recipe("SPECOPS","Special operations detachment","CQ_SpecialOperationsTransport",GalaxyOperations.Troops,1,2,165000,true,InstallationKind.SpecialOperations),
-            new Recipe("INFIL","Infiltration squad","CQ_InfiltrationTransport",0,2,2,145000,false,InstallationKind.SpecialOperations),
+            new Recipe("INFIL","Mossveil signals detachment","CQ_InfiltrationTransport",GalaxyOperations.Troops,2,2,210000,true,InstallationKind.SpecialOperations),
             new Recipe("ATTACK","Sabre light attack craft","CQ_LightAttackCraft",GalaxyOperations.LightAttack,1,2,155000,true,InstallationKind.VehicleFactory,InstallationKind.Airfield),
             new Recipe("HEAVY","Mastodon assault craft","CQ_HeavyAssaultCraft",GalaxyOperations.HeavyAssault,3,3,290000,true,InstallationKind.VehicleFactory),
             new Recipe("RECOVERY","Recovery craft","CQ_RecoveryCraft",0,1,2,130000,false,InstallationKind.VehicleFactory,InstallationKind.RepairYard,InstallationKind.LogisticsDepot),
             new Recipe("INTERCEPTOR","Wasp interceptor","CQ_InterceptorDrone",GalaxyOperations.Interceptor,1,1,105000,true,InstallationKind.DroneFactory),
             new Recipe("ESCORT","Escort drone","CQ_EscortDrone",GalaxyOperations.Escort,2,2,125000,true,InstallationKind.DroneFactory),
-            new Recipe("BOMBER","Siege bomber","CQ_SiegeBomber",0,3,3,260000,false,InstallationKind.VehicleFactory,InstallationKind.Airfield),
+            new Recipe("BOMBER","Hammer siege bomber","CQ_SiegeBomber",GalaxyOperations.SiegeBomber,3,3,260000,true,InstallationKind.VehicleFactory,InstallationKind.Airfield),
             new Recipe("ORBITAL","Kite orbital escort","CQ_OrbitalEscort",GalaxyOperations.OrbitalEscort,1,3,320000,true,InstallationKind.Shipyard),
-            new Recipe("TENDER","Fleet tender","CQ_FleetTender",0,2,3,420000,false,InstallationKind.Shipyard),
+            new Recipe("TENDER","Fleet tender","CQ_FleetTender",GalaxyOperations.FleetTender,2,3,420000,true,InstallationKind.Shipyard),
             new Recipe("LANDER","Colony lander","CQ_ColonyLander",0,1,3,260000,false,InstallationKind.OrbitalPort),
             new Recipe("DROPSHIP","Troop dropship","CQ_TroopDropship",0,1,2,180000,false,InstallationKind.OrbitalPort,InstallationKind.Airfield),
             new Recipe("CARRIER","Heavy grid carrier","CQ_HeavyGridCarrier",0,2,3,330000,false,InstallationKind.OrbitalPort,InstallationKind.Shipyard)
@@ -95,7 +95,7 @@ namespace Conquest
             if(recipe==null||recipe.Kind>=0||player&&!recipe.Player)return "This role has no supported deployable prefab or player orders yet.";
             var kind=site==null?InstallationKind.Headquarters:(InstallationKind)site.Kind;
             int level=site==null?1:GalaxyFacilityBalance.Level(site);
-            if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.Interceptor)&&!w.AtmosphericWings)return "This airframe requires a surveyed dense atmosphere.";
+            if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.SiegeBomber||recipe.Kind==GalaxyOperations.Interceptor)&&!w.AtmosphericWings)return "This airframe requires a surveyed dense atmosphere.";
             if(!recipe.At(kind)||level<recipe.Level)return "That role is not unlocked at this facility.";
             if(!Supplied(s,w,owner,home)||site!=null&&(site.Owner!=owner||site.World!=w.Id||site.Home!=home||!Active(s,w,site)))
                 return "This production site must be operational and supplied.";
@@ -106,8 +106,8 @@ namespace Conquest
             if(recipe.Code=="ENGINEERS"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
                 GalaxyOperations.Engineers(x)&&x.Strength>0))
                 return "This sector already has a funded engineer detachment.";
-            if(recipe.Code=="SPECOPS"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
-                GalaxySpecialOperations.Is(x)&&x.Strength>0))
+            if((recipe.Code=="SPECOPS"||recipe.Code=="INFIL")&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
+                x.ProductionRole==recipe.Code&&x.Strength>0))
                 return "This sector already has a funded Special Operations detachment.";
             if(recipe.Code=="HEAVYINF"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
                 GalaxyOperations.HeavyInfantry(x)&&x.Strength>0))
@@ -121,7 +121,7 @@ namespace Conquest
             if(GalaxyOperations.Garrison(unit))unit.Strength=8;
             else if(GalaxyOperations.Engineers(unit))unit.Strength=6;
             else if(GalaxyOperations.HeavyInfantry(unit))unit.Strength=10;
-            else if(GalaxySpecialOperations.Is(unit))unit.Strength=4;
+            else if(GalaxySpecialOperations.Is(unit))unit.Strength=GalaxySpecialOperations.Signals(unit)?3:4;
             unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.Ready=int.MaxValue;unit.PlayerCommissioned=player;
             if((point-w.Centre).LengthSquared()>1)unit.MobileHome=Vector3D.Normalize(point-w.Centre);
             if(recipe.Kind==GalaxyOperations.Scout)unit.ScoutHome=point-w.Centre;

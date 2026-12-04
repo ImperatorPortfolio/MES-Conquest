@@ -1,4 +1,5 @@
 using System;
+using Sandbox.ModAPI.Ingame;
 using VRage.Game.ModAPI;
 using VRageMath;
 
@@ -7,13 +8,15 @@ namespace Conquest
     internal sealed partial class GalaxyPhysicalAssets
     {
         private static bool PlayerOrbitalOrder(GalaxyCampaignSave s,GalaxyOperation op)
-        {return s.GroundRules&&GalaxyOrbitalGuard.Is(op)&&op.PlayerCommissioned&&s.Factions[op.Owner].Player;}
+        {return s.GroundRules&&GalaxyOrbitalGuard.OrbitalCraft(op)&&op.PlayerCommissioned&&s.Factions[op.Owner].Player;}
 
         private bool TryOrbitalEscortApron(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,out MatrixD pose)
         {
             pose=MatrixD.Identity;
             var root=op.MobileHome.LengthSquared()>.5?op.MobileHome:TerritorialControl.Centre(op.Home);
             var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
+            bool tender=GalaxyOrbitalGuard.Tender(op);
+            double footX=tender?4:3.5,footZ=tender?4.5:3;
             int inspected=0;
             for(int i=0;i<24&&inspected<3;i++)
             {
@@ -22,7 +25,7 @@ namespace Conquest
                 var up=Vector3D.Normalize(root+(east*Math.Cos(angle)+north*Math.Sin(angle))*(65+34*(n/12))/w.Radius);
                 if(TerritorialControl.Region(up)!=op.Home)continue;
                 Vector3D ground;
-                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,6.25,7.25,out ground))continue;
+                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,tender?7.25:6.25,tender?10.25:7.25,out ground))continue;
                 ground=planet.ProjectSurface(ground);
                 if(Blocked(ground+up*2,15))continue;
                 inspected++;
@@ -30,7 +33,7 @@ namespace Conquest
                 double low=double.MaxValue,high=double.MinValue;bool supported=true;
                 for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)
                 {
-                    var terrain=Voxel(planet,ground+pose.Right*(x*3.5)-pose.Forward*(z*3),up);
+                    var terrain=Voxel(planet,ground+pose.Right*(x*footX)-pose.Forward*(z*footZ),up);
                     if(!terrain.HasValue){supported=false;continue;}
                     double h=Vector3D.Dot(terrain.Value-ground,up);low=Math.Min(low,h);high=Math.Max(high,h);
                 }
@@ -38,7 +41,7 @@ namespace Conquest
                 for(int x=-5;x<=5&&supported;x+=2)
                     for(int z=-5;z<=7;z+=2)
                     {
-                        var terrain=Voxel(planet,ground+pose.Right*x-pose.Forward*z,up);
+                        var terrain=Voxel(planet,ground+pose.Right*(tender?x*1.35:x)-pose.Forward*(tender?z*1.4:z),up);
                         if(!terrain.HasValue||Vector3D.Dot(terrain.Value-ground,up)>high+.25){supported=false;break;}
                     }
                 if(!supported)continue;
@@ -51,9 +54,10 @@ namespace Conquest
         {
             var point=grid.GetPosition();
             long body=0;
-            var seat=grid.GetCubeBlock(new Vector3I(-1,2,-8));
+            bool tender=GalaxyOrbitalGuard.Tender(op);
+            var seat=grid.GetCubeBlock(new Vector3I(-1,2,tender?-11:-8));
             var helm=seat==null?null:seat.FatBlock as Sandbox.ModAPI.IMyCockpit;
-            if(helm!=null&&helm.CustomName=="CQ Escort | Pilot"&&helm.IsWorking&&SafeOwner(grid,record.Faction,true,true))
+            if(helm!=null&&helm.CustomName==(tender?"CQ Tender | Pilot":"CQ Escort | Pilot")&&helm.IsWorking&&SafeOwner(grid,record.Faction,true,true))
             {
                 double nearest=double.MaxValue;
                 foreach(var w in s.Worlds)
@@ -68,7 +72,23 @@ namespace Conquest
                     body=w.Id;nearest=distance;
                 }
             }
-            runtime.ReportOrbitalGuard(op.Id,body,point);
+            long dockOperation=0;
+            if(tender&&body!=0)
+            {
+                var dock=ColonyTerminal(grid,-1,7,8,"CQ Tender | Dorsal Service Connector","ConnectorMedium") as Sandbox.ModAPI.IMyShipConnector;
+                if(dock!=null&&dock.IsWorking&&dock.Status==MyShipConnectorStatus.Connected&&
+                    dock.OtherConnector!=null&&dock.OtherConnector.CubeGrid!=null)
+                {
+                    long linkedId=dock.OtherConnector.CubeGrid.EntityId;
+                    foreach(var other in s.Operations)
+                    {
+                        GalaxyPhysicalAssetRecord ore;
+                        if(other.Owner==op.Owner&&GalaxyOrbitalGuard.Is(other)&&byId.TryGetValue(other.Id,out ore)&&
+                            ore.Grid==linkedId&&ore.Faction==record.Faction){dockOperation=other.Id;break;}
+                    }
+                }
+            }
+            runtime.ReportOrbitalGuard(op.Id,body,point,dockOperation);
         }
 
         internal bool ShipyardPowered(long site)
@@ -86,7 +106,7 @@ namespace Conquest
         {
             position=Vector3D.Zero;
             GalaxyPhysicalAssetRecord r;
-            if(!GalaxyOrbitalGuard.Is(op)||!byId.TryGetValue(op.Id,out r))return false;
+            if(!GalaxyOrbitalGuard.OrbitalCraft(op)||!byId.TryGetValue(op.Id,out r))return false;
             var grid=Grid(r);
             if(grid==null||grid.Closed||grid.MarkedForClose)return false;
             position=grid.GetPosition();return true;

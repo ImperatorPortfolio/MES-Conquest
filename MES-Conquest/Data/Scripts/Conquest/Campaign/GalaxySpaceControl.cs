@@ -125,8 +125,12 @@ namespace Conquest
                     if(!GalaxyOrbitalGuard.Supported(s,guardWorld,a.Owner)||!guards.Add(a.Owner+":"+a.GuardWorld))continue;
                     // Support the existing relay network. A cruiser alone can
                     // never project a claim onto an unsupported orbit.
+                    bool tender=s.Operations.Exists(x=>GalaxyOrbitalGuard.Tender(x)&&x.Owner==a.Owner&&
+                        x.GuardWorld==a.GuardWorld&&x.GuardDockOperation==a.Id&&x.Ready<=s.Turn&&x.GuardTurn>=s.Turn-1&&
+                        GalaxyOperations.CanPay(s.Factions[x.Owner],GalaxyOrbitalGuard.TenderUpkeep)&&
+                        Vector3D.DistanceSquared(x.GuardPosition,a.GuardPosition)<=20000*20000.0);
                     list.Add(new Source{Owner=a.Owner,X=a.GuardPosition.X,Z=a.GuardPosition.Z,
-                        Reach=Math.Min(.086*map.Span,guardWorld.Radius*3.0),Strength=.16});
+                        Reach=Math.Min(.086*map.Span,guardWorld.Radius*3.0),Strength=tender ? .22 : .16});
                 }
                 foreach(var m in s.Markets)
                 {

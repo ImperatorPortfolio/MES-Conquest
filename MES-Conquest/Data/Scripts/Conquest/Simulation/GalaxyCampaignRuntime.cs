@@ -599,7 +599,7 @@ namespace Conquest
                 else say("Still checking for a viable site. No GPS has been placed yet.");
                 return false;
             }
-            if(GalaxyOrbitalGuard.Is(op))
+            if(GalaxyOrbitalGuard.OrbitalCraft(op))
             {
                 Vector3D actual;
                 if(op.Owner==ReconOwner()&&physicalAssets.TryOrbitalEscortPosition(op,out actual))

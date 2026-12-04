@@ -358,11 +358,11 @@ namespace Conquest
             using(MyScreenSpace.UsingScissorRectangle(AtlasChart.Bounds,MyScreenSpaceLayer.BelowHud))
             foreach(var op in s.Operations)
             {
-                if(!GalaxyOrbitalGuard.Is(op)||op.GuardWorld==0||op.GuardTurn<s.Turn-1||
+                if(!GalaxyOrbitalGuard.OrbitalCraft(op)||op.GuardWorld==0||op.GuardTurn<s.Turn-1||
                     !runtime.CanAdmin&&(own<0||own!=op.Owner&&s.Diplomacy[own*s.Factions.Count+op.Owner]<=0))continue;
                 var pixel=camera.Project(new Vector2D(op.GuardPosition.X,op.GuardPosition.Z),CentreOf(chart));
                 if(pixel.X<chart.Left||pixel.X>=chart.Right||pixel.Y<chart.Top||pixel.Y>=chart.Bottom)continue;
-                canvas.RingPixels(pixel,5,Tint(op.Owner));
+                canvas.RingPixels(pixel,GalaxyOrbitalGuard.Tender(op)?7:5,Tint(op.Owner));
             }
         }
 
@@ -697,7 +697,7 @@ namespace Conquest
 
         private static AtlasSymbol OperationShape(GalaxyOperation a)
         {return a.Kind==GalaxyOperations.Scout?AtlasSymbol.Scout:a.Kind==GalaxyOperations.Prospector?AtlasSymbol.Prospector:
-            a.Kind==GalaxyOperations.Troops||GalaxyAirPatrol.AirWing(a)||GalaxyOrbitalGuard.Is(a)?AtlasSymbol.Troops:AtlasSymbol.Facility;}
+            a.Kind==GalaxyOperations.Troops||GalaxyAirPatrol.AirWing(a)||GalaxyOrbitalGuard.OrbitalCraft(a)?AtlasSymbol.Troops:AtlasSymbol.Facility;}
 
         private void AddMarker(PlanetMarker marker,Vector3D direction,Rectangle bounds)
         {
@@ -726,7 +726,7 @@ namespace Conquest
                         a.Position-w.Centre,bounds);
             for(int pass=0;pass<2;pass++)foreach(var a in s.Operations)
             {
-                if(a.World!=body||GalaxyOrbitalGuard.Is(a)&&a.GuardWorld!=0||GalaxyExpeditions.HoldsCargo(s,a.Id)||GalaxyOperations.Facility(a)!=(pass==0)||a.Kind==GalaxyOperations.Scout&&!runtime.CanSeeScout(a))continue;
+                if(a.World!=body||GalaxyOrbitalGuard.OrbitalCraft(a)&&a.GuardWorld!=0||GalaxyExpeditions.HoldsCargo(s,a.Id)||GalaxyOperations.Facility(a)!=(pass==0)||a.Kind==GalaxyOperations.Scout&&!runtime.CanSeeScout(a))continue;
                 var shape=OperationShape(a);
                 bool mobile=shape!=AtlasSymbol.Facility;
                 int radius=mobile?GalaxyMapSymbols.UnitRadius(shape,viewport.Zoom):GalaxyMapSymbols.FacilityRadius((InstallationKind)a.Kind);
