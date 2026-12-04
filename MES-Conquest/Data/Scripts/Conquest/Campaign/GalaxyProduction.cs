@@ -35,7 +35,7 @@ namespace Conquest
             new Recipe("HEAVY","Heavy assault craft","CQ_HeavyAssaultCraft",0,3,3,290000,false,InstallationKind.VehicleFactory),
             new Recipe("RECOVERY","Recovery craft","CQ_RecoveryCraft",0,1,2,130000,false,InstallationKind.VehicleFactory,InstallationKind.RepairYard,InstallationKind.LogisticsDepot),
             new Recipe("INTERCEPTOR","Interceptor drone","CQ_InterceptorDrone",0,1,1,105000,false,InstallationKind.DroneFactory),
-            new Recipe("ESCORT","Escort drone","CQ_EscortDrone",0,2,2,125000,false,InstallationKind.DroneFactory),
+            new Recipe("ESCORT","Escort drone","CQ_EscortDrone",GalaxyOperations.Escort,2,2,125000,true,InstallationKind.DroneFactory),
             new Recipe("BOMBER","Siege bomber","CQ_SiegeBomber",0,3,3,260000,false,InstallationKind.VehicleFactory,InstallationKind.Airfield),
             new Recipe("ORBITAL","Orbital escort","CQ_OrbitalEscort",0,1,3,320000,false,InstallationKind.Shipyard),
             new Recipe("TENDER","Fleet tender","CQ_FleetTender",0,2,3,420000,false,InstallationKind.Shipyard),
@@ -92,6 +92,7 @@ namespace Conquest
             if(recipe==null||recipe.Kind>=0||player&&!recipe.Player)return "This role has no supported deployable prefab or player orders yet.";
             var kind=site==null?InstallationKind.Headquarters:(InstallationKind)site.Kind;
             int level=site==null?1:GalaxyFacilityBalance.Level(site);
+            if(recipe.Kind==GalaxyOperations.Escort&&!w.AtmosphericWings)return "Escort craft require a surveyed dense atmosphere.";
             if(!recipe.At(kind)||level<recipe.Level)return "That role is not unlocked at this facility.";
             if(!Supplied(s,w,owner,home)||site!=null&&(site.Owner!=owner||site.World!=w.Id||site.Home!=home||!Active(s,w,site)))
                 return "This production site must be operational and supplied.";

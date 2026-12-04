@@ -578,7 +578,7 @@ namespace Conquest
 
         private static AtlasSymbol OperationShape(GalaxyOperation a)
         {return a.Kind==GalaxyOperations.Scout?AtlasSymbol.Scout:a.Kind==GalaxyOperations.Prospector?AtlasSymbol.Prospector:
-            a.Kind==GalaxyOperations.Troops?AtlasSymbol.Troops:AtlasSymbol.Facility;}
+            a.Kind==GalaxyOperations.Troops||GalaxyEscort.Is(a)?AtlasSymbol.Troops:AtlasSymbol.Facility;}
 
         private void AddMarker(PlanetMarker marker,Vector3D direction,Rectangle bounds)
         {

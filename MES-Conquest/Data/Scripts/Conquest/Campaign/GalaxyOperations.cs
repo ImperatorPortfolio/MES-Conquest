@@ -7,7 +7,8 @@ namespace Conquest
     // Paid strategic records, not automatically spawned NPCs or native grids.
     public sealed class GalaxyOperation
     {
-        public long Id,World,Paid,ResponseSite,ProductionSite;
+        public long Id,World,Paid,ResponseSite,ProductionSite,EscortScout;
+        public Vector3D EscortDepartDirection;
         public int ProductionWork,EngineerWorkTurn=-1;
         public string ProductionRole;
         public bool PlayerCommissioned;
@@ -28,7 +29,7 @@ namespace Conquest
 
     internal static class GalaxyOperations
     {
-        internal const int Scout=-1,Prospector=-2,Troops=-3;
+        internal const int Scout=-1,Prospector=-2,Troops=-3,Escort=-4;
         private static long Reserve(GalaxyFaction f){return 180000+40000L*f.Power;}
         internal static bool Facility(GalaxyOperation a){return a.Kind>=0;}
         internal static bool Garrison(GalaxyOperation a){return a.Kind==Troops&&a.ProductionRole=="GARRISON";}
@@ -46,7 +47,7 @@ namespace Conquest
             return null;
         }
         internal static string Name(GalaxyOperation a)
-        {return a.Occupation&&!a.Fortified?"Claim outpost":Facility(a)?AssetCatalogue.Get((InstallationKind)a.Kind).Name:a.Kind==Scout?"Scout":a.Kind==Prospector?"Prospector":Garrison(a)?"Garrison squad":Engineers(a)?"Combat engineer detachment":"Patrol formation";}
+        {return a.Occupation&&!a.Fortified?"Claim outpost":Facility(a)?AssetCatalogue.Get((InstallationKind)a.Kind).Name:a.Kind==Scout?"Scout":a.Kind==Prospector?"Prospector":a.Kind==Escort?"Atmospheric escort":Garrison(a)?"Garrison squad":Engineers(a)?"Combat engineer detachment":"Patrol formation";}
         internal static string Status(GalaxyOperation a,int turn)
         {
             if(GalaxyProduction.Pending(a))return "Build queue / "+a.ProductionWork+" work rounds remaining";
@@ -56,6 +57,9 @@ namespace Conquest
             if(Facility(a))return GalaxyFacilityBalance.Status(a,turn)+(a.Distress?" / Distress active":"");
             if(Garrison(a))return a.Strength+" infantry / Holding this sector";
             if(Engineers(a))return a.Strength+" engineers / "+(a.EngineerWorkTurn==turn?"Assigned this round":"Available for nearby upgrades");
+            if(GalaxyEscort.Is(a))
+                return (a.EscortScout==0?"No scout assigned":"Scout #"+a.EscortScout)+" / "+
+                    (a.Target<0?"Holding at home":a.Returning?"Returning to drone factory":"Flying escort");
             if(a.Target<0)return a.Kind==Prospector&&a.Completed>0?"Survey complete":"At base";
             string sector="  /  Sector "+(a.Target+1).ToString("000");
             if(a.Kind==Troops)
@@ -68,10 +72,11 @@ namespace Conquest
             var origin=Facility(a)&&a.SiteDirection.LengthSquared()>.5?a.SiteDirection:
                 !Facility(a)&&a.MobileHome.LengthSquared()>.5?a.MobileHome:TerritorialControl.Centre(a.Home);
             if(a.Target<0||turn<a.Ready)return origin;
+            if(GalaxyEscort.Is(a)&&a.EscortDepartDirection.LengthSquared()>.5)origin=a.EscortDepartDirection;
             var target=a.ResponseDirection.LengthSquared()>.5?a.ResponseDirection:TerritorialControl.Centre(a.Target);
             double distance=ForecastFrontier.Distance(origin,target,w.Radius);
             double elapsed=Math.Max(0,Math.Min(1,(turn-a.Depart)/(double)Math.Max(1,a.Arrival-a.Depart)));
-            if(a.Returning)elapsed=1-elapsed;
+            if(a.Returning&&!GalaxyEscort.Is(a))elapsed=1-elapsed;
             return distance<.01?origin:ForecastFrontier.AtDistance(origin,target,distance*elapsed,w.Radius);
         }
         internal static void Validate(GalaxyCampaignSave s)
@@ -82,7 +87,7 @@ namespace Conquest
             {
                 if(a==null||a.Id<=0||a.Id>=s.NextOperation||!ids.Add(a.Id)||a.Owner<0||a.Owner>=s.Factions.Count||
                     (!string.IsNullOrEmpty(a.ProductionRole)&&(GalaxyProduction.Find(a.ProductionRole)==null||GalaxyProduction.Find(a.ProductionRole).Kind!=a.Kind))||
-                    a.ScoutAllowance<0||a.ScoutAllowance>GalaxyScout.StarterAllowance||a.Kind<Troops||a.Kind==0||a.Kind>=AssetCatalogue.Entries.Length||GalaxyCampaignRules.Find(s,a.World)==null||
+                    a.ScoutAllowance<0||a.ScoutAllowance>GalaxyScout.StarterAllowance||a.EscortScout<0||a.Kind<Escort||a.Kind==0||a.Kind>=AssetCatalogue.Entries.Length||GalaxyCampaignRules.Find(s,a.World)==null||
                     a.Home<0||a.Home>=TerritorialControl.Count||a.Target< -1||a.Target>=TerritorialControl.Count||a.Paid<=0||
                     (a.EngineerWorkTurn< -1||a.EngineerWorkTurn>s.Turn||a.ProductionWork<0||a.ProductionWork>8||a.ProductionSite<0||
                     a.ProductionWork>0&&(a.Kind>=0||a.Ready!=int.MaxValue)||a.ProductionWork==0&&(a.ProductionSite!=0||a.Ready==int.MaxValue))||
@@ -169,6 +174,14 @@ namespace Conquest
                 if(kind==Troops&&(a.Kind==(int)InstallationKind.Barracks||a.Kind==(int)InstallationKind.MilitaryBase)&&GalaxyFacilityBalance.Active(s,w,a))
                     support+=GalaxyFacilityBalance.Level(a);
             }
+            if(kind==Escort)
+            {
+                int factories=0;
+                foreach(var a in s.Operations)
+                    if(a.World==w.Id&&a.Owner==owner&&a.Kind==(int)InstallationKind.DroneFactory&&GalaxyFacilityBalance.Active(s,w,a))
+                        factories+=Math.Max(0,GalaxyFacilityBalance.Level(a)-1);
+                return w.AtmosphericWings&&fielded<factories;
+            }
             return kind==Scout?fielded==0:fielded<UnitCapacity(kind,OwnedAreaKm2(w,held),hqs,support);
         }
         internal static int UnitCapacity(int kind,double area,int hqs,int support)
@@ -236,7 +249,7 @@ namespace Conquest
 
         private static long UnitUpkeep(int kind)
         {
-            return kind==Troops?3000:2000;
+            return kind==Troops?3000:kind==Escort?GalaxyEscort.Upkeep:2000;
         }
 
         private static GalaxyHeadquarters HomeFor(GalaxyCampaignSave s,GalaxyWorld w,GalaxyHeadquarters initial,int kind)
@@ -383,6 +396,12 @@ namespace Conquest
                 var a=s.Operations[i];if(Facility(a)||a.Ready>s.Turn||GalaxyExpeditions.HoldsCargo(s,a.Id))continue;
                 var w=GalaxyCampaignRules.Find(s,a.World);
                 long upkeep=Garrison(a)?2000:Engineers(a)?2500:UnitUpkeep(a.Kind);
+                if(GalaxyEscort.Is(a))
+                {
+                    bool funded=CanPay(s.Factions[a.Owner],upkeep);
+                    if(funded)s.Factions[a.Owner].Credits-=upkeep;
+                    GalaxyEscort.Advance(s,w,a,funded);continue;
+                }
                 if(a.Kind==Scout){AdvanceScout(s,w,a,liveScout!=null&&liveScout(a.Id));if(!s.Operations.Contains(a)){i--;existing--;}continue;}
                 if(!CanPay(s.Factions[a.Owner],upkeep))
                 {
@@ -415,7 +434,7 @@ namespace Conquest
             {
                 int defender=w.Control[a.Target];
                 bool hostile=defender>=0&&defender!=a.Owner&&s.Diplomacy[a.Owner*s.Factions.Count+defender]<0;
-                if(hostile&&(GalaxyCampaignRules.RandomKey(s.Seed,w.Id,a.Id,a.Depart)%100)<12)
+                if(hostile&&(GalaxyCampaignRules.RandomKey(s.Seed,w.Id,a.Id,a.Depart)%100)<12-GalaxyEscort.InterceptionReduction(s,w,a))
                 {s.Operations.Remove(a);return;}
                 GalaxyScout.Report(s,w,a,w.Centre+GalaxyScout.Objective(a)*w.Radius,false,null);return;
             }
@@ -473,7 +492,7 @@ namespace Conquest
                     foreach(var h in s.Sites)if(h.World==w.Id&&h.Owner==hq.Owner){localHqs++;command+=Math.Max(0,h.Level-1);}
                     int localBases=Math.Max(localHqs,1);
                     double area=OwnedAreaKm2(w,held);
-                    int facilityCount=0,scouts=0,prospectors=0,patrols=0,garrisons=0,engineers=0,workingMines=0,localUpkeep=0;
+                    int facilityCount=0,scouts=0,prospectors=0,patrols=0,garrisons=0,engineers=0,escorts=0,workingMines=0,localUpkeep=0;
                     var facilities=new int[AssetCatalogue.Entries.Length];
                     var active=new int[facilities.Length];
                     foreach(var a in s.Operations)
@@ -481,6 +500,7 @@ namespace Conquest
                         if(a.Owner!=hq.Owner||a.World!=w.Id)continue;
                         if(a.Kind==Scout){scouts++;continue;}
                         if(a.Kind==Prospector){prospectors++;continue;}
+                        if(a.Kind==Escort){escorts++;continue;}
                         if(a.Kind==Troops){if(a.Strength>0){patrols++;if(Garrison(a))garrisons++;else if(Engineers(a))engineers++;}continue;}
                         if(!a.Occupation)facilityCount++;facilities[a.Kind]++;
                         if(GalaxyFacilityBalance.Active(s,w,a))
@@ -491,7 +511,7 @@ namespace Conquest
                         if(a.Kind==(int)InstallationKind.Mine&&!a.Disabled&&(a.Stock>0||a.StoredOre>0))workingMines++;
                     }
                     int barracks=active[(int)InstallationKind.Barracks];
-                    long mobileUpkeep=(scouts+prospectors)*UnitUpkeep(Scout)+(patrols-garrisons-engineers)*UnitUpkeep(Troops)+garrisons*2000L+engineers*2500L;
+                    long mobileUpkeep=(scouts+prospectors)*UnitUpkeep(Scout)+(patrols-garrisons-engineers)*UnitUpkeep(Troops)+garrisons*2000L+engineers*2500L+escorts*GalaxyEscort.Upkeep;
                     // Cover recurring mobilization from local land and commercial income, not a huge starting treasury.
                     long procurementIncome=TreasuryIncome(held,localHqs)+
                         GalaxyFacilityBalance.LastSales(s,w,hq.Owner);
@@ -523,6 +543,8 @@ namespace Conquest
                             w.Centre+Direction(site,w,s.Turn)*w.Radius,out crew)==null)
                         {if(audit!=null)audit("GALAXY PRODUCTION "+f.Tag+" engineer crew: improve industrial upgrade speed");continue;}
                     }
+                    if(!opening&&w.AtmosphericWings&&scouts>escorts&&priorities.HostileBorders>0&&
+                        PlayerUnitRoom(s,w,hq.Owner,Escort)&&Recruit(s,w,hq,Escort,ref mobileUpkeep,mobileBudget))continue;
                     // Rotate which role expands first. Facility turns retain their own planning slot.
                     int expansionSlot=(s.Turn/3+hq.Owner)%4;
                     if(!opening&&expansionSlot!=3)
@@ -568,12 +590,20 @@ namespace Conquest
                         if(doctrine!=InstallationKind.IndustrialComplex&&facilities[(int)doctrine]<limit&&PlanFacility(s,w,hq,doctrine))continue;
                         if(f.Profile==2&&held>=7&&f.IndustryResearch<3&&facilities[(int)InstallationKind.IndustrialComplex]>0&&facilities[(int)InstallationKind.ScienceCenter]==0&&PlanFacility(s,w,hq,InstallationKind.ScienceCenter))continue;
                         if(f.Profile==5&&held>=6&&scouts>=2&&facilities[(int)InstallationKind.Relay]==0&&PlanFacility(s,w,hq,InstallationKind.Relay))continue;
+                        if(w.AtmosphericWings&&scouts>=1&&held>=5&&(f.Profile==4||f.Profile==5)&&
+                            facilities[(int)InstallationKind.DroneFactory]==0&&priorities.HostileBorders>0&&
+                            PlanFacility(s,w,hq,InstallationKind.DroneFactory))continue;
                         if(patrols>=2&&facilities[(int)InstallationKind.MilitaryBase]==0&&PlanFacility(s,w,hq,InstallationKind.MilitaryBase))continue;
                         if(f.Profile==3&&held>=5&&assignedRefineries>0&&facilities[(int)InstallationKind.TradingStation]==0&&PlanFacility(s,w,hq,InstallationKind.TradingStation))continue;
                     }
                     if(!opening&&f.Credits>Reserve(f)+450000&&expansionSlot==3)
+                    {
+                        var droneLine=s.Operations.Find(x=>x.World==w.Id&&x.Owner==hq.Owner&&x.Kind==(int)InstallationKind.DroneFactory&&
+                            GalaxyFacilityBalance.Level(x)==1&&GalaxyFacilityBalance.Active(s,w,x));
+                        if(droneLine!=null&&w.AtmosphericWings&&priorities.HostileBorders>0&&GalaxyFacilityBalance.TryUpgrade(s,w,droneLine))continue;
                         if(!GalaxyFacilityBalance.TryAiUpgrade(s,w,hq.Owner)&&patrols>=2)
                             GalaxyFacilityBalance.TryHeadquartersUpgrade(s,w,hq);
+                    }
                     Planned:;
                 }
             }
@@ -585,6 +615,8 @@ namespace Conquest
         internal static string PlayerBuild(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell,InstallationKind kind,bool colonyLaunchAvailable=false)
         {
             if(!GalaxyFacilityBalance.Managed(kind)||kind==InstallationKind.FrontierFort)return "That type is not available for player construction. Upgrade a claim outpost to build a Fort.";
+            if(kind==InstallationKind.DroneFactory&&!w.AtmosphericWings)
+                return "The current drone factory needs an atmospheric world for its recruitable escort. No credits charged.";
             if(GalaxyProduction.Producer(kind)&&!GalaxyProduction.OperationalRecipe(kind)&&
                 !(kind==InstallationKind.OrbitalPort&&colonyLaunchAvailable))
                 return "No production-ready units are installed for this facility. No credits charged.";

@@ -210,6 +210,7 @@ namespace Conquest
             }
             if(cmd=="recruit"){RecruitmentChat(args);return;}
             if(cmd=="voyage"){VoyageChat(args);return;}
+            if(cmd=="escort"){EscortChat(args);return;}
             if(cmd=="diplomacy"){DiplomacyOrders(args);return;}
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")
@@ -278,7 +279,7 @@ namespace Conquest
                         discovery=frame+DiscoveryPeriod;
                         Refresh(player);
                         if(draft==null&&frame>=180&&universe.Bodies.Count>0)Prepare(identity);
-                        if(draft==null&&State!=null)ApplyPlayerOpening(identity);
+                        if(draft==null&&State!=null){UpdateAtmosphericWings();ApplyPlayerOpening(identity);}
                     }
                     if(draft!=null)Survey(identity);
                     if(draft==null&&State!=null&&(frame==301||frame%900==0))RefreshMarkets();

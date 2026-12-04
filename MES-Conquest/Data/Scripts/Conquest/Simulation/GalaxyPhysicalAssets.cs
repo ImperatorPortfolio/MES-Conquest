@@ -71,7 +71,7 @@ namespace Conquest
         }
 
         internal static bool Eligible(GalaxyCampaignSave s,GalaxyOperation a)
-        {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)));}
+        {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)||PlayerEscortOrder(s,a)));}
 
         private static bool PlayerTroopOrder(GalaxyCampaignSave s,GalaxyOperation a)
         {return s.GroundRules&&a.PlayerCommissioned&&a.Kind==GalaxyOperations.Troops&&s.Factions[a.Owner].Player;}
@@ -390,19 +390,21 @@ namespace Conquest
                 if(grid==null)continue;
                 r.Position=grid.GetPosition();
                 ApplyCapture(s,op,r,grid,player);
-                bool commissionedPatrol=PlayerTroopOrder(s,op);
+                bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op);
                 if(GalaxyOperations.Facility(op)&&(ticks+i)%5==0&&CheckFacilityCondition(op,r,grid))return;
                 CheckCrew(r);
                 if(op.Kind==(int)InstallationKind.Mine&&(ticks+i)%5==0)UpdateMineDisplay(op,grid,s.Turn);
-                if(GalaxyFieldFlight.IsAircraft(op)&&SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout,op.Kind==GalaxyOperations.Scout)&&
+                if(GalaxyFieldFlight.IsAircraft(op)&&SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout||commissionedEscort,op.Kind==GalaxyOperations.Scout)&&
                     (Vector3D.DistanceSquared(view,r.Position)<=Stop*Stop||Vector3D.DistanceSquared(player,r.Position)<=Stop*Stop))
                 {
                     try{var detail=op.Kind==GalaxyOperations.Scout?scoutField.Follow(s,GalaxyCampaignRules.Find(s,op.World),op,grid,
-                        runtime.Surface(op.World),flight,ticks,TryScoutObserver(r,op,grid)):flight.Follow(op,grid,runtime.Surface(op.World),ticks);if(detail!=null)notices[op.Id]=detail;}
+                        runtime.Surface(op.World),flight,ticks,TryScoutObserver(r,op,grid)):
+                        GalaxyEscort.Is(op)&&!EscortHasLift(grid)?"Escort held: insufficient verified lift":
+                        flight.Follow(op,grid,runtime.Surface(op.World),ticks,EscortContact(s,op));if(detail!=null)notices[op.Id]=detail;}
                     catch(Exception e){notices[op.Id]="Flight route unavailable";log("GALAXY ASSET "+op.Id+" route failed: "+e.Message);}
                 }
-                if(CanStreamOut(Vector3D.DistanceSquared(view,r.Position),Vector3D.DistanceSquared(player,r.Position),SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout||commissionedPatrol))
-                    &&(!commissionedPatrol||!HumanNearPatrol(r,grid))&&!CrewNear(r,player)&&Pack(r,grid,op))return;
+                if(CanStreamOut(Vector3D.DistanceSquared(view,r.Position),Vector3D.DistanceSquared(player,r.Position),SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout||commissionedPatrol||commissionedEscort))
+                    &&(!commissionedPatrol&&!commissionedEscort||!HumanNearPatrol(r,grid))&&!CrewNear(r,player)&&Pack(r,grid,op))return;
                 if(op.Kind==GalaxyOperations.Troops&&infantryBudget>0&&
                     Vector3D.DistanceSquared(commissionedPatrol?player:view,r.Position)<Start*Start&&
                     SafeOwner(grid,r.Faction,commissionedPatrol))
@@ -494,14 +496,16 @@ namespace Conquest
         {
             var w=GalaxyCampaignRules.Find(s,op.World);var planet=runtime.Surface(op.World);
             var f=MyAPIGateway.Session.Factions.TryGetFactionById(s.Factions[op.Owner].NativeId);
-            bool commissionedPatrol=PlayerTroopOrder(s,op);
+            bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op);
             if(w==null||planet==null||f==null||f.FounderId==0||
-                !f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout&&!commissionedPatrol)return;
+                !f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout&&!commissionedPatrol&&!commissionedEscort)return;
             if(commissionedPatrol)
             {
                 string blocked=PlayerTroopDeploymentBlocker(f.FactionId,UnitPrefab(op));
                 if(blocked!=null){notices[op.Id]=blocked;retry[op.Id]=ticks+120;return;}
             }
+            if(GalaxyEscort.Is(op)&&(!w.AtmosphericWings||planet.Entity.GetAirDensity(planned)<.60))
+            {notices[op.Id]="Escort held: insufficient atmosphere";retry[op.Id]=ticks+120;return;}
             var r=Register(op,f.FactionId);
             bool fixedSite=GalaxyOperations.Facility(op),garrison=GalaxyOperations.FixedDetachment(op),
                 restore=!string.IsNullOrEmpty(r.Snapshot);
@@ -685,6 +689,8 @@ namespace Conquest
             var d=Vector3D.Normalize(planned-w.Centre);
             if(GalaxyFieldFlight.IsAircraft(op))
             {
+                if(GalaxyEscort.Is(op))
+                {detail="Deployment waiting: no clear escort apron";return TryEscortApron(w,planet,op,planned,out pose);}
                 if(op.Kind==GalaxyOperations.Scout&&GalaxyScout.Phase(op)==GalaxyScout.Ready)
                     return ScoutApron(w,planet,op,built,observer,out pose,out detail);
                 var p=planet.Surface(d)+d*65;

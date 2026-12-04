@@ -19,13 +19,13 @@ namespace Conquest
         private sealed class Route
         {
             public long Grid;
-            public int Target,Depart,Retry,ProgressCheck,Stalls;public Vector3D LastProgress;
+            public int Target,Depart,Retry,ProgressCheck,Stalls;public Vector3D LastProgress,Goal;
             public bool Returning;
         }
         private readonly Dictionary<long,Route> routes=new Dictionary<long,Route>();
         private readonly List<IMySlimBlock> controllers=new List<IMySlimBlock>();
         internal static bool IsAircraft(GalaxyOperation op)
-        {return op.Kind==GalaxyOperations.Scout||op.Kind==GalaxyOperations.Prospector;}
+        {return op.Kind==GalaxyOperations.Scout||op.Kind==GalaxyOperations.Prospector||GalaxyEscort.Is(op);}
         internal static void Prepare(MyObjectBuilder_CubeGrid builder)
         {
             int replace=-1;
@@ -59,7 +59,7 @@ namespace Conquest
             };
         }
         internal void Forget(long id){routes.Remove(id);}
-        internal string Follow(GalaxyOperation op,IMyCubeGrid grid,EarthPlanet planet,int ticks)
+        internal string Follow(GalaxyOperation op,IMyCubeGrid grid,EarthPlanet planet,int ticks,Vector3D? escortContact=null)
         {
             if(!IsAircraft(op)||planet==null)return null;
             Route route;
@@ -85,11 +85,14 @@ namespace Conquest
             }
             var here=grid.GetPosition();
             var up=Vector3D.Normalize(here-planet.Centre);
-            var toward=op.Kind==GalaxyOperations.Scout?(op.Returning?GalaxyScout.Home(op):GalaxyScout.Objective(op)):TerritorialControl.Centre(op.Returning?op.Home:op.Target);
+            var toward=op.Kind==GalaxyOperations.Scout?(op.Returning?GalaxyScout.Home(op):GalaxyScout.Objective(op)):
+                GalaxyEscort.Is(op)&&escortContact.HasValue?escortContact.Value:
+                GalaxyEscort.Is(op)&&op.ResponseDirection.LengthSquared()>.5?op.ResponseDirection:TerritorialControl.Centre(op.Returning?op.Home:op.Target);
             double distance=ForecastFrontier.Distance(up,toward,planet.Radius);
-            if(distance<(op.Kind==GalaxyOperations.Scout?15:120)&&!remote.IsAutoPilotEnabled)return op.Returning?"Over home site":op.Kind==GalaxyOperations.Prospector?"Over survey site":"Over scout objective";
+            if(distance<(op.Kind==GalaxyOperations.Scout?15:120)&&!remote.IsAutoPilotEnabled)return op.Returning?"Over home site":GalaxyEscort.Is(op)?"On escort station":op.Kind==GalaxyOperations.Prospector?"Over survey site":"Over scout objective";
             bool scout=op.Kind==GalaxyOperations.Scout;
-            bool same=route.Target==op.Target&&route.Returning==op.Returning&&route.Depart==op.Depart;
+            bool same=route.Target==op.Target&&route.Returning==op.Returning&&route.Depart==op.Depart&&
+                (!GalaxyEscort.Is(op)||Vector3D.DistanceSquared(route.Goal,toward)*planet.Radius*planet.Radius<160*160);
             if(!same){route.Stalls=0;route.ProgressCheck=ticks+18;route.LastProgress=here;}
             if(scout&&same&&route.Stalls>=3)
             {if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);return RouteBlocked;}
@@ -101,7 +104,7 @@ namespace Conquest
                 if(moving){route.Stalls=0;return "Flying campaign route";}
                 if(++route.Stalls>=3){remote.SetAutoPilotEnabled(false);return RouteBlocked;}
             }
-            route.Target=op.Target;route.Returning=op.Returning;route.Depart=op.Depart;
+            route.Target=op.Target;route.Returning=op.Returning;route.Depart=op.Depart;route.Goal=toward;
             var from=planet.Surface(up);double high=(from-planet.Centre).Length();
             Vector3D step=up, mid=up;
             if(distance>=.1)
@@ -141,4 +144,3 @@ namespace Conquest
         }
     }
 }
-

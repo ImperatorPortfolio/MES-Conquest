@@ -41,6 +41,9 @@ namespace Conquest
             Vector3D position;
             if(!physicalAssets.TryFixedPosition(site.Id,out position)||Vector3D.DistanceSquared(position,PlayerPosition)>4500*4500)
             {say("Visit the verified facility before placing a production order.");return;}
+            var planet=Surface(site.World);
+            if(recipe.Kind==GalaxyOperations.Escort&&(!world.AtmosphericWings||planet==null||planet.Entity.GetAirDensity(position)<.60))
+            {say("The escort needs a dense atmosphere at this drone factory. No credits charged.");return;}
             var prefab=MyDefinitionManager.Static.GetPrefabDefinition(recipe.Prefab);
             if(prefab==null||prefab.CubeGrids==null||prefab.CubeGrids.Length!=1)
             {say("No compatible "+recipe.Name+" prefab is installed. No credits charged.");return;}

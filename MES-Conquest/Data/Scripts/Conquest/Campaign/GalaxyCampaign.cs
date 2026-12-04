@@ -58,9 +58,9 @@ namespace Conquest
         public Vector3D Centre;
         public double Radius;
         public int[] Control,Influence,Deposits,MineSurveyRetry; // zero=unsurveyed; otherwise remaining ore + 1
-        public bool OpeningPopulationSeeded;
+        public bool OpeningPopulationSeeded,AtmosphericWings;
         internal GalaxyWorld Copy()
-        {return new GalaxyWorld{Id=Id,Name=Name,Centre=Centre,Radius=Radius,Control=(int[])Control.Clone(),Deposits=Deposits==null?null:(int[])Deposits.Clone(),MineSurveyRetry=MineSurveyRetry==null?null:(int[])MineSurveyRetry.Clone(),Influence=Influence==null?null:(int[])Influence.Clone(),OpeningPopulationSeeded=OpeningPopulationSeeded};}
+        {return new GalaxyWorld{Id=Id,Name=Name,Centre=Centre,Radius=Radius,Control=(int[])Control.Clone(),Deposits=Deposits==null?null:(int[])Deposits.Clone(),MineSurveyRetry=MineSurveyRetry==null?null:(int[])MineSurveyRetry.Clone(),Influence=Influence==null?null:(int[])Influence.Clone(),OpeningPopulationSeeded=OpeningPopulationSeeded,AtmosphericWings=AtmosphericWings};}
     }
 
     internal static class GalaxyCampaignRules
