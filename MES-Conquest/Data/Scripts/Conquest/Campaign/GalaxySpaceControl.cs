@@ -116,6 +116,18 @@ namespace Conquest
                     list.Add(new Source{Owner=a.Owner,X=a.Position.X,Z=a.Position.Z,Reach=map.Span*.23,Strength=strength,
                         BearingX=(a.Position.X-w.Centre.X)/(w.Radius*2),BearingZ=(a.Position.Z-w.Centre.Z)/(w.Radius*2)});
                 }
+                var guards=new HashSet<string>();
+                foreach(var a in s.Operations)
+                {
+                    if(!GalaxyOrbitalGuard.Is(a)||a.GuardWorld==0||a.Ready>s.Turn||a.GuardTurn<s.Turn-1||
+                        !GalaxyOperations.CanPay(s.Factions[a.Owner],GalaxyOrbitalGuard.Upkeep))continue;
+                    var guardWorld=GalaxyCampaignRules.Find(s,a.GuardWorld);
+                    if(!GalaxyOrbitalGuard.Supported(s,guardWorld,a.Owner)||!guards.Add(a.Owner+":"+a.GuardWorld))continue;
+                    // Support the existing relay network. A cruiser alone can
+                    // never project a claim onto an unsupported orbit.
+                    list.Add(new Source{Owner=a.Owner,X=a.GuardPosition.X,Z=a.GuardPosition.Z,
+                        Reach=Math.Min(.086*map.Span,guardWorld.Radius*3.0),Strength=.16});
+                }
                 foreach(var m in s.Markets)
                 {
                     if(m.Kind!="OrbitalStation"||m.World==0)continue;

@@ -41,6 +41,8 @@ namespace Conquest
             Vector3D position;
             if(!physicalAssets.TryFixedPosition(site.Id,out position)||Vector3D.DistanceSquared(position,PlayerPosition)>4500*4500)
             {say("Visit the verified facility before placing a production order.");return;}
+            if(recipe.Kind==GalaxyOperations.OrbitalEscort&&!physicalAssets.ShipyardPowered(site.Id))
+            {say("Power the live shipyard utility dock to commission an orbital ship. No credits charged.");return;}
             var planet=Surface(site.World);
             if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack)&&(!world.AtmosphericWings||planet==null||planet.Entity.GetAirDensity(position)<.60))
             {say("This airframe needs a dense atmosphere at its production site. No credits charged.");return;}

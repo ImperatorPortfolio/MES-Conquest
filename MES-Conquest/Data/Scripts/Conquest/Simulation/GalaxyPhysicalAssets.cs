@@ -63,6 +63,7 @@ namespace Conquest
             if(kind==GalaxyOperations.Troops)return "Salvage_Planetary_PatrolCraft";
             if(kind==GalaxyOperations.Escort)return "CQ_EscortDrone";
             if(kind==GalaxyOperations.LightAttack)return "CQ_LightAttackCraft";
+            if(kind==GalaxyOperations.OrbitalEscort)return "CQ_OrbitalEscort";
             return AssetCatalogue.PrefabAt((InstallationKind)kind,1);
         }
 
@@ -79,7 +80,7 @@ namespace Conquest
         }
 
         internal static bool Eligible(GalaxyCampaignSave s,GalaxyOperation a)
-        {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)||PlayerEscortOrder(s,a)));}
+        {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)||PlayerEscortOrder(s,a)||PlayerOrbitalOrder(s,a)));}
 
         private static bool PlayerTroopOrder(GalaxyCampaignSave s,GalaxyOperation a)
         {return s.GroundRules&&a.PlayerCommissioned&&a.Kind==GalaxyOperations.Troops&&s.Factions[a.Owner].Player;}
@@ -397,6 +398,13 @@ namespace Conquest
                 }
                 if(grid==null)continue;
                 r.Position=grid.GetPosition();
+                // Commissioned manual orbital ships remain native property.
+                // Never pack them away to the original surface yard.
+                if(PlayerOrbitalOrder(s,op))
+                {
+                    if(ticks%5==(op.Id%5))ObserveOrbitalEscort(s,r,op,grid);
+                    continue;
+                }
                 ApplyCapture(s,op,r,grid,player);
                 bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op);
                 if(GalaxyOperations.Facility(op)&&(ticks+i)%5==0&&CheckFacilityCondition(op,r,grid))return;
@@ -506,9 +514,9 @@ namespace Conquest
         {
             var w=GalaxyCampaignRules.Find(s,op.World);var planet=runtime.Surface(op.World);
             var f=MyAPIGateway.Session.Factions.TryGetFactionById(s.Factions[op.Owner].NativeId);
-            bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op);
+            bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op),commissionedOrbital=PlayerOrbitalOrder(s,op);
             if(w==null||planet==null||f==null||f.FounderId==0||
-                !f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout&&!commissionedPatrol&&!commissionedEscort)return;
+                !f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout&&!commissionedPatrol&&!commissionedEscort&&!commissionedOrbital)return;
             if(commissionedPatrol)
             {
                 string blocked=PlayerTroopDeploymentBlocker(f.FactionId,UnitPrefab(op));
@@ -622,8 +630,8 @@ namespace Conquest
         private bool TryDetachmentSite(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,GalaxyPhysicalAssetRecord r,out MatrixD pose)
         {
             pose=MatrixD.Identity;
-            bool special=GalaxySpecialOperations.Is(op);
-            double footX=special?1:1.5;
+            bool special=GalaxySpecialOperations.Is(op),heavy=GalaxyOperations.HeavyInfantry(op);
+            double footX=heavy?2.25:special?1:1.5;
             var root=GalaxyOperations.Direction(op,w,0);
             var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
             int voxelCandidates=0;
@@ -635,7 +643,7 @@ namespace Conquest
                 var up=Vector3D.Normalize(root+(east*Math.Cos(angle)+north*Math.Sin(angle))*distance/w.Radius);
                 if(TerritorialControl.Region(up)!=op.Home)continue;
                 Vector3D ground;
-                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,3.3,3.3,out ground))continue;
+                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,heavy?3.7:3.3,heavy?4.1:3.3,out ground))continue;
                 ground=planet.ProjectSurface(ground);
                 if(Blocked(ground+up*2,17))continue;
                 var forward=Vector3D.Normalize(root-up*Vector3D.Dot(root,up));
@@ -645,14 +653,14 @@ namespace Conquest
                 bool support=true;
                 for(int sx=-1;sx<=1;sx+=2)for(int row=0;row<2;row++)
                 {
-                    var terrain=Voxel(planet,ground+pose.Right*(footX*sx)-pose.Forward*(row==0?(special?-1.25:-1.75):1.25),up);
+                    var terrain=Voxel(planet,ground+pose.Right*(footX*sx)-pose.Forward*(heavy?(row==0?-1.75:1.75):row==0?(special?-1.25:-1.75):1.25),up);
                     if(!terrain.HasValue){support=false;continue;}
                     double h=Vector3D.Dot(terrain.Value-ground,up);
                     low=Math.Min(low,h);high=Math.Max(high,h);
                 }
                 if(!support||high-low>.38||Math.Abs(high)>4.5)continue;
-                for(int x=-2;x<=2&&support;x++)
-                    for(int z=-3;z<=2;z++)
+                for(int x=heavy?-3:-2;x<=(heavy?3:2)&&support;x++)
+                    for(int z=heavy?-4:-3;z<=(heavy?3:2);z++)
                     {
                         var terrain=Voxel(planet,ground+pose.Right*x-pose.Forward*z,up);
                         if(!terrain.HasValue||Vector3D.Dot(terrain.Value-ground,up)>high+.25)
@@ -703,6 +711,8 @@ namespace Conquest
             Vector3D planned,Vector3D observer,int turn,double fraction,out MatrixD pose,out string detail)
         {
             pose=MatrixD.Identity;detail="Deployment waiting: no clear site";
+            if(GalaxyOrbitalGuard.Is(op))
+            {detail="Deployment waiting: no supported orbital escort apron";return TryOrbitalEscortApron(w,planet,op,out pose);}
             var d=Vector3D.Normalize(planned-w.Centre);
             if(GalaxyFieldFlight.IsAircraft(op))
             {

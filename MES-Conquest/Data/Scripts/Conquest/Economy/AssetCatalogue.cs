@@ -52,7 +52,7 @@ namespace Conquest
             new[]{"Economy_Outpost_11"},
             new[]{"P3_ManufacturingFacility"},
             new[]{"P15_PirateStronghold"},
-            new[]{"P6_OreProcessingFacility"},
+            new[]{"CQ_SurfaceShipyard"},
             new[]{"P2_StorageDepot"},
             new[]{"P10_MilitaryBarracks"},
             new[]{"P14_SalvageYard"},

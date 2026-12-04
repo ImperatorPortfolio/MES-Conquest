@@ -598,6 +598,13 @@ namespace Conquest
                 else say("Still checking for a viable site. No GPS has been placed yet.");
                 return false;
             }
+            if(GalaxyOrbitalGuard.Is(op))
+            {
+                Vector3D actual;
+                if(op.Owner==ReconOwner()&&physicalAssets.TryOrbitalEscortPosition(op,out actual))
+                    return mark(OperationName(op),OperationGpsKey(op.Id),actual);
+                say("Visit the yard to see the physical escort. No unverified GPS was placed.");return false;
+            }
             if(GalaxyOperations.FixedDetachment(op))
             {
                 Vector3D confirmed;
