@@ -117,6 +117,11 @@ namespace Conquest
         }
         private static bool Supplied(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell)
         {return w!=null&&w.Control[cell]==owner&&GalaxyFronts.Supplied(s,owner,w,cell);}
+        private static bool OwnsHeadquarters(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell)
+        {
+            var hq=w==null?null:GalaxyFronts.Site(s,w.Id,cell);
+            return hq!=null&&hq.Owner==owner;
+        }
         internal static bool Active(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation site)
         {return site!=null&&w!=null&&!site.NativeProductionPowerOff&&GalaxyFacilityBalance.Active(s,w,site)&&Supplied(s,w,site.Owner,site.Home);}
 
@@ -142,7 +147,9 @@ namespace Conquest
             int level=site==null?1:GalaxyFacilityBalance.Level(site);
             if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.SiegeBomber||recipe.Kind==GalaxyOperations.RecoveryCraft||recipe.Kind==GalaxyOperations.Interceptor)&&!w.AtmosphericWings)return "This airframe requires a surveyed dense atmosphere.";
             if(!recipe.At(kind)||level<recipe.Level)return "That role is not unlocked at this facility.";
-            if(!Supplied(s,w,owner,home)||site!=null&&(site.Owner!=owner||site.World!=w.Id||site.Home!=home||!Active(s,w,site)))
+            if(!Supplied(s,w,owner,home)||
+                (site==null?!OwnsHeadquarters(s,w,owner,home):
+                    site.Owner!=owner||site.World!=w.Id||site.Home!=home||!Active(s,w,site)))
                 return "This production site must be operational and supplied.";
             long siteId=site==null?0:site.Id;
             if(recipe.Code=="GARRISON"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
@@ -190,7 +197,8 @@ namespace Conquest
             var world=GalaxyCampaignRules.Find(s,job.World);
             if(world==null||world.Control[job.Home]!=owner)
                 return "This production site is no longer yours.";
-            if(job.ProductionSite!=0&&!s.Operations.Exists(x=>x.Id==job.ProductionSite&&x.Owner==owner&&x.World==job.World))
+            if(job.ProductionSite==0?!OwnsHeadquarters(s,world,owner,job.Home):
+                !s.Operations.Exists(x=>x.Id==job.ProductionSite&&x.Owner==owner&&x.World==job.World))
                 return "The facility and its unfinished work have already been lost.";
             refund=CancelRefund(job);
             if(s.Factions[owner].Credits>long.MaxValue-refund)return "The treasury cannot record this refund.";
@@ -211,7 +219,8 @@ namespace Conquest
                 if(!Pending(a))continue;
                 var w=GalaxyCampaignRules.Find(s,a.World);
                 GalaxyOperation site=null;
-                if(a.ProductionSite!=0&&(!sites.TryGetValue(a.ProductionSite,out site)||site.Owner!=a.Owner||site.World!=a.World||site.Home!=a.Home))
+                if(a.ProductionSite==0?!OwnsHeadquarters(s,w,a.Owner,a.Home):
+                    !sites.TryGetValue(a.ProductionSite,out site)||site.Owner!=a.Owner||site.World!=a.World||site.Home!=a.Home)
                 {removed.Add(a);continue;}
                 bool ready=site==null?Supplied(s,w,a.Owner,a.Home):Active(s,w,site);
                 if(!ready)continue;
