@@ -362,7 +362,7 @@ namespace Conquest
             builder.PositionAndOrientation=new VRage.MyPositionAndOrientation(pose.Translation,(Vector3)pose.Forward,(Vector3)pose.Up);
             // Repositioning is only an offscreen streaming operation. Once
             // native, the grid is never teleported or steered by this bridge.
-            double speed=restore?Math.Min(NpcCoast,builder.LinearVelocity.Length()):NpcCoast;
+            double speed=restore?Math.Min(NpcCoast,new Vector3(builder.LinearVelocity.X,builder.LinearVelocity.Y,builder.LinearVelocity.Z).Length()):NpcCoast;
             builder.LinearVelocity=(Vector3)(direction*speed);builder.AngularVelocity=Vector3.Zero;
             int expected=builder.CubeBlocks.Count;
             MyAPIGateway.Entities.RemapObjectBuilder(builder);

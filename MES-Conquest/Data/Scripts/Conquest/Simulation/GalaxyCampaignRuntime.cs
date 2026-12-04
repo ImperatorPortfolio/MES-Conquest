@@ -794,7 +794,7 @@ namespace Conquest
             changed.Disabled=disabled;changed.Distress=distress;if(!disabled)changed.Standby=false;
             GalaxyOperation guard=null;
             if(distress&&!site.Distress&&radio)
-                guard=GalaxyOperations.RequestMineGuard(copy,GalaxyCampaignRules.Find(copy,changed.World),changed,physicalAssets.IsMaterialized,log);
+                guard=GalaxyOperations.RequestMineGuard(copy,GalaxyCampaignRules.Find(copy,changed.World),changed,physicalAssets.IsMaterialized);
             GalaxyCampaignRules.Validate(copy);Persist(copy);State=copy;
             if(guard!=null)log("GALAXY ASSET "+guard.Id+" assigned to distress at "+id+" eta turn "+guard.Arrival);
             if(site.Disabled!=disabled)log("GALAXY ASSET "+id+(disabled?" disabled by damage":" restored to service"));

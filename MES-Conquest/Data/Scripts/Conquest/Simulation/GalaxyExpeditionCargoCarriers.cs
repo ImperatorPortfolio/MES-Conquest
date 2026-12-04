@@ -312,7 +312,7 @@ namespace Conquest
             {
                 double z=foot==0?f.NoseFootZ:f.AftFootZ;
                 var pad=grid.GetCubeBlock(new Vector3I((int)(side*f.FootHalfX*2),-6,(int)(z*2)-1));
-                if(pad==null||!(pad.FatBlock is Sandbox.ModAPI.IMyLandingGear))return false;
+                if(pad==null||!(pad.FatBlock is SpaceEngineers.Game.ModAPI.IMyLandingGear))return false;
                 var shoe=centre+grid.WorldMatrix.Right*(side*f.FootHalfX)-grid.WorldMatrix.Forward*z-grid.WorldMatrix.Up*CargoFootY;
                 var hit=Voxel(planet,shoe,up);
                 if(!hit.HasValue)return false;

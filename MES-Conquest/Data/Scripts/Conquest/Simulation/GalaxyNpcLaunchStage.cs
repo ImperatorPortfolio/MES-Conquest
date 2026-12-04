@@ -326,7 +326,7 @@ namespace Conquest
             foreach(double z in ColonyFeetZ)
             {
                 var foot=grid.GetCubeBlock(new Vector3I((int)(x*2),-6,(int)(z*2)-1));
-                if(foot==null||!(foot.FatBlock is Sandbox.ModAPI.IMyLandingGear))return false;
+                if(foot==null||!(foot.FatBlock is SpaceEngineers.Game.ModAPI.IMyLandingGear))return false;
                 var shoe=centre+grid.WorldMatrix.Right*x-grid.WorldMatrix.Forward*z-grid.WorldMatrix.Up*ColonyFootY;
                 var hit=Voxel(planet,shoe,up);
                 if(!hit.HasValue)return false;

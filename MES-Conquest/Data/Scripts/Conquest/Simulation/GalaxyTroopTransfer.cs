@@ -160,7 +160,7 @@ namespace Conquest
             {
                 double z=foot==0?JackalFrame.NoseFootZ:JackalFrame.AftFootZ;
                 var pad=deck.GetCubeBlock(new Vector3I((int)(side*JackalFrame.FootHalfX*2),-6,(int)(z*2)-1));
-                if(pad==null||!(pad.FatBlock is Sandbox.ModAPI.IMyLandingGear))return false;
+                if(pad==null||!(pad.FatBlock is SpaceEngineers.Game.ModAPI.IMyLandingGear))return false;
                 var shoe=centre+deck.WorldMatrix.Right*(side*JackalFrame.FootHalfX)-
                     deck.WorldMatrix.Forward*z-deck.WorldMatrix.Up*CargoFootY;
                 var hit=Voxel(p,shoe,up);
