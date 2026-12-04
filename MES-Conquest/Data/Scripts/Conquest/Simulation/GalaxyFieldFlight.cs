@@ -25,7 +25,7 @@ namespace Conquest
         private readonly Dictionary<long,Route> routes=new Dictionary<long,Route>();
         private readonly List<IMySlimBlock> controllers=new List<IMySlimBlock>();
         internal static bool IsAircraft(GalaxyOperation op)
-        {return op.Kind==GalaxyOperations.Scout||op.Kind==GalaxyOperations.Prospector||GalaxyEscort.Is(op);}
+        {return op.Kind==GalaxyOperations.Scout||op.Kind==GalaxyOperations.Prospector||GalaxyAirPatrol.AirWing(op);}
         internal static void Prepare(MyObjectBuilder_CubeGrid builder)
         {
             int replace=-1;
@@ -87,9 +87,9 @@ namespace Conquest
             var up=Vector3D.Normalize(here-planet.Centre);
             var toward=op.Kind==GalaxyOperations.Scout?(op.Returning?GalaxyScout.Home(op):GalaxyScout.Objective(op)):
                 GalaxyEscort.Is(op)&&escortContact.HasValue?escortContact.Value:
-                GalaxyEscort.Is(op)&&op.ResponseDirection.LengthSquared()>.5?op.ResponseDirection:TerritorialControl.Centre(op.Returning?op.Home:op.Target);
+                GalaxyAirPatrol.AirWing(op)&&op.ResponseDirection.LengthSquared()>.5?op.ResponseDirection:TerritorialControl.Centre(op.Returning?op.Home:op.Target);
             double distance=ForecastFrontier.Distance(up,toward,planet.Radius);
-            if(distance<(op.Kind==GalaxyOperations.Scout?15:120)&&!remote.IsAutoPilotEnabled)return op.Returning?"Over home site":GalaxyEscort.Is(op)?"On escort station":op.Kind==GalaxyOperations.Prospector?"Over survey site":"Over scout objective";
+            if(distance<(op.Kind==GalaxyOperations.Scout?15:120)&&!remote.IsAutoPilotEnabled)return op.Returning?"Over home site":GalaxyAirPatrol.Is(op)?"Providing air cover":GalaxyEscort.Is(op)?"On escort station":op.Kind==GalaxyOperations.Prospector?"Over survey site":"Over scout objective";
             bool scout=op.Kind==GalaxyOperations.Scout;
             bool same=route.Target==op.Target&&route.Returning==op.Returning&&route.Depart==op.Depart&&
                 (!GalaxyEscort.Is(op)||Vector3D.DistanceSquared(route.Goal,toward)*planet.Radius*planet.Radius<160*160);

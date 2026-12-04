@@ -212,6 +212,8 @@ namespace Conquest
             if(cmd=="recruit"){RecruitmentChat(args);return;}
             if(cmd=="voyage"){VoyageChat(args);return;}
             if(cmd=="escort"){EscortChat(args);return;}
+            if(cmd=="airpatrol"){AirPatrolChat(args);return;}
+            if(cmd=="watchsector"){DetachmentChat(args);return;}
             if(cmd=="diplomacy"){DiplomacyOrders(args);return;}
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")

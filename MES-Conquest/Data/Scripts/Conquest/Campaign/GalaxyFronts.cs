@@ -316,7 +316,7 @@ namespace Conquest
                     if(active!=null&&(active.Attacker!=a||active.Defender!=d||active.Updated>=s.Turn))continue;
                     int progress=active!=null&&active.Updated==s.Turn-1?active.Progress:0;
                     var defence=GalaxyOperations.DefencePremium(s,w,d,i);
-                    int cost=8000+defence;
+                    int cost=8000+defence-GalaxyAirPatrol.Support(s,w,a,i);
                     int turns=Math.Max(1,Hold+(site==null?0:site.Primary?2:1)-progress);
                     long commitment=(long)cost*turns;
                     if(team.Credits<commitment)continue;

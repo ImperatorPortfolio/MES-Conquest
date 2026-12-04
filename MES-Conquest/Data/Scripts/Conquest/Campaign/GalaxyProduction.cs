@@ -31,9 +31,9 @@ namespace Conquest
             new Recipe("GARRISON","Garrison squad","CQ_GarrisonSquad",GalaxyOperations.Troops,1,1,55000,true,InstallationKind.Barracks),
             new Recipe("ENGINEERS","Combat engineers","CQ_CombatEngineerSquad",GalaxyOperations.Troops,2,2,90000,true,InstallationKind.Barracks),
             new Recipe("HEAVYINF","Heavy infantry","CQ_HeavyInfantrySquad",0,3,2,120000,false,InstallationKind.Barracks),
-            new Recipe("SPECOPS","Special operations squad","CQ_SpecialOperationsTransport",0,1,2,165000,false,InstallationKind.SpecialOperations),
+            new Recipe("SPECOPS","Special operations detachment","CQ_SpecialOperationsTransport",GalaxyOperations.Troops,1,2,165000,true,InstallationKind.SpecialOperations),
             new Recipe("INFIL","Infiltration squad","CQ_InfiltrationTransport",0,2,2,145000,false,InstallationKind.SpecialOperations),
-            new Recipe("ATTACK","Light attack craft","CQ_LightAttackCraft",0,1,2,155000,false,InstallationKind.VehicleFactory,InstallationKind.Airfield),
+            new Recipe("ATTACK","Sabre light attack craft","CQ_LightAttackCraft",GalaxyOperations.LightAttack,1,2,155000,true,InstallationKind.VehicleFactory,InstallationKind.Airfield),
             new Recipe("HEAVY","Heavy assault craft","CQ_HeavyAssaultCraft",0,3,3,290000,false,InstallationKind.VehicleFactory),
             new Recipe("RECOVERY","Recovery craft","CQ_RecoveryCraft",0,1,2,130000,false,InstallationKind.VehicleFactory,InstallationKind.RepairYard,InstallationKind.LogisticsDepot),
             new Recipe("INTERCEPTOR","Interceptor drone","CQ_InterceptorDrone",0,1,1,105000,false,InstallationKind.DroneFactory),
@@ -95,7 +95,7 @@ namespace Conquest
             if(recipe==null||recipe.Kind>=0||player&&!recipe.Player)return "This role has no supported deployable prefab or player orders yet.";
             var kind=site==null?InstallationKind.Headquarters:(InstallationKind)site.Kind;
             int level=site==null?1:GalaxyFacilityBalance.Level(site);
-            if(recipe.Kind==GalaxyOperations.Escort&&!w.AtmosphericWings)return "Escort craft require a surveyed dense atmosphere.";
+            if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack)&&!w.AtmosphericWings)return "This airframe requires a surveyed dense atmosphere.";
             if(!recipe.At(kind)||level<recipe.Level)return "That role is not unlocked at this facility.";
             if(!Supplied(s,w,owner,home)||site!=null&&(site.Owner!=owner||site.World!=w.Id||site.Home!=home||!Active(s,w,site)))
                 return "This production site must be operational and supplied.";
@@ -106,6 +106,9 @@ namespace Conquest
             if(recipe.Code=="ENGINEERS"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
                 GalaxyOperations.Engineers(x)&&x.Strength>0))
                 return "This sector already has a funded engineer detachment.";
+            if(recipe.Code=="SPECOPS"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
+                GalaxySpecialOperations.Is(x)&&x.Strength>0))
+                return "This sector already has a funded Special Operations detachment.";
             if(Jobs(s,siteId,w.Id,owner,home)>=Slots(kind,level)*2)return "This site's build queue is full.";
             long price=recipe.Kind==GalaxyOperations.Troops&&site==null?90000:recipe.Cost;
             int hours=recipe.Kind==GalaxyOperations.Troops&&site==null?2:recipe.Rounds;
@@ -114,6 +117,7 @@ namespace Conquest
             unit.ProductionRole=recipe.Code;
             if(GalaxyOperations.Garrison(unit))unit.Strength=8;
             else if(GalaxyOperations.Engineers(unit))unit.Strength=6;
+            else if(GalaxySpecialOperations.Is(unit))unit.Strength=4;
             unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.Ready=int.MaxValue;unit.PlayerCommissioned=player;
             if((point-w.Centre).LengthSquared()>1)unit.MobileHome=Vector3D.Normalize(point-w.Centre);
             if(recipe.Kind==GalaxyOperations.Scout)unit.ScoutHome=point-w.Centre;

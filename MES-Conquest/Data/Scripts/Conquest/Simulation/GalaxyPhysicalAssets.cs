@@ -61,6 +61,8 @@ namespace Conquest
             if(kind==GalaxyOperations.Scout)return "CQ_ScoutMkII_Crewed";
             if(kind==GalaxyOperations.Prospector)return "DS_Miner_DrifterDrone";
             if(kind==GalaxyOperations.Troops)return "Salvage_Planetary_PatrolCraft";
+            if(kind==GalaxyOperations.Escort)return "CQ_EscortDrone";
+            if(kind==GalaxyOperations.LightAttack)return "CQ_LightAttackCraft";
             return AssetCatalogue.PrefabAt((InstallationKind)kind,1);
         }
 
@@ -405,7 +407,7 @@ namespace Conquest
                 {
                     try{var detail=op.Kind==GalaxyOperations.Scout?scoutField.Follow(s,GalaxyCampaignRules.Find(s,op.World),op,grid,
                         runtime.Surface(op.World),flight,ticks,TryScoutObserver(r,op,grid)):
-                        GalaxyEscort.Is(op)&&!EscortHasLift(grid)?"Escort held: insufficient verified lift":
+                        GalaxyAirPatrol.AirWing(op)&&!EscortHasLift(grid)?"Aircraft held: insufficient verified lift":
                         flight.Follow(op,grid,runtime.Surface(op.World),ticks,EscortContact(s,op));if(detail!=null)notices[op.Id]=detail;}
                     catch(Exception e){notices[op.Id]="Flight route unavailable";log("GALAXY ASSET "+op.Id+" route failed: "+e.Message);}
                 }
@@ -512,8 +514,8 @@ namespace Conquest
                 string blocked=PlayerTroopDeploymentBlocker(f.FactionId,UnitPrefab(op));
                 if(blocked!=null){notices[op.Id]=blocked;retry[op.Id]=ticks+120;return;}
             }
-            if(GalaxyEscort.Is(op)&&(!w.AtmosphericWings||planet.Entity.GetAirDensity(planned)<.60))
-            {notices[op.Id]="Escort held: insufficient atmosphere";retry[op.Id]=ticks+120;return;}
+            if(GalaxyAirPatrol.AirWing(op)&&(!w.AtmosphericWings||planet.Entity.GetAirDensity(planned)<.60))
+            {notices[op.Id]="Aircraft held: insufficient atmosphere";retry[op.Id]=ticks+120;return;}
             var r=Register(op,f.FactionId);
             bool fixedSite=GalaxyOperations.Facility(op),garrison=GalaxyOperations.FixedDetachment(op),
                 restore=!string.IsNullOrEmpty(r.Snapshot);
@@ -620,6 +622,8 @@ namespace Conquest
         private bool TryDetachmentSite(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,GalaxyPhysicalAssetRecord r,out MatrixD pose)
         {
             pose=MatrixD.Identity;
+            bool special=GalaxySpecialOperations.Is(op);
+            double footX=special?1:1.5;
             var root=GalaxyOperations.Direction(op,w,0);
             var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
             int voxelCandidates=0;
@@ -641,7 +645,7 @@ namespace Conquest
                 bool support=true;
                 for(int sx=-1;sx<=1;sx+=2)for(int row=0;row<2;row++)
                 {
-                    var terrain=Voxel(planet,ground+pose.Right*(1.5*sx)-pose.Forward*(row==0?-1.75:1.25),up);
+                    var terrain=Voxel(planet,ground+pose.Right*(footX*sx)-pose.Forward*(row==0?(special?-1.25:-1.75):1.25),up);
                     if(!terrain.HasValue){support=false;continue;}
                     double h=Vector3D.Dot(terrain.Value-ground,up);
                     low=Math.Min(low,h);high=Math.Max(high,h);
@@ -655,7 +659,7 @@ namespace Conquest
                         {support=false;break;}
                     }
                 if(!support)continue;
-                pose.Translation=ground+up*(.86+high);return true;
+                pose.Translation=ground+up*((special?1.36:.86)+high);return true;
             }
             return false;
         }
@@ -702,8 +706,8 @@ namespace Conquest
             var d=Vector3D.Normalize(planned-w.Centre);
             if(GalaxyFieldFlight.IsAircraft(op))
             {
-                if(GalaxyEscort.Is(op))
-                {detail="Deployment waiting: no clear escort apron";return TryEscortApron(w,planet,op,planned,out pose);}
+                if(GalaxyAirPatrol.AirWing(op))
+                {detail="Deployment waiting: no clear flight apron";return TryEscortApron(w,planet,op,planned,out pose);}
                 if(op.Kind==GalaxyOperations.Scout&&GalaxyScout.Phase(op)==GalaxyScout.Ready)
                     return ScoutApron(w,planet,op,built,observer,out pose,out detail);
                 var p=planet.Surface(d)+d*65;
