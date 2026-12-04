@@ -41,6 +41,17 @@ namespace Conquest
         {return kind==Lander?260000+ColonyKitCost:kind==Dropship?180000:330000;}
         private static bool Carried(GalaxyExpedition route)
         {return route.Stage==InFlight||route.Stage==Approach||route.Stage==Landed;}
+        internal static bool Open(GalaxyExpedition route){return route.Stage<Finished;}
+        internal static bool AwaitingCommission(GalaxyExpedition route){return route.Kind==Lander&&route.Stage==Assembled;}
+        internal static bool ColonyWasLanded(GalaxyExpedition route){return route.Kind==Lander&&route.Stage==Landed;}
+        internal static bool PlayerVoyageActive(GalaxyCampaignSave s,int owner)
+        {return s.Expeditions.Exists(r=>r.Owner==owner&&Open(r));}
+        internal static bool AbandonColony(GalaxyCampaignSave s,int owner,long id)
+        {
+            var route=s.Expeditions.Find(r=>r.Id==id&&r.Owner==owner&&r.Kind==Lander&&Open(r));
+            if(route==null)return false;
+            route.ColonyKit=false;route.Stage=Lost;route.Finished=s.Turn;return true;
+        }
         internal static bool HoldsCargo(GalaxyCampaignSave s,long id)
         {return s.Expeditions!=null&&s.Expeditions.Exists(r=>Carried(r)&&r.Cargo.Contains(id));}
         internal static string Status(GalaxyExpedition route)
@@ -228,7 +239,7 @@ namespace Conquest
         }
         internal static bool RecordLanding(GalaxyCampaignSave s,long id,Func<long,long,int,bool> physicallyLanded)
         {
-            var r=s.Expeditions.Find(x=>x.Id==id&&x.Stage==Approach);
+            var r=s.Expeditions.Find(x=>x.Id==id&&(x.Stage==InFlight||x.Stage==Approach));
             if(r==null||physicallyLanded==null||!physicallyLanded(r.Carrier,r.Destination,r.DestinationCell))return false;
             r.Stage=Landed;return true;
         }
@@ -259,10 +270,13 @@ namespace Conquest
                 // must first register the powered HQ in the normal claim system.
                 var head=GalaxyFronts.Site(s,w.Id,r.DestinationCell);
                 var core=GalaxyFronts.Anchor(s,r.Owner,w.Id,r.DestinationCell);
-                if(!r.ColonyKit||head==null||head.Owner!=r.Owner||w.Control[r.DestinationCell]!=r.Owner||
-                    !GalaxyFronts.Supplied(s,r.Owner,w,r.DestinationCell)||
-                    s.Factions[r.Owner].Player&&(core==null||core.Core==0||!core.Online)||
+                if(!r.ColonyKit||w.Control[r.DestinationCell]!=r.Owner||
+                    !GalaxyFronts.Supplied(s,r.Owner,w,r.DestinationCell)||head!=null&&head.Owner!=r.Owner||
+                    s.Factions[r.Owner].Player&&(core==null||core.Core==0||!core.Online||
+                        Vector3D.DistanceSquared(core.Position,landingPosition)>1000*1000)||
                     unloaded==null||!unloaded(r.Carrier,0,w.Id,r.DestinationCell))return false;
+                if(head==null&&(core==null||!GalaxyCampaignRules.Place(s,r.Owner,w,r.DestinationCell,core.Position,false,true)))
+                    return false;
                 r.ColonyKit=false;
             }
             else

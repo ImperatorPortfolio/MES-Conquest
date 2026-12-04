@@ -170,7 +170,8 @@ namespace Conquest
                 if(Math.Abs(offset.Length()-world.Radius)>world.Radius*.14){say("You must be on the surface.");return;}
                 int cell=TerritorialControl.Region(Vector3D.Normalize(offset));
                 var copy=GalaxyCampaignRules.Copy(State);
-                string failure=GalaxyOperations.PlayerBuild(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,cell,def.Kind);
+                string failure=GalaxyOperations.PlayerBuild(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,cell,def.Kind,
+                    def.Kind==InstallationKind.OrbitalPort&&GalaxyPhysicalAssets.ColonyLanderAvailable());
                 if(failure!=null){say(failure);return;}
                 GalaxyCampaignRules.Validate(copy);Persist(copy);State=copy;
                 say(def.Kind==InstallationKind.Mine?"Ore survey requested in sector "+(cell+1)+". Construction waits for real ore.":
@@ -208,6 +209,7 @@ namespace Conquest
                 return;
             }
             if(cmd=="recruit"){RecruitmentChat(args);return;}
+            if(cmd=="voyage"){VoyageChat(args);return;}
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")
             {

@@ -582,10 +582,11 @@ namespace Conquest
         private static bool SurveyDeferred(GalaxyWorld w,int cell,int turn)
         {return w.MineSurveyRetry!=null&&w.MineSurveyRetry[cell]>turn;}
 
-        internal static string PlayerBuild(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell,InstallationKind kind)
+        internal static string PlayerBuild(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell,InstallationKind kind,bool colonyLaunchAvailable=false)
         {
             if(!GalaxyFacilityBalance.Managed(kind)||kind==InstallationKind.FrontierFort)return "That type is not available for player construction. Upgrade a claim outpost to build a Fort.";
-            if(GalaxyProduction.Producer(kind)&&!GalaxyProduction.OperationalRecipe(kind))
+            if(GalaxyProduction.Producer(kind)&&!GalaxyProduction.OperationalRecipe(kind)&&
+                !(kind==InstallationKind.OrbitalPort&&colonyLaunchAvailable))
                 return "No production-ready units are installed for this facility. No credits charged.";
             if(w.Control[cell]!=owner||!Buildable(s,w,owner,cell))return "Build in a supplied sector you own with a free, spaced facility site.";
             int held=0;foreach(int i in w.Control)if(i==owner)held++;

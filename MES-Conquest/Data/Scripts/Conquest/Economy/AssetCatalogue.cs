@@ -67,7 +67,7 @@ namespace Conquest
             new[]{"Economy_Outpost_8"},
             new[]{"P8_ShippingPlatform"},
             new[]{"P30_AbandonedFarmstead"},
-            new[]{"EasyStartPirate"}
+            new[]{"CQ_OrbitalLaunchComplex"}
         };
         public static string PrefabAt(InstallationKind kind,int tier)
         {
