@@ -676,10 +676,13 @@ namespace Conquest
                 log("GALAXY ASSET "+op.Id+" commissioned and archived "+prefab+" at "+r.Position);
                 return;
             }
-            log("GALAXY ASSET "+op.Id+" "+(restore?"restored":"spawned")+" "+(restore&&op.Kind==GalaxyOperations.Scout&&!CrewedScoutDefinition(builder)?"legacy scout snapshot":prefab)+" grid="+r.Grid+(fixedSite?" at "+r.Position:""));
+            log("GALAXY ASSET "+op.Id+" "+(restore?"restored":"spawned")+" "+(restore&&op.Kind==GalaxyOperations.Scout&&!CrewedScoutDefinition(builder)?"legacy scout snapshot":prefab)+" grid="+r.Grid+((fixedSite||op.Kind==GalaxyOperations.Scout)?" at "+r.Position:""));
             if(op.Kind==GalaxyOperations.Scout)
+            {
+                if(!restore&&s.Factions[op.Owner].Player)runtime.NotifyScoutDeployed(op);
                 log("GALAXY SCOUT "+op.Id+" airframe pilot="+(ScoutSeat(grid,ScoutPilotSeat)!=null)+
                     " observer="+(ScoutSeat(grid,ScoutObserverSeat)!=null)+" skid="+(grid.GetCubeBlock(new Vector3I(2,-4,3))!=null));
+            }
         }
 
         // Pads from CQ_GarrisonSquad: X +/-1.50m, grid-local Z -1.75m or +1.25m.

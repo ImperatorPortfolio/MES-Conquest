@@ -108,6 +108,25 @@ namespace Conquest
             say("Scout #"+id+" recalled.");
         }
 
+        internal bool ScoutBoardingWaypoint(long id)
+        {
+            int owner=ReconOwner();
+            var op=State==null||owner<0?null:State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+            if(op==null){say("No scout with that ID belongs to your faction.");return false;}
+            Vector3D position;
+            if(physicalAssets.TryLiveOperationPosition(id,out position))
+                return mark(OperationName(op),OperationGpsKey(id),position);
+            say("Scout #"+id+" has no live boarding GPS yet. "+physicalAssets.Status(op,State.Turn)+".");
+            return false;
+        }
+
+        internal void NotifyScoutDeployed(GalaxyOperation op)
+        {
+            if(State==null||op.Owner!=ReconOwner())return;
+            ScoutBoardingWaypoint(op.Id);
+            say("Scout Mk II #"+op.Id+" is on the ground. Follow its boarding GPS.");
+        }
+
         internal bool ScoutReportWaypoint(long id)
         {
             int owner=ReconOwner();if(State==null||owner<0)return false;
@@ -132,6 +151,7 @@ namespace Conquest
             int owner=ReconOwner();
             string cmd=args.Length>2?args[2].ToLowerInvariant():"help";
             long id;
+            if(cmd=="board"&&args.Length==4&&long.TryParse(args[3],out id)){ScoutBoardingWaypoint(id);return;}
             if(cmd=="gps"&&args.Length==4&&long.TryParse(args[3],out id)){ScoutReportWaypoint(id);return;}
             if(cmd=="recall"&&args.Length==4&&long.TryParse(args[3],out id)){RecallScout(id);return;}
                         if(cmd=="retrofit"&&args.Length==4&&long.TryParse(args[3],out id))
@@ -159,13 +179,13 @@ namespace Conquest
                 var copy=GalaxyCampaignRules.Copy(State);
                 var existing=copy.Operations.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Kind==GalaxyOperations.Scout);
                 if(existing!=null)
-                {say("Scout #"+existing.Id+" already assigned: "+GalaxyOperations.Status(existing,copy.Turn)+".");return;}
+                {{ScoutBoardingWaypoint(existing.Id);return;}}
                 var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition());
                 if(a==null){say("Scout order unavailable: check HQ supply, its build queue, and 75,000 credits above the reserve.");return;}
                                 CommitRecon(copy);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
-                say("Scout Mk II #"+a.Id+(a.Ready==copy.Turn?" issued at your pad. ":" ordered; ready next round. ")+
-                    "Use the Planet Map or /cq scout drop "+a.Id+" GPS name.");
+                say("Scout Mk II #"+a.Id+(a.Ready==copy.Turn?" registered. Surveying clear ground near your pad. ":" ordered; survey starts after production. ")+
+                    "A boarding GPS appears when the ship spawns.");
                 return;
             }
             if(cmd=="drop"&&args.Length>=5&&long.TryParse(args[3],out id))
@@ -187,7 +207,7 @@ namespace Conquest
                     }
                 say("No personal GPS with that name.");return;
             }
-            say("/cq scout buy | /cq scout drop ID GPS name | /cq scout recall ID | /cq scout gps ID | /cq scout retrofit ID");
+            say("/cq scout buy | /cq scout board ID | /cq scout drop ID GPS name | /cq scout recall ID | /cq scout gps ID | /cq scout retrofit ID");
         }
     }
 }
