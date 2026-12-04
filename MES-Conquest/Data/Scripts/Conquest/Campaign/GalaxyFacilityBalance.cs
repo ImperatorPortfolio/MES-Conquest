@@ -175,7 +175,7 @@ namespace Conquest
             // Prefer a line that has actually been using its input or storing a surplus.
             foreach(var a in s.Operations)
             {
-                if(a.Owner!=owner||a.World!=w.Id)continue;
+                if(a.Owner!=owner||a.World!=w.Id||!GalaxyOperations.Facility(a))continue;
                 if(Is(a,InstallationKind.FrontierFort)&&!GalaxyOperations.HasHostileBorder(s,w,owner,a.Home))continue;
                 if(Is(a,InstallationKind.ScienceCenter)&&s.Factions[owner].IndustryResearch>=3)continue;
                 if(Is(a,InstallationKind.Mine)&&a.StoredOre>OrePerRound)continue;

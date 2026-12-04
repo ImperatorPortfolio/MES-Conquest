@@ -85,6 +85,9 @@ namespace Conquest
             {
                 if(colony?!GalaxyExpeditions.AwaitingCommission(order):!GalaxyExpeditions.AwaitingCargoCommission(order))
                 {say(GalaxyExpeditions.Status(order));return;}
+                bool powered;
+                if(!physicalAssets.TryProductionPower(order.LaunchSite,out powered)||!powered)
+                {say("Power the live launch complex before commissioning the ship.");return;}
                 long carrier;
                 string failure=colony?physicalAssets.CommissionColonyLander(copy,order,PlayerPosition,out carrier):
                     physicalAssets.CommissionCargoCarrier(copy,order,PlayerPosition,out carrier);
@@ -205,6 +208,9 @@ namespace Conquest
             if(site==null||!physicalAssets.IsMaterialized(siteId)||!physicalAssets.TryFixedPosition(siteId,out launch)||
                 Vector3D.DistanceSquared(launch,PlayerPosition)>4500*4500)
             {say("Visit your live launch complex to order a colony lander.");return false;}
+            bool powered;
+            if(!physicalAssets.TryProductionPower(siteId,out powered)||!powered)
+            {say("Power the live launch complex before ordering a voyage. No credits charged.");return false;}
             int role=GalaxyExpeditions.Lander,planetStart=4;
             if(args[4].Equals("CARRIER",StringComparison.OrdinalIgnoreCase))
             {role=GalaxyExpeditions.GridCarrier;planetStart++;}

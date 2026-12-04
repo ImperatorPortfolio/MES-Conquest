@@ -45,11 +45,52 @@ namespace Conquest
             new Recipe("DROPSHIP","Troop dropship","CQ_TroopDropship",0,1,2,180000,false,InstallationKind.OrbitalPort,InstallationKind.Airfield),
             new Recipe("CARRIER","Heavy grid carrier","CQ_HeavyGridCarrier",0,2,3,330000,false,InstallationKind.OrbitalPort,InstallationKind.Shipyard)
         };
-        internal static Recipe[] Options(InstallationKind kind){return Array.FindAll(Catalogue,x=>x.At(kind));}
-        internal static Recipe Find(string code){return Array.Find(Catalogue,x=>x.Code.Equals(code,StringComparison.OrdinalIgnoreCase));}
-        internal static Recipe Find(int kind){return Array.Find(Catalogue,x=>x.Kind==kind);}
-        internal static bool Producer(InstallationKind kind){return Array.Exists(Catalogue,x=>x.At(kind));}
-        internal static bool OperationalRecipe(InstallationKind kind){return Array.Exists(Catalogue,x=>x.At(kind)&&x.Kind<0);}
+        private static readonly Recipe[][] ByFacility=IndexRecipes();
+        private static Recipe[][] IndexRecipes()
+        {
+            var index=new Recipe[(int)InstallationKind.OrbitalPort+1][];
+            for(int i=0;i<index.Length;i++)
+            {
+                var entries=new List<Recipe>();
+                foreach(var recipe in Catalogue)if(recipe.At((InstallationKind)i))entries.Add(recipe);
+                index[i]=entries.ToArray();
+            }
+            return index;
+        }
+        private static readonly Recipe[] NoRecipes=new Recipe[0];
+        internal static Recipe[] Options(InstallationKind kind)
+        {
+            int index=(int)kind;
+            return index>=0&&index<ByFacility.Length?ByFacility[index]:NoRecipes;
+        }
+        internal static Recipe Find(string code)
+        {
+            foreach(var recipe in Catalogue)if(recipe.Code.Equals(code,StringComparison.OrdinalIgnoreCase))return recipe;
+            return null;
+        }
+        internal static Recipe Find(int kind)
+        {
+            foreach(var recipe in Catalogue)if(recipe.Kind==kind)return recipe;
+            return null;
+        }
+        internal static bool Producer(InstallationKind kind){return Options(kind).Length!=0;}
+        internal static bool OperationalRecipe(InstallationKind kind)
+        {
+            foreach(var recipe in Options(kind))if(recipe.Kind<0)return true;
+            return false;
+        }
+        private struct Lane : IEquatable<Lane>
+        {
+            internal long Site,World;
+            internal int Owner,Home;
+            public bool Equals(Lane other)
+            {return Site==other.Site&&World==other.World&&Owner==other.Owner&&Home==other.Home;}
+            public override bool Equals(object obj){return obj is Lane&&Equals((Lane)obj);}
+            public override int GetHashCode()
+            {
+                unchecked{return ((((Site.GetHashCode()*397)^World.GetHashCode())*397)^Owner)*397^Home;}
+            }
+        }
         internal static int Slots(InstallationKind kind,int level)
         {
             if(kind==InstallationKind.Headquarters||!Producer(kind))return kind==InstallationKind.Headquarters?1:0;
@@ -60,7 +101,11 @@ namespace Conquest
         private static bool SameLine(GalaxyOperation a,long site,long world,int owner,int home)
         {return Pending(a)&&a.ProductionSite==site&&a.World==world&&a.Owner==owner&&a.Home==home;}
         internal static int Jobs(GalaxyCampaignSave s,long site,long world,int owner,int home)
-        {return s.Operations.FindAll(x=>SameLine(x,site,world,owner,home)).Count;}
+        {
+            int count=0;
+            foreach(var x in s.Operations)if(SameLine(x,site,world,owner,home))count++;
+            return count;
+        }
         internal static string Roster(InstallationKind kind,int level,bool player)
         {
             var list=new List<string>();
@@ -159,7 +204,7 @@ namespace Conquest
             // loses the paid work in progress, rather than producing for its captor.
             var sites=new Dictionary<long,GalaxyOperation>();
             foreach(var a in s.Operations)if(GalaxyOperations.Facility(a))sites[a.Id]=a;
-            var occupied=new Dictionary<string,int>();
+            var occupied=new Dictionary<Lane,int>();
             var removed=new List<GalaxyOperation>();
             foreach(var a in s.Operations)
             {
@@ -170,7 +215,7 @@ namespace Conquest
                 {removed.Add(a);continue;}
                 bool ready=site==null?Supplied(s,w,a.Owner,a.Home):Active(s,w,site);
                 if(!ready)continue;
-                var key=a.World+":"+a.Owner+":"+a.Home+":"+a.ProductionSite;
+                var key=new Lane{Site=a.ProductionSite,World=a.World,Owner=a.Owner,Home=a.Home};
                 int used;
                 occupied.TryGetValue(key,out used);
                 int capacity=site==null?1:Slots((InstallationKind)site.Kind,GalaxyFacilityBalance.Level(site));
