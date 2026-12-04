@@ -24,7 +24,7 @@ namespace Conquest
                 Admin+=d.AdminOutput*a.Level;Supply+=d.SupplyOutput*a.Level;Security+=d.SecurityOutput*a.Level;Work+=d.WorkOutput*a.Level;
                 if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.Mine)Income+=d.Income*a.Level*a.Integrity/100;
                 FormationSupport+=ForceSystem.Support(a);
-                if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.MilitaryBase)Scouts+=a.Level*(a.Kind==InstallationKind.Headquarters?c.Doctrine.ScoutSupport:2);
+                if(a.Kind==InstallationKind.Headquarters||a.Kind==InstallationKind.MilitaryBase)Scouts+=2*a.Level*a.Integrity/100;
             }
             MineLevels=Levels[(int)InstallationKind.Mine];RefineryLevels=Levels[(int)InstallationKind.Refinery];IndustrialLevels=Levels[(int)InstallationKind.IndustrialComplex];
             // Local processing capacity is consumed once per hour; trade/routes and material inventories arrive in Stage 09.

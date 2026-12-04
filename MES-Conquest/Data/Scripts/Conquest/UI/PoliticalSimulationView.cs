@@ -19,6 +19,8 @@ namespace Conquest
         private readonly BattleView battleView=new BattleView();
         private bool perspective;
         private int panel;
+        private string industryFeedback="";
+        private static readonly ConquestRect IndustryExport=new ConquestRect(.70f,.265f,.25f,.045f);
         private readonly FogMapView fog=new FogMapView();
         private readonly StrategicForceView forceView=new StrategicForceView();
         private readonly DiplomacyView diplomacyView=new DiplomacyView();
@@ -91,6 +93,8 @@ namespace Conquest
         private void FocusEvent(CampaignEvent e)
         {
             if(!perspective||simulation.Current.Colonies[selected].Slot==e.ActorSlot)FocusFaction(e.ActorSlot);
+            if(e.Kind==CampaignEventKind.ReconEngaged||e.Kind==CampaignEventKind.ScoutDestroyed||e.Kind==CampaignEventKind.ScoutRecalled||e.Kind==CampaignEventKind.ScoutRepaired)
+            {if(e.Location.HasValue)FocusPosition(e.Location.Value);return;}
             if(e.Category==CampaignEventCategory.Battle||e.Kind==CampaignEventKind.FrontierLost)
             {panel=5;selectedBattle=e.SubjectId;selectedAsset=selectedForce=selectedSight=0;if(e.Location.HasValue)FocusPosition(e.Location.Value);return;}
             if(e.Category==CampaignEventCategory.Diplomacy)
@@ -145,8 +149,9 @@ namespace Conquest
             }
             var state=simulation.Current;
             if(FogToggle.Contains(cursor)){perspective=!perspective;selectedSight=0;news.SetPerspective(perspective?state.Colonies[selected].Slot:-1);return;}
-            if(ListToggle.Contains(cursor)){panel=(panel+1)%6;selectedBattle=0;return;}
+            if(ListToggle.Contains(cursor)){panel=(panel+1)%7;selectedBattle=0;return;}
             if(panel==1){if(installations.Input(cursor,state.Colonies[selected],FocusAsset))return;}
+            else if(panel==6){if(IndustryExport.Contains(cursor)){if(!perspective)industryFeedback=simulation.ExportIndustry();return;}}
             else if(panel==5){if(battleView.Input(cursor,state,selected,perspective,FocusBattle))return;}
             else if(panel==4){if(diplomacyView.Input(cursor,state,selected,perspective,FocusPosition))return;}
             else if(panel>=2){if(forceView.Input(cursor,state.Colonies[selected],panel==3,FocusForce,FocusSight))return;}
@@ -259,7 +264,7 @@ namespace Conquest
                     if(showScouts&&viewport.Zoom>=8)foreach(var scout in colony.Scouts)
                     {
                         if(!scout.Active||!viewport.Project(PlanetMapProjection.Coordinates(scout.Position),map,out pos))continue;
-                        c.Marker(pos,2,color,false);
+                        c.Marker(pos,scout.Integrity<100?4:2,scout.Integrity<100?ConquestCanvas.Gold:color,false);
                     }
                     if(VisibleForces(i))foreach(var force in colony.Forces)
                     {
@@ -339,7 +344,7 @@ namespace Conquest
             }
             else if(inspectedSight!=null)
             {
-                c.Text(inspectedSight.Tag+" / "+(inspectedSight.Command?"Command HQ "+inspectedSight.Id:inspectedSight.Name)+" | Observed "+(inspectedSight.Mobile?"strength ":"level ")+inspectedSight.Level,.045f,.816f,.62f,.66f,Color.White);
+                c.Text(inspectedSight.Tag+" / "+(inspectedSight.Command?"Command HQ "+inspectedSight.Id:inspectedSight.Name)+" | Observed "+(inspectedSight.Kind==SightingKind.Scout?"integrity % ":inspectedSight.Mobile?"strength ":"level ")+inspectedSight.Level,.045f,.816f,.62f,.66f,Color.White);
                 c.Text("Last recorded "+(state.Hour-inspectedSight.Hour)+"h ago | Not guaranteed current | No hidden live details",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
             else if(inspected!=null)
@@ -353,12 +358,25 @@ namespace Conquest
                 c.Text("Installations "+capacity.Operational+" | Projects "+capacity.Projects+" | Area "+simulation.Area(f).ToString("N1",CultureInfo.InvariantCulture)+" km² | "+f.FrontierStatus,.045f,.816f,.62f,.66f,Color.White);
                 c.Text("Admin "+capacity.AdminUsed+"/"+capacity.Admin+" | Supply "+capacity.SupplyUsed+"/"+capacity.Supply+" | Security "+capacity.SecurityUsed+"/"+capacity.Security+" | Work "+capacity.WorkUsed+"/"+capacity.Work,.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
-            c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Forces "+f.Forces.Count+"/"+capacity.FormationSupport+" | Scouts "+f.Scouts.Count+" | Contacts "+f.Contacts.Count+" | Wars "+ActiveWars(state,selected)+" | Sightings "+f.Knowledge.Count+(advanceRemaining>0?" | Advancing "+advanceRemaining:""):simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
-            c.Button(ListToggle,panel==0?"View: News >":panel==1?"View: Installations >":panel==2?"View: Formations >":panel==3?"View: Intelligence >":panel==4?"View: Diplomacy >":"View: Battles >");
-            if(panel==1)installations.Draw(c,f,selectedAsset);else if(panel==4)diplomacyView.Draw(c,state,selected,perspective);else if(panel==5)battleView.Draw(c,state,selected,perspective,selectedBattle);else if(panel>=2)forceView.Draw(c,f,panel==3,state.Hour,panel==3?selectedSight:selectedForce);else news.Draw(c);
+            c.Text(string.IsNullOrEmpty(simulation.LastFailure)?"Forces "+f.Forces.Count+"/"+capacity.FormationSupport+" | Scouts "+f.Scouts.Count+"/"+capacity.Scouts+" | Contacts "+f.Contacts.Count+" | Wars "+ActiveWars(state,selected)+" | Sightings "+f.Knowledge.Count+(advanceRemaining>0?" | Advancing "+advanceRemaining:""):simulation.LastFailure,.045f,.877f,.62f,.62f,ConquestCanvas.Muted);
+            c.Button(ListToggle,panel==0?"View: News >":panel==1?"View: Installations >":panel==2?"View: Formations >":panel==3?"View: Intelligence >":panel==4?"View: Diplomacy >":panel==5?"View: Battles >":"View: Industry >");
+            if(panel==1)installations.Draw(c,f,selectedAsset);else if(panel==4)diplomacyView.Draw(c,state,selected,perspective);else if(panel==5)battleView.Draw(c,state,selected,perspective,selectedBattle);else if(panel==6)DrawIndustry(c,f,capacity);else if(panel>=2)forceView.Draw(c,f,panel==3,state.Hour,panel==3?selectedSight:selectedForce);else news.Draw(c);
         }
         private static int ActiveWars(CampaignState state,int index)
         {int count=0;for(int j=0;j<state.Colonies.Count;j++)if(state.WarIds[index,j]!=0)count++;return count;}
+        private void DrawIndustry(ConquestCanvas c,CampaignColony faction,InfrastructureCapacity cap)
+        {
+            c.Text("INDUSTRY / NATIVE DATA",.70f,.18f,.25f,.85f,Color.White);
+            c.Text("Recon support: "+faction.Scouts.Count+"/"+cap.Scouts,.70f,.22f,.25f,.65f,ConquestCanvas.Muted);
+            c.Button(IndustryExport,"Export native definitions",false,!perspective);
+            c.Text(perspective?"Admin truth required.":industryFeedback,.70f,.325f,.25f,.57f,ConquestCanvas.Gold);
+            c.Text("Prefab BOMs / production recipes",.70f,.405f,.25f,.62f,Color.White);
+            c.Text("Ore detector / voxel material definitions",.70f,.445f,.25f,.58f,ConquestCanvas.Muted);
+            c.Text("Resource production not yet enabled",.70f,.50f,.25f,.64f,ConquestCanvas.Gold);
+            c.Text("Existing forecast uses legacy SC economy",.70f,.54f,.25f,.57f,ConquestCanvas.Muted);
+            int damaged=0;foreach(var scout in faction.Scouts)if(scout.Integrity<100)damaged++;
+            c.Text("Damaged recon vehicles: "+damaged,.70f,.60f,.25f,.65f,Color.White);
+        }
         public void Dispose(){political.Dispose();}
     }
 }

@@ -75,7 +75,7 @@ namespace Conquest
                 initial.Relations[i,j]=initial.Relations[j,i]=value;
             }
             foreach(var c in initial.Colonies)
-                initial.Decisions.Add(c.Tag+" id="+c.Id+" type="+c.Type+" HQ="+Coordinates(c.Centre)+" treasury="+c.Credits+" doctrine="+c.Doctrine.Name+" economyFirst="+c.Doctrine.EconomyFirst+" reserve="+c.Doctrine.Reserve+" scoutSupport="+c.Doctrine.ScoutSupport+" bearing="+CampaignRules.Number(c.Doctrine.Bearing)+" expansionStep="+CampaignRules.Number(c.Doctrine.ExpansionStep));
+                initial.Decisions.Add(c.Tag+" id="+c.Id+" type="+c.Type+" HQ="+Coordinates(c.Centre)+" treasury="+c.Credits+" doctrine="+c.Doctrine.Name+" economyFirst="+c.Doctrine.EconomyFirst+" reserve="+c.Doctrine.Reserve+" reconSupport="+new InfrastructureCapacity(c).Scouts+" bearing="+CampaignRules.Number(c.Doctrine.Bearing)+" expansionStep="+CampaignRules.Number(c.Doctrine.ExpansionStep));
             for(int i=0;i<n;i++)for(int j=i+1;j<n;j++)
                 initial.Decisions.Add("INITIAL DIPLOMACY "+initial.Colonies[i].Tag+"/"+initial.Colonies[j].Tag+" relation="+initial.Relations[i,j]);
             initial.Record(CampaignEventKind.Initialized,count:n);
@@ -129,6 +129,12 @@ namespace Conquest
         public double Area(CampaignColony c){return c.Holding.Area;}
         private static string Coordinates(Vector3D d){return CampaignRules.Number(d.X)+","+CampaignRules.Number(d.Y)+","+CampaignRules.Number(d.Z);}
         // Export on explicit request only. Stream lines instead of building one giant clipboard string.
+        public string ExportIndustry()
+        {
+            if(!Authorized)return "Admin access required.";
+            try{return NativeIndustryCatalogue.Export(live);}
+            catch(Exception ex){log("INDUSTRY CATALOGUE FAILED "+ex);return "Industry export failed; see game log.";}
+        }
         public string ExportAudit()
         {
             if(!Authorized||!Started)return "No authorized forecast to export.";
@@ -137,12 +143,13 @@ namespace Conquest
             {
                 using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
                 {
-                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v9 | live world unchanged");
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v10 | live world unchanged");
                     writer.WriteLine("planet="+live.PlanetId+" seed="+Current.Seed+" radiusM="+CampaignRules.Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
                     writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink+" no category caps; virtual sites on reference sphere");
                     foreach(var d in AssetCatalogue.Entries)writer.WriteLine("CATALOGUE "+d.Kind+" cost="+d.Cost+" income="+d.Income+" upkeep="+d.Upkeep+" hours="+d.Hours+" admin="+d.Admin+" supply="+d.Supply+" security="+d.Security+" output="+d.AdminOutput+","+d.SupplyOutput+","+d.SecurityOutput+","+d.WorkOutput);
                     foreach(var c in history[0].Colonies)foreach(var a in c.Assets)writer.WriteLine("INITIAL "+a.AuditLine());
                     writer.WriteLine("recon: scoutCost=75000 scoutUpkeep=2000 speedMPerHour=20000 sensorM=5000 sampleM=2500 sectors=48 maxOutboundM=100000 refreshHours="+ReconnaissanceSystem.RefreshHours+" planningHorizon=48/96 hours; procurement based on outstanding survey work");
+                    writer.WriteLine("reconCombat: endpoint rangeM="+BattleSystem.ReconEngagementRange+" formal war only; persistent vehicle integrity and paid transitional SC repair; no prospectors/material production yet");
                     writer.WriteLine("PROFILE avgStepMs="+CampaignRules.Number(AverageStepMs)+" peakStepMs="+CampaignRules.Number(PeakStepMs)+" retainedDecisionChars="+DecisionChars+" retainedAssetReferences="+AssetReferences+" retainedScoutRecords="+ScoutRecords+" retainedForceRecords="+ForceRecords+" (counts, not measured heap bytes)");
                     writer.WriteLine("forces: trainingHours=3 speedMPerHour=12000 enduranceHours="+MilitaryFormation.Endurance+" guardHours=2 infantryCost=10000 roverCost=75000 supportPerMilitaryBaseTier=2 productionPerTier=1");
                     writer.WriteLine("intelligence: grid=64x32 sensorM=5000 freshHours=24 staticRefreshHours=6; sites, scouts and formations have globally unique IDs; knowledge is last recorded, not live truth");
@@ -173,6 +180,7 @@ namespace Conquest
                     writer.WriteLine("=== FINAL STRATEGIC INTELLIGENCE ===");
                     foreach(var c in history[Latest].Colonies)
                     {
+                        foreach(var scout in c.Scouts)writer.WriteLine("FINAL SCOUT "+c.Tag+" id="+scout.Id+" serial="+scout.Serial+" integrity="+scout.Integrity+" active="+scout.Active+" returning="+scout.Returning+" position="+Coordinates(scout.Position));
                         foreach(var f in c.Forces)writer.WriteLine("FINAL FORCE "+c.Tag+" "+f.AuditLine(Latest,live.Radius));
                         foreach(var contact in c.Contacts)writer.WriteLine("FINAL CONTACT "+c.Tag+" faction="+contact.FactionId+" seen="+contact.Hour+" direction="+Coordinates(contact.Position));
                         foreach(var s in c.Knowledge.Observations())writer.WriteLine("FINAL SIGHT "+c.Tag+" id="+s.Id+" owner="+s.Tag+" kind="+s.Kind+" levelOrStrength="+s.Level+" seen="+s.Hour+" direction="+Coordinates(s.Direction));

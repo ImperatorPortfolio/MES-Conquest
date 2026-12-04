@@ -7,13 +7,13 @@ namespace Conquest
     internal sealed class ReconScout
     {
         public long Id,OwnerId;
-        public int Serial,Remaining,Sector=-1;
+        public int Serial,Remaining,Sector=-1,Integrity=100;
         public Vector3D Position,Heading;
         public double Distance;
         public bool Active,Returning,Interrupted;
         public int WarnedSlots,InterceptedSlots;
         public ReconScout Copy()
-        {return new ReconScout{Id=Id,OwnerId=OwnerId,Serial=Serial,Remaining=Remaining,Sector=Sector,Position=Position,Heading=Heading,Distance=Distance,Active=Active,Returning=Returning,Interrupted=Interrupted,WarnedSlots=WarnedSlots,InterceptedSlots=InterceptedSlots};}
+        {return new ReconScout{Id=Id,OwnerId=OwnerId,Serial=Serial,Remaining=Remaining,Sector=Sector,Integrity=Integrity,Position=Position,Heading=Heading,Distance=Distance,Active=Active,Returning=Returning,Interrupted=Interrupted,WarnedSlots=WarnedSlots,InterceptedSlots=InterceptedSlots};}
     }
     internal sealed class ReconContact
     {
@@ -40,15 +40,18 @@ namespace Conquest
             for(int actor=0;actor<state.Colonies.Count;actor++)
             {
             var c=state.Colonies[actor];if(c.Defeated)continue;
-            foreach(var s in c.Scouts)
+            int support=new InfrastructureCapacity(c).Scouts;
+            for(int index=0;index<c.Scouts.Count;index++)
             {
+                var s=c.Scouts[index];
+                if(index>=support&&s.Active&&!s.Returning){s.Returning=true;s.Interrupted=true;state.Record(CampaignEventKind.ScoutRecalled,c,subject:s.Id,location:s.Position,detail:"Support capacity lost");}
                 if(s.Remaining>0)
                 {
                     if(--s.Remaining==0)state.Record(CampaignEventKind.ScoutCommissioned,c,count:s.Serial,subject:s.Id);
                     continue;
                 }
                 if(!s.Active)continue;
-                double travel=Speed;
+                double travel=Speed*Math.Max(.25,s.Integrity/100.0);
                 while(travel>0&&s.Active)
                 {
                     double step=Math.Min(Sample,Math.Min(travel,s.Returning?s.Distance:range-s.Distance));
@@ -76,7 +79,7 @@ namespace Conquest
                         state.Record(CampaignEventKind.ScoutReturned,c,count:s.Serial,subject:s.Id,detail:s.Interrupted?"Survey curtailed by border warning or known closed access":"Survey completed");
                     }
                 }
-                state.Decisions.Add(c.Tag+" SCOUT MOVE unit="+s.Id+" position="+Coordinates(s.Position)+" distanceM="+CampaignRules.Number(s.Distance)+" returning="+s.Returning);
+                state.Decisions.Add(c.Tag+" SCOUT MOVE unit="+s.Id+" position="+Coordinates(s.Position)+" distanceM="+CampaignRules.Number(s.Distance)+" returning="+s.Returning+" integrity="+s.Integrity);
             }
             }
         }
@@ -98,20 +101,28 @@ namespace Conquest
             int missionHours=Math.Max(1,(int)Math.Ceiling(2*range/Speed));
             int demand=(due*missionHours+horizon-1)/horizon;
             var cap=new InfrastructureCapacity(c);
-            bool eligible=c.Scouts.Count<demand&&c.Scouts.Count<cap.Scouts&&(c.Scouts.Count==0||cap.MineLevels>=c.Doctrine.EconomyFirst)&&cap.WorkUsed<cap.Work&&cap.AdminUsed<cap.Admin&&cap.SupplyUsed<cap.Supply&&cap.ReservedUpkeep+Upkeep<=cap.Income;
+            bool eligible=c.Scouts.Count<demand&&c.Scouts.Count<cap.Scouts&&cap.WorkUsed<cap.Work&&cap.AdminUsed<cap.Admin&&cap.SupplyUsed<cap.Supply&&cap.ReservedUpkeep+Upkeep<=cap.Income;
             long reserve=c.Doctrine.StrategicReserve(state,DiplomacySystem.Index(state,c.Id));
             bool affordable=c.Credits>=Cost+reserve;
             state.Decisions.Add(c.Tag+" SCOUT PROCUREMENT "+(!eligible?"reject: survey demand or support/economic capacity":!affordable?"reject: reserve":"accept")+" count="+c.Scouts.Count+" support="+cap.Scouts+" demand="+demand+" dueSectors="+due+" missionHours="+missionHours+" horizon="+horizon+" cash="+c.Credits+" reserve="+reserve);
             if(eligible&&affordable)
             {
-                var s=new ReconScout{Id=state.NextAssetId++,OwnerId=c.Id,Serial=c.Scouts.Count+1,Remaining=1,Position=c.Centre};
+                var s=new ReconScout{Id=state.NextAssetId++,OwnerId=c.Id,Serial=++c.NextScoutSerial,Remaining=1,Position=c.Centre};
                 TreasuryLedger.Post(state,c,CampaignTransactionKind.ScoutConstruction,-Cost,s.Id);
                 c.Scouts.Add(s);
                 state.Record(CampaignEventKind.ScoutOrdered,c,count:s.Serial,amount:Cost,subject:s.Id);
             }
-            foreach(var s in c.Scouts)
+            for(int index=0;index<c.Scouts.Count;index++)
             {
-                if(s.Remaining>0||s.Active)continue;
+                var s=c.Scouts[index];
+                if(index>=cap.Scouts||s.Remaining>0||s.Active)continue;
+                if(s.Integrity<100)
+                {
+                    // Existing SC forecast service only: do not claim a material-backed repair.
+                    int repair=Math.Min(20,100-s.Integrity);long cost=Cost*repair/200;
+                    if(c.Credits>=reserve+cost){TreasuryLedger.Post(state,c,CampaignTransactionKind.ScoutRepair,-cost,s.Id);s.Integrity+=repair;state.Record(CampaignEventKind.ScoutRepaired,c,amount:cost,subject:s.Id,location:s.Position,detail:"Integrity "+s.Integrity+"%; transitional SC service");}
+                    continue;
+                }
                 // Do not repeatedly survey fresh sectors or duplicate an active mission.
                 int sector=-1;
                 for(int offset=0;offset<Sectors;offset++)

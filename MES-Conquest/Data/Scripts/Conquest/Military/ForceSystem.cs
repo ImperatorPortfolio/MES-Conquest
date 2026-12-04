@@ -290,10 +290,10 @@ namespace Conquest
             foreach(var c in state.Colonies)
             {
                 var sites=new Dictionary<long,Installation>();foreach(var a in c.Assets){sites.Add(a.Id,a);if(!ids.Add(a.Id))throw new InvalidOperationException("Duplicate strategic asset");}
-                var sectors=new HashSet<int>();
+                var sectors=new HashSet<int>();var serials=new HashSet<int>();
                 foreach(var scout in c.Scouts)
                 {
-                    if(!ids.Add(scout.Id)||scout.Id>=state.NextAssetId||scout.OwnerId!=c.Id||scout.Remaining<0||scout.Active&&(scout.Sector<0||scout.Sector>=ReconnaissanceSystem.Sectors||!sectors.Add(scout.Sector)))
+                    if(!ids.Add(scout.Id)||scout.Id>=state.NextAssetId||scout.OwnerId!=c.Id||scout.Remaining<0||scout.Integrity<=0||scout.Integrity>100||scout.Serial<=0||scout.Serial>c.NextScoutSerial||!serials.Add(scout.Serial)||scout.Active&&(scout.Sector<0||scout.Sector>=ReconnaissanceSystem.Sectors||!sectors.Add(scout.Sector)))
                         throw new InvalidOperationException("Invalid scout assignment "+scout.Id);
                 }
                 var assigned=new HashSet<long>();var homes=new Dictionary<long,int>();var training=new Dictionary<long,int>();

@@ -34,7 +34,7 @@ namespace Conquest
                 {
                     var d=f.Position(state.Hour,radius);objects.Add(d,new Target{Id=f.Id,Owner=c.Id,Level=f.Strength,Name="Formation",Kind=SightingKind.Formation,Direction=d});
                 }
-                foreach(var s in c.Scouts)if(s.Remaining==0)objects.Add(s.Position,new Target{Id=s.Id,Owner=c.Id,Level=1,Name="Scout rover",Kind=SightingKind.Scout,Direction=s.Position});
+                foreach(var s in c.Scouts)if(s.Remaining==0)objects.Add(s.Position,new Target{Id=s.Id,Owner=c.Id,Level=s.Integrity,Name="Scout rover",Kind=SightingKind.Scout,Direction=s.Position});
             }
         }
         public void Observe(CampaignState state,CampaignColony observer,Vector3D direction,long unit,bool scoutObserver=false)
@@ -65,7 +65,9 @@ namespace Conquest
                 if(!scoutObserver&&target.Kind==SightingKind.Scout&&observer.Holding.Contains(target.Direction))
                     DiplomacySystem.ReportIncursion(state,observer,other,target.Id,target.Direction,true);
                 if(scoutObserver&&target.Kind!=SightingKind.Scout&&other.Holding.Contains(direction)&&DiplomacySystem.ReportIncursion(state,other,observer,unit,direction,target.Kind==SightingKind.Formation))
-                    ObserveObject(state,other,observer,unit,"Scout rover",SightingKind.Scout,1,direction,target.Id);
+                {
+                    foreach(var scout in observer.Scouts)if(scout.Id==unit){ObserveObject(state,other,observer,unit,"Scout rover",SightingKind.Scout,scout.Integrity,direction,target.Id);break;}
+                }
             }
         }
         private bool Discover(CampaignState state,CampaignColony observer,CampaignColony owner,Vector3D position,Sighting sight)
@@ -81,7 +83,7 @@ namespace Conquest
             bool changed=previous==null||previous.OwnerId!=owner.Id||previous.Level!=level||previous.Command!=command||(previous.Direction-position).LengthSquared()>1e-12;
             // Static refreshes are sampled at six-hour granularity; new/changed
             // observations are immediate. Retired objects remain last-known only.
-            if(!changed&&state.Hour-previous.Hour<6)return;
+            if(!changed&&state.Hour-previous.Hour<(kind==SightingKind.Installation?6:1))return;
             var sight=new Sighting(id,owner.Id,owner.Slot,owner.Tag,previous==null?name+" "+id:previous.Name,kind,level,position,state.Hour,command);
             observer.Knowledge.Put(sight);
             if(previous==null)

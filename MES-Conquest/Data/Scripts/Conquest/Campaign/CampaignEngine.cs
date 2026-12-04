@@ -59,8 +59,8 @@ namespace Conquest
             for(int step=0;step<n;step++)
             {
                 int i=(round+step)%n;var c=next.Colonies[i];if(c.Defeated)continue;
-                if(c.Doctrine.EconomyFirst<=2||c.Mines>0)recon.Plan(next,c);
-                else next.Decisions.Add(c.Tag+" SCOUT PROCUREMENT defer: establish first operating mine");
+                // Exploration is a prerequisite for the future resource economy, not a reward for existing mines.
+                recon.Plan(next,c);
                 forces.Plan(next,i,diplomacy);
                 construction.Plan(next,i);
             }

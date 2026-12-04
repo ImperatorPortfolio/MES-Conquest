@@ -53,7 +53,7 @@ namespace Conquest
                 {
                     var s=sightings[index];Color color=hour-s.Hour>FactionKnowledge.FreshHours?ConquestCanvas.Muted:ConquestCanvas.Gold;
                     c.ListRow(row,s.Tag+" / "+s.Name,color,s.Id==selected);
-                    c.Text("Last recorded "+(hour-s.Hour)+"h ago / "+(s.Mobile?"Strength ":"Level ")+s.Level,row.X+.01f,row.Y+.027f,row.W-.033f,.52f,color);
+                    c.Text("Last recorded "+(hour-s.Hour)+"h ago / "+(s.Kind==SightingKind.Scout?"Integrity % ":s.Mobile?"Strength ":"Level ")+s.Level,row.X+.01f,row.Y+.027f,row.W-.033f,.52f,color);
                 }
                 else
                 {

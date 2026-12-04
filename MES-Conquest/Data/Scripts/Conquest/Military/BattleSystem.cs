@@ -23,7 +23,54 @@ namespace Conquest
         public const int MinimumEngagement=2,OccupationHours=2;
         private readonly double radius;
         private readonly ConquestSystem conquest;
-        public BattleSystem(double radius){this.radius=radius;conquest=new ConquestSystem(radius);}
+        public BattleSystem(double radius){this.radius=radius;conquest=new ConquestSystem(radius);reconIndex=new SphericalIndex<ReconTarget>(radius,ReconEngagementRange);}
+        public const double ReconEngagementRange=250;
+        private struct ReconTarget {public CampaignColony Colony;public ReconScout Scout;}
+        private readonly SphericalIndex<ReconTarget> reconIndex;
+        private readonly List<ReconTarget> reconHits=new List<ReconTarget>();
+        private readonly HashSet<long> engagedRecon=new HashSet<long>();
+        // Endpoint contact only: no fictitious kills from sweeping a historical route.
+        private void EngageRecon(CampaignState s,DiplomacySystem diplomacy)
+        {
+            reconIndex.Clear();engagedRecon.Clear();bool any=false;
+            foreach(var c in s.Colonies)if(!c.Defeated)foreach(var scout in c.Scouts)if(scout.Active&&scout.Remaining==0)
+            {reconIndex.Add(scout.Position,new ReconTarget{Colony=c,Scout=scout});any=true;}
+            if(!any)return;
+            for(int actor=0;actor<s.Colonies.Count;actor++)
+            {
+                var c=s.Colonies[actor];if(c.Defeated)continue;
+                bool atWar=false;for(int j=0;j<s.Colonies.Count;j++)if(s.WarIds[actor,j]!=0){atWar=true;break;}
+                if(!atWar)continue;
+                for(int i=0;i<c.Forces.Count;i++)
+                {
+                    var f=c.Forces[i];if(f.Order!=FormationOrder.Patrol&&f.Order!=FormationOrder.Guard&&f.Order!=FormationOrder.Investigate&&f.Order!=FormationOrder.Reinforce&&f.Order!=FormationOrder.Expedition)continue;
+                    int reserved=Math.Max(0,f.ArrivalHour-s.Hour)+DiplomacySystem.TravelHours(f.To,f.Home,radius)+(f.Order==FormationOrder.Expedition?4:f.Order==FormationOrder.Patrol||f.Order==FormationOrder.Reinforce?2:0);
+                    if(f.Supply<=reserved||f.Strength<=0)continue;
+                    var position=f.Position(s.Hour,radius);reconIndex.Query(position,reconHits);
+                    ReconTarget chosen=new ReconTarget();double best=double.PositiveInfinity;int enemy=-1;
+                    foreach(var hit in reconHits)
+                    {
+                        if(hit.Colony==c||engagedRecon.Contains(hit.Scout.Id)||hit.Scout.Integrity<=0)continue;
+                        int j=DiplomacySystem.Index(s,hit.Colony.Id);if(j<0||s.WarIds[actor,j]==0)continue;
+                        if(!diplomacy.RouteAllowed(s,actor,j,position,hit.Scout.Position))continue;
+                        var sight=c.Knowledge.Find(hit.Scout.Id);
+                        if(sight==null||sight.Hour!=s.Hour||sight.OwnerId!=hit.Colony.Id||sight.Kind!=SightingKind.Scout)continue;
+                        double distance=(position-hit.Scout.Position).LengthSquared();
+                        if(chosen.Scout==null||distance<best||distance==best&&hit.Scout.Id<chosen.Scout.Id){chosen=hit;best=distance;enemy=j;}
+                    }
+                    if(chosen.Scout==null)continue;
+                    var target=chosen.Scout;engagedRecon.Add(target.Id);f.Supply--;c.Forces[i]=f;
+                    int damage=Math.Min(target.Integrity,Math.Min(100,10+2*f.Strength));target.Integrity-=damage;target.Returning=true;target.Interrupted=true;
+                    DiplomacySystem.NoteOperation(s,s.WarIds[actor,enemy]);
+                    s.Record(CampaignEventKind.ReconEngaged,c,chosen.Colony,force:f,subject:target.Id,location:target.Position,detail:"Damage="+damage+" integrity="+target.Integrity+" war="+s.WarIds[actor,enemy]);
+                    if(target.Integrity==0)
+                    {
+                        s.Record(CampaignEventKind.ScoutDestroyed,c,chosen.Colony,force:f,subject:target.Id,location:target.Position,detail:"Vehicle destroyed; crew accounting not yet implemented; no salvage credited");
+                        chosen.Colony.Scouts.Remove(target);
+                    }
+                }
+            }
+        }
         private struct AssetRef {public int Owner;public Installation Asset;}
         private readonly Dictionary<long,AssetRef> sites=new Dictionary<long,AssetRef>();
         private readonly List<int> attack=new List<int>(),defend=new List<int>();
@@ -54,7 +101,7 @@ namespace Conquest
         }
         public void Advance(CampaignState s,ForceSystem forces,DiplomacySystem diplomacy)
         {
-            changed.Clear();
+            changed.Clear();EngageRecon(s,diplomacy);
             bool arrivals=false,losses=false,changedOwnership=false;
             foreach(var c in s.Colonies)foreach(var f in c.Forces){arrivals|=f.Order==FormationOrder.ExpeditionGuard;losses|=f.Order==FormationOrder.Destroyed||f.Strength<=0;}
             if(s.ActiveBattles.Count==0&&!arrivals&&!losses)return;
