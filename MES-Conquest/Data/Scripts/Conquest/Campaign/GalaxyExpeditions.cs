@@ -9,9 +9,9 @@ namespace Conquest
     // by the native layer; an advance in simulation time is not proof of landing.
     public sealed class GalaxyExpedition
     {
-        public long Id,LaunchSite,Origin,Destination,Paid,Carrier;
+        public long Id,LaunchSite,Origin,Destination,Paid,Carrier,Foundation;
         public int Owner,DestinationCell,Kind,Stage,Work,Depart,Eta,Finished;
-        public bool ColonyKit;
+        public bool ColonyKit,NpcManaged;
         public List<long> Cargo=new List<long>();
         internal GalaxyExpedition Copy()
         {
@@ -44,6 +44,20 @@ namespace Conquest
         private static bool Carried(GalaxyExpedition route)
         {return JourneyStarted(route)||route.Stage==Ready&&route.Cargo!=null&&route.Cargo.Count>0;}
         internal static bool Open(GalaxyExpedition route){return route.Stage<Finished;}
+        internal static bool Track(GalaxyCampaignSave s,GalaxyExpedition route,double fraction,out Vector3D position)
+        {
+            position=Vector3D.Zero;
+            if(!route.NpcManaged||route.Stage<InFlight||route.Stage>=Finished)return false;
+            var origin=GalaxyCampaignRules.Find(s,route.Origin);
+            var target=GalaxyCampaignRules.Find(s,route.Destination);
+            if(origin==null||target==null)return false;
+            var port=Port(s,route);
+            var start=port==null?origin.Centre:origin.Centre+GalaxyOperations.Direction(port,origin,s.Turn)*origin.Radius;
+            var end=target.Centre+TerritorialControl.Centre(route.DestinationCell)*target.Radius;
+            double elapsed=Math.Max(0,Math.Min(1,(s.Turn-route.Depart+Math.Max(0,Math.Min(1,fraction)))/Math.Max(1,route.Eta-route.Depart)));
+            position=Vector3D.Lerp(start,end,elapsed);
+            return true;
+        }
         internal static bool AwaitingCommission(GalaxyExpedition route){return route.Kind==Lander&&route.Stage==Assembled;}
         internal static bool ColonyWasLanded(GalaxyExpedition route){return route.Kind==Lander&&route.Stage==Landed;}
         internal static bool AwaitingCargoCommission(GalaxyExpedition route)
@@ -63,11 +77,11 @@ namespace Conquest
             switch(route.Stage)
             {
                 case Building:return "Building / "+route.Work+" work rounds remaining";
-                case Assembled:return "Awaiting native carrier commissioning";
+                case Assembled:return route.NpcManaged?"Awaiting NPC departure":"Awaiting native carrier commissioning";
                 case Ready:return "Carrier ready at launch complex";
                 case InFlight:return "En route / approach ETA round "+route.Eta;
                 case Approach:return "Awaiting confirmed landing";
-                case Landed:return route.Kind==Lander?"Landed / establish a powered HQ":"Landed / awaiting cargo release";
+                case Landed:return route.NpcManaged?"Awaiting verified ground outpost":route.Kind==Lander?"Landed / establish a powered HQ":"Landed / awaiting cargo release";
                 case Finished:return "Expedition complete";
                 default:return "Carrier lost or order cancelled";
             }
@@ -91,7 +105,9 @@ namespace Conquest
                     destination==null||r.DestinationCell<0||r.DestinationCell>=destination.Control.Length||
                     Prefab(r.Kind)==null||r.Paid<=0||r.Stage<Building||r.Stage>Lost||r.Work<0||r.Work>3||
                     r.Stage==Building&&r.Work==0||r.Stage>Building&&r.Stage<Lost&&r.Work!=0||
-                    r.Stage>=Ready&&r.Stage<Finished&&r.Carrier==0||
+                    r.Stage>=Ready&&r.Stage<Finished&&r.Carrier==0&&!r.NpcManaged||
+                    r.NpcManaged&&(s.Factions[r.Owner].Player||r.Kind!=Lander||r.Cargo==null||r.Cargo.Count!=0)||
+                    r.Foundation<0||r.Foundation>=s.NextOperation||r.Foundation!=0&&!r.NpcManaged||
                     r.Carrier!=0&&r.Stage<Finished&&!carriers.Add(r.Carrier)||r.Cargo==null||r.Cargo.Count>1||
                     r.Kind==Lander&&r.Cargo.Count!=0||
                     JourneyStarted(r)&&(r.Depart<0||r.Depart>s.Turn||r.Eta<=r.Depart))
@@ -168,8 +184,10 @@ namespace Conquest
             int slots=GalaxyProduction.Slots(InstallationKind.OrbitalPort,GalaxyFacilityBalance.Level(port));
             if(queued+GalaxyProduction.Jobs(s,portId,port.World,owner,port.Home)>=slots*2)
                 return "The launch complex queue is full.";
+            bool npc=!s.Factions[owner].Player;
+            if(npc&&(!s.NpcExpeditionsEnabled||kind!=Lander))return "NPC launches require a commissioned colony capability.";
             var order=new GalaxyExpedition{Owner=owner,LaunchSite=portId,Origin=port.World,Destination=destination,
-                DestinationCell=cell,Kind=kind,Paid=Cost(kind),Work=kind==Dropship?2:3,ColonyKit=kind==Lander};
+                DestinationCell=cell,Kind=kind,Paid=Cost(kind),Work=kind==Dropship?2:3,ColonyKit=kind==Lander,NpcManaged=npc};
             if(!DestinationAllowed(s,order))
                 return kind==Lander?"Choose an unclaimed, buildable first landing sector.":"Choose a supplied destination installation your faction owns.";
             if(!GalaxyOperations.CanPay(s.Factions[owner],order.Paid))return "Insufficient credits above the protected reserve.";
@@ -177,12 +195,77 @@ namespace Conquest
             s.Factions[owner].Credits-=order.Paid;s.Expeditions.Add(order);
             route=order;return null;
         }
-        internal static void Advance(GalaxyCampaignSave s)
+        internal static bool AwaitingFoundation(GalaxyCampaignSave s,long operation)
         {
-            if(s.Expeditions==null||s.Expeditions.Count==0)return;
+            if(s==null||operation<=0||s.Expeditions==null)return false;
+            return s.Expeditions.Exists(r=>r.NpcManaged&&r.Foundation==operation&&r.Stage==Landed&&
+                !s.Factions[r.Owner].Defeated&&GalaxyCampaignRules.Find(s,r.Destination).Control[r.DestinationCell]<0);
+        }
+
+        internal static bool ConfirmFoundation(GalaxyCampaignSave s,long operation,Vector3D point)
+        {
+            if(!AwaitingFoundation(s,operation))return false;
+            var route=s.Expeditions.Find(r=>r.Foundation==operation&&r.Stage==Landed);
+            if(route==null)return false;
+            var world=GalaxyCampaignRules.Find(s,route.Destination);
+            var site=s.Operations.Find(x=>x.Id==operation&&x.Owner==route.Owner&&x.World==route.Destination&&
+                x.Home==route.DestinationCell&&x.Kind==(int)InstallationKind.FrontierFort&&x.Occupation);
+            var fromCentre=point-world.Centre;
+            if(site==null||fromCentre.LengthSquared()<1||TerritorialControl.Region(Vector3D.Normalize(fromCentre))!=route.DestinationCell)
+                return false;
+            // Publish the claim only after the actual faction-owned site exists.
+            site.SiteDirection=Vector3D.Normalize(fromCentre);
+            world.Control[route.DestinationCell]=route.Owner;
+            if(world.Influence!=null)world.Influence[route.DestinationCell]=-1;
+            route.ColonyKit=false;route.Stage=Finished;route.Finished=s.Turn;
+            return true;
+        }
+
+        private static bool AdvanceNpc(GalaxyCampaignSave s,GalaxyExpedition r)
+        {
+            if(!r.NpcManaged||r.Stage==Building||r.Stage>=Finished)return false;
+            if(s.Factions[r.Owner].Defeated)
+            {r.Stage=Lost;r.Finished=s.Turn;return true;}
+            if(r.Stage==Assembled)
+            {
+                var port=Port(s,r);
+                if(port==null){r.Stage=Lost;r.Finished=s.Turn;return true;}
+                if(!SuppliedPort(s,port))return true;
+                var origin=GalaxyCampaignRules.Find(s,r.Origin);
+                var target=GalaxyCampaignRules.Find(s,r.Destination);
+                r.Depart=s.Turn;
+                r.Eta=s.Turn+Math.Max(1,(int)Math.Min(72,Math.Ceiling(
+                    Math.Max(0,Vector3D.Distance(origin.Centre,target.Centre)-origin.Radius-target.Radius)/StrategicTravelPerRound)));
+                r.Stage=InFlight;return true;
+            }
+            if(r.Stage==InFlight&&s.Turn<r.Eta)return true;
+            var w=GalaxyCampaignRules.Find(s,r.Destination);
+            if(w==null||w.Control[r.DestinationCell]>=0)
+            {r.Stage=Lost;r.Finished=s.Turn;return true;}
+            if(r.Foundation!=0)
+            {
+                if(!s.Operations.Exists(x=>x.Id==r.Foundation)){r.Stage=Lost;r.Finished=s.Turn;}
+                return true;
+            }
+            if(!DestinationAllowed(s,r)) {r.Stage=Lost;r.Finished=s.Turn;return true;}
+            Vector3D chosen;
+            if(!GalaxyOperations.TryFacilityDirection(s,w,r.DestinationCell,out chosen))return true;
+            // The colony kit was already paid when the voyage was ordered.
+            // No second debit, and no control change before native placement.
+            var pending=new GalaxyOperation{Id=s.NextOperation++,World=w.Id,Owner=r.Owner,Home=r.DestinationCell,
+                Kind=(int)InstallationKind.FrontierFort,Occupation=true,Paid=ColonyKitCost,Ready=s.Turn,SiteDirection=chosen};
+            s.Operations.Add(pending);
+            r.Foundation=pending.Id;r.Stage=Landed;
+            return true;
+        }
+
+        internal static void Advance(GalaxyCampaignSave s,Action<string> audit=null)
+        {
+            if(s.Expeditions==null)return;
             var lines=new Dictionary<long,int>();
             foreach(var r in s.Expeditions)
             {
+                if(AdvanceNpc(s,r))continue;
                 if(r.Stage==InFlight&&s.Turn>=r.Eta){r.Stage=Approach;continue;}
                 if(r.Stage!=Building&&r.Stage!=Assembled&&r.Stage!=Ready)continue;
                 var port=Port(s,r);
@@ -201,6 +284,22 @@ namespace Conquest
                 if(--r.Work==0)r.Stage=Assembled;
             }
             s.Expeditions.RemoveAll(x=>x.Stage>=Finished&&s.Turn-x.Finished>48);
+            PlanNpcVoyages(s,audit);
+        }
+
+        private static void PlanNpcVoyages(GalaxyCampaignSave s,Action<string> audit)
+        {
+            if(!s.NpcExpeditionsEnabled||!s.PlayEnabled||s.Winner>=0)return;
+            for(int owner=0;owner<s.Factions.Count;owner++)
+            {
+                if((owner+s.Turn)%8!=0||s.Factions[owner].Player||s.Factions[owner].Defeated)continue;
+                long port,destination;int cell;string rationale;
+                if(!GalaxyNpcExpeditionPlanner.TryChooseTarget(s,owner,Cost(Lander),out port,out destination,out cell,out rationale))
+                    continue;
+                GalaxyExpedition order;
+                if(Queue(s,owner,port,destination,cell,Lander,prefab=>prefab==Prefab(Lander),out order)==null&&audit!=null)
+                    audit("GALAXY EXPEDITION "+s.Factions[owner].Tag+" ordered #"+order.Id+" "+rationale);
+            }
         }
 
         internal static bool Commission(GalaxyCampaignSave s,long id,long carrier,Func<string,long,bool> verifiedCarrier)

@@ -89,6 +89,8 @@ namespace Conquest
     {
         private void UpdateAtmosphericWings()
         {
+            State.NpcExpeditionsEnabled=State.GroundRules&&GalaxyPhysicalAssets.ColonyLanderAvailable()&&
+                GalaxyPhysicalAssets.LaunchComplexAvailable();
             foreach(var w in State.Worlds)
             {
                 var p=Surface(w.Id);

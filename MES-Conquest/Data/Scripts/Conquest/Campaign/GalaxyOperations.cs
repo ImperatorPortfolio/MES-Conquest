@@ -386,7 +386,7 @@ namespace Conquest
             for(int i=s.Operations.Count-1;i>=0;i--)
             {
                 var a=s.Operations[i];if(GalaxyExpeditions.HoldsCargo(s,a.Id))continue;var w=GalaxyCampaignRules.Find(s,a.World);
-                if(w==null||s.Factions[a.Owner].Defeated||w.Control[a.Home]!=a.Owner)s.Operations.RemoveAt(i);
+                if(w==null||s.Factions[a.Owner].Defeated||w.Control[a.Home]!=a.Owner&&!GalaxyExpeditions.AwaitingFoundation(s,a.Id))s.Operations.RemoveAt(i);
             }
             GalaxyFacilityBalance.Advance(s);
             GalaxyProduction.Advance(s);
@@ -573,6 +573,12 @@ namespace Conquest
                     }
                     if(facilityCount<FacilityCapacity(w,held))
                     {
+                        if(!opening&&s.NpcExpeditionsEnabled&&s.Turn>=8&&localHqs>0&&held>=(f.Profile==1?5:8)&&
+                            !priorities.UnderAttack&&facilities[(int)InstallationKind.OrbitalPort]==0&&
+                            !s.Operations.Exists(x=>x.Owner==hq.Owner&&x.Kind==(int)InstallationKind.OrbitalPort)&&
+                            CanPay(f,AssetCatalogue.Get(InstallationKind.OrbitalPort).Cost+480000)&&
+                            PlanFacility(s,w,hq,InstallationKind.OrbitalPort))
+                        {if(audit!=null)audit("GALAXY PRODUCTION "+f.Tag+" launch complex: supplied holdings and expedition reserve");continue;}
                         int assignedDepots=facilities[(int)InstallationKind.LogisticsDepot],
                             assignedBarracks=facilities[(int)InstallationKind.Barracks],assignedRefineries=facilities[(int)InstallationKind.Refinery];
                         // Prioritize completing a mine-to-market supply chain, then widen support to match local size.

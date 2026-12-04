@@ -70,6 +70,12 @@ namespace Conquest
             return recipe!=null&&recipe.Kind==op.Kind?recipe.Prefab:Prefab(op.Kind);
         }
 
+        internal static bool LaunchComplexAvailable()
+        {
+            var def=MyDefinitionManager.Static.GetPrefabDefinition(AssetCatalogue.PrefabAt(InstallationKind.OrbitalPort,1));
+            return def!=null&&def.CubeGrids!=null&&def.CubeGrids.Length==1&&def.CubeGrids[0].IsStatic;
+        }
+
         internal static bool Eligible(GalaxyCampaignSave s,GalaxyOperation a)
         {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)||PlayerEscortOrder(s,a)));}
 
@@ -414,7 +420,7 @@ namespace Conquest
             if(ticks<3)return;
             if(ticks%2==0&&runtime.RefundUnsupportedMineSurveys())return;
             GalaxyOperation best=null;Vector3D position=Vector3D.Zero;double distance=double.MaxValue;
-            bool priority=false;
+            int priority=0;
             foreach(var op in s.Operations)
             {
                 if(!Eligible(s,op)||HasLineTransport(op.Id))continue;
@@ -424,18 +430,20 @@ namespace Conquest
                 var w=GalaxyCampaignRules.Find(s,op.World);if(w==null)continue;
                 var p=runtime.Surface(w.Id);if(p==null)continue;
                 bool fixedSite=GalaxyOperations.Facility(op);
+                if(fixedSite&&w.Control[op.Home]!=op.Owner&&!GalaxyExpeditions.AwaitingFoundation(s,op.Id))continue;
                 var dir=LogicalDirection(op,w,s.Turn,fraction);
                 var rough=w.Centre+dir*w.Radius;
                 bool requested=fixedSite&&ticks%3==0&&runtime.WantsFixedSiteSurvey(op.Id)&&
                     (r==null||string.IsNullOrEmpty(r.Snapshot));
+                int priorityHere=!requested?0:runtime.WantsUserSiteGps(op.Id)?2:1;
                 double start=fixedSite?FacilityStart:Start;
                 double slack=start+(p.MaximumRadius-p.MinimumRadius)+1800;
                 if(!requested&&(r==null||!r.Surveyed||!fixedSite)&&Vector3D.DistanceSquared(rough,view)>slack*slack)continue;
                 var candidate=(fixedSite||GalaxyOperations.FixedDetachment(op))&&r!=null&&r.Surveyed?r.Position:p.ProjectSurface(rough);
                 double d=Vector3D.DistanceSquared(candidate,view);
                 double reach=fixedSite&&(r==null||!r.Surveyed)?start+2400:start;
-                if(!requested&&d>reach*reach||best!=null&&(priority&&!requested||requested==priority&&d>=distance))continue;
-                best=op;distance=d;position=candidate;priority=requested;
+                if(!requested&&d>reach*reach||best!=null&&(priority>priorityHere||priorityHere==priority&&d>=distance))continue;
+                best=op;distance=d;position=candidate;priority=priorityHere;
             }
             if(best==null)return;
             retry[best.Id]=ticks+(GalaxyOperations.Facility(best)?2:4);
@@ -562,6 +570,7 @@ namespace Conquest
             double reach=fixedSite?FacilityStart:Start;
             bool far=Vector3D.DistanceSquared(pose.Translation,observer)>reach*reach&&
                 (!fixedSite||Vector3D.DistanceSquared(pose.Translation,runtime.PlayerPosition)>Stop*Stop);
+            bool foundation=GalaxyExpeditions.AwaitingFoundation(s,op.Id);
             bool commissionOffscreen=far&&fixedSite&&!restore&&runtime.WantsFixedSiteSurvey(op.Id);
             if(far&&!commissionOffscreen){notices[op.Id]=fixedSite?"Approach within 4.5 km of the site":"Approach within 3.5 km of contact";return;}
             if(commissionedPatrol&&op.Target<0&&TerritorialControl.Region(Vector3D.Normalize(pose.Translation-w.Centre))!=op.Home)
@@ -585,6 +594,10 @@ namespace Conquest
             {
                 grid.Close();notices[op.Id]="Native grid did not pass placement verification";
                 log("GALAXY ASSET "+op.Id+" native grid failed placement verification");return;
+            }
+            if(foundation&&!runtime.ConfirmNpcLanding(op.Id,grid.GetPosition()))
+            {
+                grid.Close();notices[op.Id]="Foundation placement could not be registered";return;
             }
             notices.Remove(op.Id);
             grid.Save=true;r.Grid=grid.EntityId;r.Faction=f.FactionId;r.Position=grid.GetPosition();r.Snapshot=null;r.Closing=false;

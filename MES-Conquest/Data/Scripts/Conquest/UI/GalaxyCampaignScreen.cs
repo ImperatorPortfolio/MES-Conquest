@@ -313,6 +313,7 @@ namespace Conquest
             canvas.Text("STRATEGIC ATLAS    /    X-Z PROJECTION",.058f,.166f,.425f,.58f,new Color(153,177,200));
             canvas.Text(camera.Zoom.ToString("0.#",CultureInfo.InvariantCulture)+"x",.895f,.166f,.04f,.59f,Muted);
             systemAtlas.Draw(canvas,AtlasChart,camera,runtime.Bodies,body,globe,painted,Tint);
+            if(runtime.State!=null)DrawExpeditionTracks(runtime.State);
             if(runtime.State!=null)
             {
                 var point=runtime.PlayerPosition;
@@ -327,6 +328,30 @@ namespace Conquest
             Legend(.195f,"Contested",GalaxyAtlas.Contested);
             Legend(.304f,"Unclaimed",new Color(44,55,67));
             if(runtime.State!=null)canvas.Text("YOU: "+runtime.LocationText,.448f,.845f,.480f,.60f,ConquestCanvas.Accent);
+        }
+
+        private bool ExpeditionVisible(GalaxyCampaignSave s,GalaxyExpedition r)
+        {
+            int own=runtime.ReconOwner();
+            return runtime.CanAdmin||own>=0&&(r.Owner==own||s.Diplomacy[own*s.Factions.Count+r.Owner]>0);
+        }
+
+        private void DrawExpeditionTracks(GalaxyCampaignSave s)
+        {
+            var chart=AtlasChart.Pixels;
+            using(MyScreenSpace.UsingScissorRectangle(AtlasChart.Bounds,MyScreenSpaceLayer.BelowHud))
+            foreach(var route in s.Expeditions)
+            {
+                Vector3D point;
+                if(!ExpeditionVisible(s,route)||!GalaxyExpeditions.Track(s,route,runtime.ExpeditionRoundFraction,out point))continue;
+                var pixel=camera.Project(new Vector2D(point.X,point.Z),CentreOf(chart));
+                if(pixel.X<chart.Left||pixel.X>=chart.Right||pixel.Y<chart.Top||pixel.Y>=chart.Bottom)continue;
+                Color ink=Tint(route.Owner);
+                canvas.LinePixels(pixel+new Vector2(0,-5),pixel+new Vector2(5,0),ink);
+                canvas.LinePixels(pixel+new Vector2(5,0),pixel+new Vector2(0,5),ink);
+                canvas.LinePixels(pixel+new Vector2(0,5),pixel+new Vector2(-5,0),ink);
+                canvas.LinePixels(pixel+new Vector2(-5,0),pixel+new Vector2(0,-5),ink);
+            }
         }
 
         private void Legend(float x,string label,Color color)
@@ -430,6 +455,17 @@ namespace Conquest
             if(mode==Mode.System&&AtlasChart.Contains(cursor))
             {
                 var pixel=MyScreenSpace.NormalizedToPixels(cursor);
+                if(state!=null)
+                foreach(var route in state.Expeditions)
+                {
+                    Vector3D track;
+                    if(!ExpeditionVisible(state,route)||!GalaxyExpeditions.Track(state,route,runtime.ExpeditionRoundFraction,out track))continue;
+                    var contact=camera.Project(new Vector2D(track.X,track.Z),CentreOf(AtlasChart.Pixels));
+                    if(Vector2.DistanceSquared(pixel,contact)>100)continue;
+                    var target=GalaxyCampaignRules.Find(state,route.Destination);
+                    Tooltip(state.Factions[route.Owner].Tag+" colony expedition",GalaxyExpeditions.Status(route),
+                        "Destination: "+target.Name+" sector "+(route.DestinationCell+1));return;
+                }
                 var b=systemAtlas.Hit(camera,AtlasChart.Pixels,runtime.Bodies,body,pixel);
                 if(b!=null)
                 {

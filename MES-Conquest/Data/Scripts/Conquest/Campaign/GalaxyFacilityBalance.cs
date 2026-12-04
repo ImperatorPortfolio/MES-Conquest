@@ -219,7 +219,7 @@ namespace Conquest
             }
             foreach(var a in s.Operations)
             {
-                if(!GalaxyOperations.Facility(a)||a.OrePending||a.Ready>s.Turn)continue;
+                if(!GalaxyOperations.Facility(a)||a.OrePending||a.Ready>s.Turn||GalaxyExpeditions.AwaitingFoundation(s,a.Id))continue;
                 a.Sales=0;
                 var w=GalaxyCampaignRules.Find(s,a.World);
                 if(Is(a,InstallationKind.Mine)&&!a.DepositLinked)BindDeposit(s,w,a,false);

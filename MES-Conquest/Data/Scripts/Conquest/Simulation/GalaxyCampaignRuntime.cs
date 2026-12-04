@@ -60,6 +60,7 @@ namespace Conquest
         internal IReadOnlyList<SystemConquestCatalog.Body> Bodies {get{return universe.Bodies;}}
         internal long PreferredBody {get;private set;}
         internal Vector3D PlayerPosition {get;private set;}
+        internal double ExpeditionRoundFraction{get{return elapsedClockTicks/(double)AutoPeriod;}}
         internal GalaxyWorld PlayerWorld {get{return State==null?null:GalaxyCampaignRules.Find(State,PreferredBody);}}
         internal string LocationText {get{return State==null?"Surveying":GalaxyPlayerNavigation.SectorLabel(State,PlayerWorld,PlayerPosition);}}
 
@@ -613,7 +614,20 @@ namespace Conquest
         private string OperationGpsKey(long id)
         {return "Conquest operation "+State.Seed+"/"+id;}
 
-        internal bool WantsFixedSiteSurvey(long id){return fixedSiteGps.Contains(id);}
+        internal bool WantsUserSiteGps(long id){return fixedSiteGps.Contains(id);}
+        internal bool WantsFixedSiteSurvey(long id)
+        {return fixedSiteGps.Contains(id)||GalaxyExpeditions.AwaitingFoundation(State,id);}
+
+        internal bool ConfirmNpcLanding(long operation,Vector3D point)
+        {
+            if(!GalaxyExpeditions.AwaitingFoundation(State,operation))return false;
+            var copy=GalaxyCampaignRules.Copy(State);
+            if(!GalaxyExpeditions.ConfirmFoundation(copy,operation,point))return false;
+            CommitRecon(copy);
+            var site=copy.Operations.Find(x=>x.Id==operation);
+            log("GALAXY EXPEDITION "+copy.Factions[site.Owner].Tag+" established physical outpost #"+site.Id+" on "+site.World);
+            return true;
+        }
 
         private void SyncFixedSiteGps()
         {
