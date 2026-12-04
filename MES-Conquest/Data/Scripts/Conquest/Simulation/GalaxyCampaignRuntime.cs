@@ -589,6 +589,13 @@ namespace Conquest
                 else say("Still checking for a viable site. No GPS has been placed yet.");
                 return false;
             }
+            if(GalaxyOperations.Garrison(op))
+            {
+                Vector3D confirmed;
+                if(physicalAssets.TryFixedPosition(op.Id,out confirmed))
+                    return mark(OperationName(op),OperationGpsKey(op.Id),confirmed);
+                say("The garrison has not deployed at a confirmed site yet. Visit its sector to deploy it.");return false;
+            }
             var position=surface.ProjectSurface(world.Centre+PhysicalDirection(op,world,State.Turn)*world.Radius);
             return mark(State.Factions[op.Owner].Tag+" "+GalaxyOperations.Name(op)+" #"+op.Id,
                 "Conquest operation "+State.Seed+"/"+op.Id,position);

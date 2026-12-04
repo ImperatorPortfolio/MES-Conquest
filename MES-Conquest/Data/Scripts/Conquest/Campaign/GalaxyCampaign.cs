@@ -319,7 +319,7 @@ namespace Conquest
                 if(next.GroundRules)GalaxyGroundControl.BuildOutpost(next,target,best,slot);
                 else {target.Control[best]=slot;f.Credits-=20000;}
             }
-            if(next.PlayEnabled){GalaxyFronts.Advance(next,physical,localSite,audit);GalaxyOperations.Advance(next,liveScout);GalaxyExpeditions.Advance(next);}
+            if(next.PlayEnabled){GalaxyFronts.Advance(next,physical,localSite,audit);GalaxyOperations.Advance(next,liveScout,audit);GalaxyExpeditions.Advance(next);}
             if(next.SpawnPolicyMigrated)GalaxyProcurement.Authorize(next,false);
             if(next.GroundRules)GalaxyGroundControl.Reconcile(next);
             next.Space=GalaxySpaceControl.Update(next,true);

@@ -35,7 +35,7 @@ namespace Conquest
             if(recipe.Kind>=0||!recipe.Player){say(recipe.Name+" is not deployable by players yet. No credits charged.");return;}
             if(recipe.Kind==GalaxyOperations.Troops)
             {
-                string blocked=GalaxyPhysicalAssets.PlayerTroopDeploymentBlocker(State.Factions[owner].NativeId);
+                string blocked=GalaxyPhysicalAssets.PlayerTroopDeploymentBlocker(State.Factions[owner].NativeId,recipe.Prefab);
                 if(blocked!=null){say(blocked+" No credits charged.");return;}
             }
             Vector3D position;

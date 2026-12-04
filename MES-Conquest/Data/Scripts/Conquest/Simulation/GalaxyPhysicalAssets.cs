@@ -64,13 +64,19 @@ namespace Conquest
             return AssetCatalogue.PrefabAt((InstallationKind)kind,1);
         }
 
+        private static string UnitPrefab(GalaxyOperation op)
+        {
+            var recipe=string.IsNullOrEmpty(op.ProductionRole)?null:GalaxyProduction.Find(op.ProductionRole);
+            return recipe!=null&&recipe.Kind==op.Kind?recipe.Prefab:Prefab(op.Kind);
+        }
+
         internal static bool Eligible(GalaxyCampaignSave s,GalaxyOperation a)
         {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)));}
 
         private static bool PlayerTroopOrder(GalaxyCampaignSave s,GalaxyOperation a)
         {return s.GroundRules&&a.PlayerCommissioned&&a.Kind==GalaxyOperations.Troops&&s.Factions[a.Owner].Player;}
 
-        internal static string PlayerTroopDeploymentBlocker(long nativeFaction)
+        internal static string PlayerTroopDeploymentBlocker(long nativeFaction,string prefab=null)
         {
             var session=MyAPIGateway.Session;
             var faction=session==null||session.Factions==null?null:session.Factions.TryGetFactionById(nativeFaction);
@@ -78,7 +84,7 @@ namespace Conquest
             IMyNPCSpawnerSessionComponent service;
             if(!session.TryGetComponentByInterfaceType<IMyNPCSpawnerSessionComponent>(out service)||service==null)
                 return "Native squad deployment is unavailable.";
-            var template=MyDefinitionManager.Static.GetPrefabDefinition(Prefab(GalaxyOperations.Troops));
+            var template=MyDefinitionManager.Static.GetPrefabDefinition(prefab??Prefab(GalaxyOperations.Troops));
             return template!=null&&template.CubeGrids!=null&&template.CubeGrids.Length==1&&
                 template.CubeGrids[0].CubeBlocks!=null&&template.CubeGrids[0].CubeBlocks.Count>0?
                 null:"Line infantry deployment prefab is not available.";
@@ -95,7 +101,7 @@ namespace Conquest
         internal Vector3D Direction(GalaxyOperation a,GalaxyWorld w,int turn,double fraction)
         {
             GalaxyPhysicalAssetRecord r;
-            if(byId.TryGetValue(a.Id,out r)&&(r.Grid!=0||GalaxyOperations.Facility(a)&&r.Surveyed))
+            if(byId.TryGetValue(a.Id,out r)&&(r.Grid!=0||(GalaxyOperations.Facility(a)||GalaxyOperations.Garrison(a))&&r.Surveyed))
                 return Vector3D.Normalize(r.Position-w.Centre);
             return LogicalDirection(a,w,turn,fraction);
         }
@@ -420,7 +426,7 @@ namespace Conquest
                 double start=fixedSite?FacilityStart:Start;
                 double slack=start+(p.MaximumRadius-p.MinimumRadius)+1800;
                 if(!requested&&(r==null||!r.Surveyed||!fixedSite)&&Vector3D.DistanceSquared(rough,view)>slack*slack)continue;
-                var candidate=fixedSite&&r!=null&&r.Surveyed?r.Position:p.ProjectSurface(rough);
+                var candidate=(fixedSite||GalaxyOperations.Garrison(op))&&r!=null&&r.Surveyed?r.Position:p.ProjectSurface(rough);
                 double d=Vector3D.DistanceSquared(candidate,view);
                 double reach=fixedSite&&(r==null||!r.Surveyed)?start+2400:start;
                 if(!requested&&d>reach*reach||best!=null&&(priority&&!requested||requested==priority&&d>=distance))continue;
@@ -490,12 +496,13 @@ namespace Conquest
                 !f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout&&!commissionedPatrol)return;
             if(commissionedPatrol)
             {
-                string blocked=PlayerTroopDeploymentBlocker(f.FactionId);
+                string blocked=PlayerTroopDeploymentBlocker(f.FactionId,UnitPrefab(op));
                 if(blocked!=null){notices[op.Id]=blocked;retry[op.Id]=ticks+120;return;}
             }
             var r=Register(op,f.FactionId);
-            bool fixedSite=GalaxyOperations.Facility(op),restore=!string.IsNullOrEmpty(r.Snapshot);
-            string prefab=Prefab(op.Kind);
+            bool fixedSite=GalaxyOperations.Facility(op),garrison=GalaxyOperations.Garrison(op),
+                restore=!string.IsNullOrEmpty(r.Snapshot);
+            string prefab=UnitPrefab(op);
             var definition=MyDefinitionManager.Static.GetPrefabDefinition(prefab);
             if(definition==null||definition.CubeGrids==null||definition.CubeGrids.Length!=1)
             {retry[op.Id]=ticks+120;notices[op.Id]="No compatible prefab: "+prefab;log("GALAXY ASSET "+op.Id+" has no compatible prefab: "+prefab);return;}
@@ -508,7 +515,7 @@ namespace Conquest
             if(builder==null||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return;
             if(GalaxyFieldFlight.IsAircraft(op))GalaxyFieldFlight.Prepare(builder);
             MatrixD pose;
-            if(fixedSite&&r.Surveyed)
+            if((fixedSite||garrison)&&r.Surveyed)
             {
                 var up=Vector3D.Normalize(r.Position-w.Centre);
                 pose=MatrixD.CreateWorld(r.Position,SurfaceSiteSurvey.Forward(up),up);
@@ -517,6 +524,11 @@ namespace Conquest
             {
                 if(!TrySite(s,op,r,w,planet,source,prefab,out pose)){notices[op.Id]="Placement waiting: no clear, supported footprint";return;}
                 r.Position=pose.Translation;
+            }
+            else if(garrison)
+            {
+                if(!TryGarrisonSite(w,planet,op,r,out pose))
+                {notices[op.Id]="Deployment waiting: no supported garrison apron in this sector";retry[op.Id]=ticks+12;return;}
             }
             else
             {
@@ -548,8 +560,8 @@ namespace Conquest
             if(commissionedPatrol&&op.Target<0&&TerritorialControl.Region(Vector3D.Normalize(pose.Translation-w.Centre))!=op.Home)
             {notices[op.Id]="Deployment blocked: no space in the producing facility's sector";return;}
             if(Blocked(pose.Translation,clearance)){notices[op.Id]="Placement obstructed by a grid or character";return;}
-            if(!restore||!fixedSite)builder.PositionAndOrientation=new VRage.MyPositionAndOrientation(pose.Translation,(Vector3)pose.Forward,(Vector3)pose.Up);
-            builder.IsStatic=fixedSite;
+            if(!restore||!fixedSite&&!garrison)builder.PositionAndOrientation=new VRage.MyPositionAndOrientation(pose.Translation,(Vector3)pose.Forward,(Vector3)pose.Up);
+            builder.IsStatic=fixedSite||garrison;
             builder.LinearVelocity=Vector3.Zero;builder.AngularVelocity=Vector3.Zero;
             builder.DisplayName="Conquest "+f.Tag+" "+(op.Kind==GalaxyOperations.Scout&&CrewedScoutDefinition(builder)?"Scout Mk II":GalaxyOperations.Name(op))+" "+Token(op.Id);
             if(!restore||r.Faction!=f.FactionId)
@@ -569,7 +581,7 @@ namespace Conquest
             }
             notices.Remove(op.Id);
             grid.Save=true;r.Grid=grid.EntityId;r.Faction=f.FactionId;r.Position=grid.GetPosition();r.Snapshot=null;r.Closing=false;
-            if(fixedSite)r.Surveyed=true;
+            if(fixedSite||garrison)r.Surveyed=true;
             Save();
             if(commissionOffscreen&&Pack(r,grid,op))
             {
@@ -580,6 +592,52 @@ namespace Conquest
             if(op.Kind==GalaxyOperations.Scout)
                 log("GALAXY SCOUT "+op.Id+" airframe pilot="+(ScoutSeat(grid,ScoutPilotSeat)!=null)+
                     " observer="+(ScoutSeat(grid,ScoutObserverSeat)!=null)+" skid="+(grid.GetCubeBlock(new Vector3I(2,-4,3))!=null));
+        }
+
+        // Pads from CQ_GarrisonSquad: X +/-1.50m, grid-local Z -1.75m or +1.25m.
+        // Centre of the floor is 0.75m above the underside; the ramp must also
+        // clear terrain, but it does not count as a load-bearing pad.
+        private bool TryGarrisonSite(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,GalaxyPhysicalAssetRecord r,out MatrixD pose)
+        {
+            pose=MatrixD.Identity;
+            var root=GalaxyOperations.Direction(op,w,0);
+            var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
+            int voxelCandidates=0;
+            for(int i=0;i<24&&voxelCandidates<3;i++)
+            {
+                int n=(r.SurveyAttempt+++(int)(op.Id%12))%96;
+                double angle=n*Math.PI/6+(n/12%2)*Math.PI/12;
+                double distance=37+24*(n/12);
+                var up=Vector3D.Normalize(root+(east*Math.Cos(angle)+north*Math.Sin(angle))*distance/w.Radius);
+                if(TerritorialControl.Region(up)!=op.Home)continue;
+                Vector3D ground;
+                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,3.3,3.3,out ground))continue;
+                ground=planet.ProjectSurface(ground);
+                if(Blocked(ground+up*2,17))continue;
+                var forward=Vector3D.Normalize(root-up*Vector3D.Dot(root,up));
+                pose=MatrixD.CreateWorld(ground,forward,up);
+                voxelCandidates++;
+                double low=double.MaxValue,high=double.MinValue;
+                bool support=true;
+                for(int sx=-1;sx<=1;sx+=2)for(int row=0;row<2;row++)
+                {
+                    var terrain=Voxel(planet,ground+pose.Right*(1.5*sx)-pose.Forward*(row==0?-1.75:1.25),up);
+                    if(!terrain.HasValue){support=false;continue;}
+                    double h=Vector3D.Dot(terrain.Value-ground,up);
+                    low=Math.Min(low,h);high=Math.Max(high,h);
+                }
+                if(!support||high-low>.38||Math.Abs(high)>4.5)continue;
+                for(int x=-2;x<=2&&support;x++)
+                    for(int z=-3;z<=2;z++)
+                    {
+                        var terrain=Voxel(planet,ground+pose.Right*x-pose.Forward*z,up);
+                        if(!terrain.HasValue||Vector3D.Dot(terrain.Value-ground,up)>high+.25)
+                        {support=false;break;}
+                    }
+                if(!support)continue;
+                pose.Translation=ground+up*(.86+high);return true;
+            }
+            return false;
         }
 
         private bool TrySite(GalaxyCampaignSave s,GalaxyOperation op,GalaxyPhysicalAssetRecord r,GalaxyWorld w,EarthPlanet planet,
@@ -644,6 +702,7 @@ namespace Conquest
                 double spacing=i==0?0:40+28*i;
                 var sample=Vector3D.Normalize(d+(tangent*Math.Cos(angle)+right*Math.Sin(angle))*spacing/w.Radius);
                 Vector3D p;
+                if(op.PlayerCommissioned&&op.Target<0&&TerritorialControl.Region(sample)!=op.Home)continue;
                 if(!SurfaceSiteSurvey.Fit(sample,w.Radius,planet.Surface,10,10,out p))continue;
                 p=planet.ProjectSurface(p);var point=p+sample*drop;
                 if(Blocked(point,17))continue;
