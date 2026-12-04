@@ -355,6 +355,9 @@ namespace Conquest
             {
                 var r=archive.Assets[i];var grid=Grid(r);
                 GalaxyOperation op;operations.TryGetValue(r.Operation,out op);
+                // The native carrier owns the linked cargo's movement until
+                // physical unloading; never start its own autopilot or archive it.
+                if(op!=null&&GalaxyExpeditions.HoldsCargo(s,op.Id))continue;
                 if(r.PendingPatrolCrew!=0&&!ResolvePatrolCrew(r)&&grid==null)continue;
                 if(r.Grid!=0&&grid==null)
                 {

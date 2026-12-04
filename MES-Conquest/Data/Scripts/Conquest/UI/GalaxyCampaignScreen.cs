@@ -607,7 +607,7 @@ namespace Conquest
                         a.Position-w.Centre,bounds);
             for(int pass=0;pass<2;pass++)foreach(var a in s.Operations)
             {
-                if(a.World!=body||GalaxyOperations.Facility(a)!=(pass==0)||a.Kind==GalaxyOperations.Scout&&!runtime.CanSeeScout(a))continue;
+                if(a.World!=body||GalaxyExpeditions.HoldsCargo(s,a.Id)||GalaxyOperations.Facility(a)!=(pass==0)||a.Kind==GalaxyOperations.Scout&&!runtime.CanSeeScout(a))continue;
                 var shape=OperationShape(a);
                 bool mobile=shape!=AtlasSymbol.Facility;
                 int radius=mobile?GalaxyMapSymbols.UnitRadius(shape,viewport.Zoom):GalaxyMapSymbols.FacilityRadius((InstallationKind)a.Kind);

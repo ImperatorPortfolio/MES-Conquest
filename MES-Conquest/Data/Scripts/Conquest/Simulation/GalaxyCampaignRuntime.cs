@@ -215,6 +215,8 @@ namespace Conquest
             {
                 long id;if(State==null||args.Length!=3||!long.TryParse(args[2],out id)){say("Use /cq field SITE-ID from the map.");return;}
                 var op=State.Operations.Find(x=>x.Id==id);
+                if(op!=null&&op.Owner==ReconOwner()&&GalaxyExpeditions.HoldsCargo(State,id))
+                {say("Asset #"+id+" is aboard an active expedition.");return;}
                 if(op==null||op.Kind==GalaxyOperations.Scout&&!CanSeeScout(op)&&!CanAdmin){say("No visible field asset with that ID.");return;}
                 say(GalaxyOperations.Name(op)+" #"+op.Id+" | "+GalaxyOperations.Status(op,State.Turn)+" | "+physicalAssets.Status(op,State.Turn));return;
             }
@@ -577,7 +579,7 @@ namespace Conquest
 
         internal bool OperationWaypoint(GalaxyOperation op)
         {
-            if(State==null||op.OrePending||op.Ready>State.Turn||op.Kind==GalaxyOperations.Scout&&!CanSeeScout(op))return false;
+            if(State==null||op.OrePending||op.Ready>State.Turn||GalaxyExpeditions.HoldsCargo(State,op.Id)||op.Kind==GalaxyOperations.Scout&&!CanSeeScout(op))return false;
             var world=GalaxyCampaignRules.Find(State,op.World);var surface=FindSurface(op.World);
             if(world==null||surface==null)return false;
             if(GalaxyOperations.Facility(op))

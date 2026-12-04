@@ -34,7 +34,8 @@ namespace Conquest
         internal long OwnScout(long world)
         {
             int owner=ReconOwner();
-            var op=State==null?null:State.Operations.Find(x=>x.World==world&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+            var op=State==null?null:State.Operations.Find(x=>x.World==world&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout&&
+                !GalaxyExpeditions.HoldsCargo(State,x.Id));
             return op==null?0:op.Id;
         }
 
@@ -44,7 +45,7 @@ namespace Conquest
         internal void AssertScoutState(long id,int expected,Action<GalaxyCampaignSave,GalaxyWorld,GalaxyOperation> update)
         {
             var op=State==null?null:State.Operations.Find(x=>x.Id==id&&x.Kind==GalaxyOperations.Scout);
-            if(op==null||GalaxyScout.Phase(op)!=expected)return;
+            if(op==null||GalaxyExpeditions.HoldsCargo(State,id)||GalaxyScout.Phase(op)!=expected)return;
             var copy=GalaxyCampaignRules.Copy(State);
             var scout=copy.Operations.Find(x=>x.Id==id);
             var world=GalaxyCampaignRules.Find(copy,scout.World);
@@ -78,7 +79,7 @@ namespace Conquest
             int owner=ReconOwner();
             if(!ReconCanOrder(owner)){say("Scout orders require an active player faction and the campaign host.");return;}
             var op=State.Operations.Find(x=>x.Id==id&&x.World==worldId&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
-            if(op==null||!GalaxyScout.IsOwnReady(op,State.Turn)){say("Select your commissioned, ready scout.");return;}
+            if(op==null||GalaxyExpeditions.HoldsCargo(State,id)||!GalaxyScout.IsOwnReady(op,State.Turn)){say("Select your commissioned, ready scout that is not in transport.");return;}
             var w=GalaxyCampaignRules.Find(State,worldId);
             if(w==null||direction.LengthSquared()<.1)return;
             direction=Vector3D.Normalize(direction);
@@ -137,7 +138,7 @@ namespace Conquest
             {
                 if(!ReconCanOrder(owner)){say("Scout orders require your player faction.");return;}
                 var current=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
-                if(current==null||!GalaxyScout.IsOwnReady(current,State.Turn))
+                if(current==null||GalaxyExpeditions.HoldsCargo(State,id)||!GalaxyScout.IsOwnReady(current,State.Turn))
                 {say("Only your idle scout can be retrofitted.");return;}
                 string failure=physicalAssets.RetireLegacyScout(State,current,PlayerPosition);
                 say(failure??"Refitted Scout #"+id+" will appear on clear ground near its pad; the old hull is left as salvage.");return;

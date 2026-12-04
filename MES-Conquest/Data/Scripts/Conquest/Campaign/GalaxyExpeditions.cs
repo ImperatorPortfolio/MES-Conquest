@@ -39,16 +39,20 @@ namespace Conquest
         }
         private static long Cost(int kind)
         {return kind==Lander?260000+ColonyKitCost:kind==Dropship?180000:330000;}
-        private static bool Carried(GalaxyExpedition route)
+        private static bool JourneyStarted(GalaxyExpedition route)
         {return route.Stage==InFlight||route.Stage==Approach||route.Stage==Landed;}
+        private static bool Carried(GalaxyExpedition route)
+        {return JourneyStarted(route)||route.Stage==Ready&&route.Cargo!=null&&route.Cargo.Count>0;}
         internal static bool Open(GalaxyExpedition route){return route.Stage<Finished;}
         internal static bool AwaitingCommission(GalaxyExpedition route){return route.Kind==Lander&&route.Stage==Assembled;}
         internal static bool ColonyWasLanded(GalaxyExpedition route){return route.Kind==Lander&&route.Stage==Landed;}
+        internal static bool AwaitingCargoCommission(GalaxyExpedition route)
+        {return route.Stage==Assembled&&(route.Kind==Dropship||route.Kind==GridCarrier);}
         internal static bool PlayerVoyageActive(GalaxyCampaignSave s,int owner)
         {return s.Expeditions.Exists(r=>r.Owner==owner&&Open(r));}
-        internal static bool AbandonColony(GalaxyCampaignSave s,int owner,long id)
+        internal static bool AbandonBeforeCargo(GalaxyCampaignSave s,int owner,long id)
         {
-            var route=s.Expeditions.Find(r=>r.Id==id&&r.Owner==owner&&r.Kind==Lander&&Open(r));
+            var route=s.Expeditions.Find(r=>r.Id==id&&r.Owner==owner&&Open(r)&&r.Cargo.Count==0);
             if(route==null)return false;
             route.ColonyKit=false;route.Stage=Lost;route.Finished=s.Turn;return true;
         }
@@ -90,7 +94,7 @@ namespace Conquest
                     r.Stage>=Ready&&r.Stage<Finished&&r.Carrier==0||
                     r.Carrier!=0&&r.Stage<Finished&&!carriers.Add(r.Carrier)||r.Cargo==null||r.Cargo.Count>1||
                     r.Kind==Lander&&r.Cargo.Count!=0||
-                    Carried(r)&&(r.Depart<0||r.Depart>s.Turn||r.Eta<=r.Depart))
+                    JourneyStarted(r)&&(r.Depart<0||r.Depart>s.Turn||r.Eta<=r.Depart))
                     throw new InvalidOperationException("Invalid expedition route.");
                 foreach(long id in r.Cargo)
                 {
@@ -208,8 +212,20 @@ namespace Conquest
         }
         private static bool Compatible(int kind,GalaxyOperation a)
         {
-            if(kind==Dropship)return a.Kind==GalaxyOperations.Troops&&a.Strength>0;
+            if(kind==Dropship)return a.Kind==GalaxyOperations.Troops&&a.Strength>0&&!GalaxyOperations.FixedDetachment(a);
             return kind==GridCarrier&&(a.Kind==GalaxyOperations.Scout||a.Kind==GalaxyOperations.Prospector);
+        }
+        internal static string Board(GalaxyCampaignSave s,int owner,long id,long cargoId,Func<long,long,bool> loaded)
+        {
+            var r=s.Expeditions.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind!=Lander&&x.Stage==Ready);
+            if(r==null||!Owner(s,owner)||!SuppliedPort(s,Port(s,r)))return "The carrier is not ready at an active launch complex.";
+            if(r.Cargo.Count!=0)return "This voyage already has an embarked unit.";
+            if(!DestinationAllowed(s,r))return "The destination is no longer available.";
+            var a=s.Operations.Find(x=>x.Id==cargoId&&x.Owner==owner&&x.World==r.Origin);
+            if(a==null||!Compatible(r.Kind,a)||a.Ready>s.Turn||a.Target>=0||a.Returning||HoldsCargo(s,cargoId))
+                return "Load an idle compatible unit from the origin planet.";
+            if(loaded==null||!loaded(r.Carrier,cargoId))return "The original cargo is not safely aboard this carrier.";
+            r.Cargo.Add(cargoId);return null;
         }
         internal static string Launch(GalaxyCampaignSave s,int owner,long id,long cargoId,
             Func<long,long,bool> loadedAndReleased)
@@ -224,13 +240,15 @@ namespace Conquest
             else
             {
                 var a=s.Operations.Find(x=>x.Id==cargoId&&x.Owner==owner&&x.World==r.Origin);
-                if(a==null||!Compatible(r.Kind,a)||a.Ready>s.Turn||a.Target>=0||a.Returning||
-                    a.Kind==GalaxyOperations.Scout&&GalaxyScout.Phase(a)!=GalaxyScout.Ready||HoldsCargo(s,cargoId))
+                bool staged=r.Cargo.Count==1&&r.Cargo[0]==cargoId;
+                if(r.Kind==Dropship&&!staged)return "Board this squad while the dropship is still landed.";
+                if(r.Cargo.Count!=0&&!staged||a==null||!Compatible(r.Kind,a)||a.Ready>s.Turn||a.Target>=0||a.Returning||
+                    a.Kind==GalaxyOperations.Scout&&GalaxyScout.Phase(a)!=GalaxyScout.Ready||HoldsCargo(s,cargoId)&&!staged)
                     return "Load an idle compatible unit from the origin planet.";
             }
             if(loadedAndReleased==null||!loadedAndReleased(r.Carrier,cargoId))
                 return "The carrier has not physically embarked the cargo and cleared its launch pad.";
-            if(cargoId!=0)r.Cargo.Add(cargoId);
+            if(cargoId!=0&&r.Cargo.Count==0)r.Cargo.Add(cargoId);
             var origin=GalaxyCampaignRules.Find(s,r.Origin);
             var destination=GalaxyCampaignRules.Find(s,r.Destination);
             double distance=Math.Max(0,Vector3D.Distance(origin.Centre,destination.Centre)-origin.Radius-destination.Radius);
