@@ -101,7 +101,7 @@ namespace Conquest
         internal Vector3D Direction(GalaxyOperation a,GalaxyWorld w,int turn,double fraction)
         {
             GalaxyPhysicalAssetRecord r;
-            if(byId.TryGetValue(a.Id,out r)&&(r.Grid!=0||(GalaxyOperations.Facility(a)||GalaxyOperations.Garrison(a))&&r.Surveyed))
+            if(byId.TryGetValue(a.Id,out r)&&(r.Grid!=0||(GalaxyOperations.Facility(a)||GalaxyOperations.FixedDetachment(a))&&r.Surveyed))
                 return Vector3D.Normalize(r.Position-w.Centre);
             return LogicalDirection(a,w,turn,fraction);
         }
@@ -426,7 +426,7 @@ namespace Conquest
                 double start=fixedSite?FacilityStart:Start;
                 double slack=start+(p.MaximumRadius-p.MinimumRadius)+1800;
                 if(!requested&&(r==null||!r.Surveyed||!fixedSite)&&Vector3D.DistanceSquared(rough,view)>slack*slack)continue;
-                var candidate=(fixedSite||GalaxyOperations.Garrison(op))&&r!=null&&r.Surveyed?r.Position:p.ProjectSurface(rough);
+                var candidate=(fixedSite||GalaxyOperations.FixedDetachment(op))&&r!=null&&r.Surveyed?r.Position:p.ProjectSurface(rough);
                 double d=Vector3D.DistanceSquared(candidate,view);
                 double reach=fixedSite&&(r==null||!r.Surveyed)?start+2400:start;
                 if(!requested&&d>reach*reach||best!=null&&(priority&&!requested||requested==priority&&d>=distance))continue;
@@ -500,7 +500,7 @@ namespace Conquest
                 if(blocked!=null){notices[op.Id]=blocked;retry[op.Id]=ticks+120;return;}
             }
             var r=Register(op,f.FactionId);
-            bool fixedSite=GalaxyOperations.Facility(op),garrison=GalaxyOperations.Garrison(op),
+            bool fixedSite=GalaxyOperations.Facility(op),garrison=GalaxyOperations.FixedDetachment(op),
                 restore=!string.IsNullOrEmpty(r.Snapshot);
             string prefab=UnitPrefab(op);
             var definition=MyDefinitionManager.Static.GetPrefabDefinition(prefab);
@@ -527,8 +527,8 @@ namespace Conquest
             }
             else if(garrison)
             {
-                if(!TryGarrisonSite(w,planet,op,r,out pose))
-                {notices[op.Id]="Deployment waiting: no supported garrison apron in this sector";retry[op.Id]=ticks+12;return;}
+                if(!TryDetachmentSite(w,planet,op,r,out pose))
+                {notices[op.Id]="Deployment waiting: no supported camp apron in this sector";retry[op.Id]=ticks+12;return;}
             }
             else
             {
@@ -597,7 +597,7 @@ namespace Conquest
         // Pads from CQ_GarrisonSquad: X +/-1.50m, grid-local Z -1.75m or +1.25m.
         // Centre of the floor is 0.75m above the underside; the ramp must also
         // clear terrain, but it does not count as a load-bearing pad.
-        private bool TryGarrisonSite(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,GalaxyPhysicalAssetRecord r,out MatrixD pose)
+        private bool TryDetachmentSite(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,GalaxyPhysicalAssetRecord r,out MatrixD pose)
         {
             pose=MatrixD.Identity;
             var root=GalaxyOperations.Direction(op,w,0);

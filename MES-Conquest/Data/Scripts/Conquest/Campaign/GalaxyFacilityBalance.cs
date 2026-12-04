@@ -165,7 +165,10 @@ namespace Conquest
             var faction=s.Factions[a.Owner];
             if(!GalaxyOperations.CanPay(faction,price))return false;
             var parts=ComponentSource(s,w,a.Owner,a.Home,materials);if(parts==null)return false;
-            faction.Credits-=price;parts.Stock-=materials;a.UpgradeReady=s.Turn+level+1;return true;
+            var engineers=GalaxyOperations.AvailableEngineers(s,w,a.Owner,a.Home);
+            faction.Credits-=price;parts.Stock-=materials;a.UpgradeReady=s.Turn+level+1-(engineers==null?0:1);
+            if(engineers!=null)engineers.EngineerWorkTurn=s.Turn;
+            return true;
         }
         internal static bool TryAiUpgrade(GalaxyCampaignSave s,GalaxyWorld w,int owner)
         {

@@ -27,7 +27,7 @@ namespace Conquest
             new Recipe("PROSPECTOR","Prospecting drone","DS_Miner_DrifterDrone",GalaxyOperations.Prospector,1,2,65000,false,InstallationKind.Headquarters,InstallationKind.IntelligenceCenter,InstallationKind.DroneFactory),
             new Recipe("LINE","Line infantry patrol","Salvage_Planetary_PatrolCraft",GalaxyOperations.Troops,1,1,72000,true,InstallationKind.Headquarters,InstallationKind.Barracks,InstallationKind.MilitaryBase),
             new Recipe("GARRISON","Garrison squad","CQ_GarrisonSquad",GalaxyOperations.Troops,1,1,55000,true,InstallationKind.Barracks),
-            new Recipe("ENGINEERS","Combat engineers","CQ_CombatEngineerSquad",0,2,2,90000,false,InstallationKind.Barracks),
+            new Recipe("ENGINEERS","Combat engineers","CQ_CombatEngineerSquad",GalaxyOperations.Troops,2,2,90000,true,InstallationKind.Barracks),
             new Recipe("HEAVYINF","Heavy infantry","CQ_HeavyInfantrySquad",0,3,2,120000,false,InstallationKind.Barracks),
             new Recipe("SPECOPS","Special operations squad","CQ_SpecialOperationsTransport",0,1,2,165000,false,InstallationKind.SpecialOperations),
             new Recipe("INFIL","Infiltration squad","CQ_InfiltrationTransport",0,2,2,145000,false,InstallationKind.SpecialOperations),
@@ -99,6 +99,9 @@ namespace Conquest
             if(recipe.Code=="GARRISON"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
                 GalaxyOperations.Garrison(x)&&x.Strength>0))
                 return "This sector already has a funded garrison.";
+            if(recipe.Code=="ENGINEERS"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
+                GalaxyOperations.Engineers(x)&&x.Strength>0))
+                return "This sector already has a funded engineer detachment.";
             if(Jobs(s,siteId,w.Id,owner,home)>=Slots(kind,level)*2)return "This site's build queue is full.";
             long price=recipe.Kind==GalaxyOperations.Troops&&site==null?90000:recipe.Cost;
             int hours=recipe.Kind==GalaxyOperations.Troops&&site==null?2:recipe.Rounds;
@@ -106,6 +109,7 @@ namespace Conquest
             if(unit==null)return "Not enough credits above the protected reserve.";
             unit.ProductionRole=recipe.Code;
             if(GalaxyOperations.Garrison(unit))unit.Strength=8;
+            else if(GalaxyOperations.Engineers(unit))unit.Strength=6;
             unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.Ready=int.MaxValue;unit.PlayerCommissioned=player;
             if((point-w.Centre).LengthSquared()>1)unit.MobileHome=Vector3D.Normalize(point-w.Centre);
             if(recipe.Kind==GalaxyOperations.Scout)unit.ScoutHome=point-w.Centre;
