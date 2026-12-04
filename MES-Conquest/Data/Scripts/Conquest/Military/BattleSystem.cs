@@ -107,7 +107,7 @@ namespace Conquest
                 for(int i=attack.Count-1;i>=0;i--){var f=a.Forces[attack[i]];if(f.Supply<=DiplomacySystem.TravelHours(f.To,f.Home,radius)||f.Strength<=0){Return(s,a,attack[i],forces);attack.RemoveAt(i);}}
                 for(int i=defend.Count-1;i>=0;i--){var f=d.Forces[defend[i]];if(f.Supply<=DiplomacySystem.TravelHours(f.To,f.Home,radius)||f.Strength<=0){Return(s,d,defend[i],forces);defend.RemoveAt(i);}}
                 int ap=0,dp=0;foreach(int i in attack)ap+=a.Forces[i].Strength;foreach(int i in defend)dp+=d.Forces[i].Strength;
-                b.AttackStrength=ap;b.DefenseStrength=dp+Defense(site.Kind,site.Level)*site.Integrity/100;b.Attackers=attack.Count;b.Defenders=defend.Count;b.Integrity=site.Integrity;
+                b.AttackStrength=ap;b.DefenseStrength=dp+site.Garrison+Defense(site.Kind,site.Level)*site.Integrity/100;b.Attackers=attack.Count;b.Defenders=defend.Count;b.Integrity=site.Integrity;
                 b.AttackSupply=0;b.DefenseSupply=0;foreach(int i in attack)b.AttackSupply+=a.Forces[i].Supply;foreach(int i in defend)b.DefenseSupply+=d.Forces[i].Supply;
                 if(ap<=0){End(s,ref b,BattlePhase.Repelled,a,d,forces);s.Battles[bi]=b;continue;}
                 if(s.Hour==b.Started){s.Battles[bi]=b;continue;}
@@ -115,7 +115,9 @@ namespace Conquest
                 int defenseLoss=Math.Max(1,ap/Math.Max(1,defend.Count*4));
                 foreach(int i in attack){var f=a.Forces[i];int il,rl;Loss(ref f,attackLoss,out il,out rl);f.Supply--;a.Forces[i]=f;b.AttackInfantryLost+=il;b.AttackRoversLost+=rl;}
                 foreach(int i in defend){var f=d.Forces[i];int il,rl;Loss(ref f,defenseLoss,out il,out rl);f.Supply--;d.Forces[i]=f;b.DefenseInfantryLost+=il;b.DefenseRoversLost+=rl;}
-                int surviving=0,defenders=0;
+                int garrisonLoss=Math.Min(site.Garrison,Math.Max(1,ap/4));
+                if(garrisonLoss>0){site=site.WithGarrison(site.Garrison-garrisonLoss);d.Assets[d.Assets.FindIndex(x=>x.Id==site.Id)]=site;b.DefenseInfantryLost+=garrisonLoss;}
+                int surviving=0,defenders=site.Garrison;
                 foreach(int i in attack)surviving+=a.Forces[i].Strength;foreach(int i in defend)defenders+=d.Forces[i].Strength;
                 if(b.Phase==BattlePhase.Engaged)
                 {
@@ -126,7 +128,7 @@ namespace Conquest
                     if(site.Integrity==0&&defenders==0&&surviving>0&&b.EngagementHours>=MinimumEngagement)
                     {b.Phase=BattlePhase.Occupying;b.OccupationHours=0;s.Record(CampaignEventKind.OccupationStarted,a,d,asset:site,subject:b.Id,location:b.Direction,detail:"Defenses disabled; secure site");}
                 }
-                else if(dp>0){b.Phase=BattlePhase.Engaged;b.OccupationHours=0;}
+                else if(dp>0||garrisonLoss>0){b.Phase=BattlePhase.Engaged;b.OccupationHours=0;}
                 else if(surviving>0)b.OccupationHours++;
                 DiplomacySystem.NoteOperation(s,b.WarId);
                 b.AttackStrength=surviving;b.DefenseStrength=defenders+Defense(site.Kind,site.Level)*site.Integrity/100;
@@ -136,6 +138,16 @@ namespace Conquest
                 if(surviving==0)End(s,ref b,BattlePhase.Repelled,a,d,forces);
                 else if(b.Phase==BattlePhase.Occupying&&b.OccupationHours>=OccupationHours)
                 {
+                    // Leave a real occupation detachment, not a free generated garrison.
+                    int garrison=0;
+                    foreach(int i in attack)
+                    {
+                        var f=a.Forces[i];int available=Math.Min(f.Infantry/2,16-garrison);
+                        if(available<=0)continue;f.Infantry-=available;f.Strength=f.Infantry+8*f.Rovers;a.Forces[i]=f;garrison+=available;
+                    }
+                    site=site.WithGarrison(garrison);
+                    b.AttackStrength-=garrison;
+                    s.Decisions.Add(a.Tag+" OCCUPATION asset="+site.Id+" infantryTransferred="+garrison);
                     End(s,ref b,BattlePhase.Captured,a,d,forces);
                     conquest.Capture(s,a,d,site,b);changedOwnership=true;
                 }

@@ -15,7 +15,7 @@ namespace Conquest
         public readonly List<MilitaryFormation> Forces=new List<MilitaryFormation>();
         public readonly FactionKnowledge Knowledge;
         public CampaignColony(FactionKnowledge knowledge=null){Knowledge=knowledge??new FactionKnowledge();}
-        public long Id,Credits;
+        public long Id,Credits,CapitalId;
         public FactionDoctrine Doctrine;
         public int NextSector;
         public readonly int[] SurveyCompleted=new int[ReconnaissanceSystem.Sectors];
@@ -27,7 +27,7 @@ namespace Conquest
         public string FrontierStatus="Awaiting first decision";
         public CampaignColony Copy()
         {
-            var copy=new CampaignColony(Knowledge.Copy()){Doctrine=Doctrine,Defeated=Defeated,NextSector=NextSector,Slot=Slot,Id=Id,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
+            var copy=new CampaignColony(Knowledge.Copy()){Doctrine=Doctrine,Defeated=Defeated,NextSector=NextSector,Slot=Slot,Id=Id,CapitalId=CapitalId,Tag=Tag,Name=Name,Type=Type,Centre=Centre,U=U,V=V,Credits=Credits,
                 SiteCursor=SiteCursor,PlanetRadius=PlanetRadius,
                 Holding=Holding,PendingHolding=PendingHolding,FrontierStatus=FrontierStatus};
             Array.Copy(SurveyCompleted,copy.SurveyCompleted,SurveyCompleted.Length);

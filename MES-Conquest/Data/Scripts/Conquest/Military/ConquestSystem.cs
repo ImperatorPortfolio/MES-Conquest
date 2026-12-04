@@ -67,22 +67,8 @@ namespace Conquest
                 w.ObjectiveSecuredHour=w.Attacker==winner.Id?s.Hour:0;s.Wars[i]=w;
             }
             var old=loser.Holding;
-            Installation command=null;
-            foreach(var h in loser.Assets)if(h.Kind==InstallationKind.Headquarters&&h.Operational){if(command==null||h.Id<command.Id)command=h;}
-            if(command==null)Surrender(s,loser,winner,"No commissioned headquarters remains");
-            else
-            {
-                if(!loser.Assets.Exists(a=>a.Kind==InstallationKind.Headquarters&&a.Operational&&(a.Direction-loser.Centre).LengthSquared()<1e-14))
-                {
-                    loser.PendingHolding=null;loser.Centre=command.Direction;var axis=Math.Abs(loser.Centre.Y)<.9?Vector3D.Up:Vector3D.Right;
-                    loser.U=Vector3D.Normalize(Vector3D.Cross(loser.Centre,axis));loser.V=Vector3D.Cross(loser.Centre,loser.U);
-                    foreach(var scout in loser.Scouts)s.Record(CampaignEventKind.ScoutLost,loser,subject:scout.Id,location:scout.Position,detail:"Command base lost; reconnaissance asset stood down");
-                    loser.Scouts.Clear();Array.Clear(loser.SurveyCompleted,0,loser.SurveyCompleted.Length);
-                    for(int i=0;i<loser.Assets.Count;i++){var a=loser.Assets[i];loser.Assets[i]=a.WithSupply(InfrastructureCapacity.SupplyDemand(loser,a.Direction,a.Definition,1));}
-                    s.Record(CampaignEventKind.CommandRelocated,loser,asset:command,location:command.Direction,detail:"Regional command succeeded lost HQ");
-                }
-                Revalidate(s,loser);
-            }
+            if(site.Id==loser.CapitalId)Surrender(s,loser,winner,"Supreme command headquarters captured");
+            else Revalidate(s,loser);
             if(old!=loser.Holding)s.Record(CampaignEventKind.FrontierLost,loser,winner,area:loser.Holding.Area,subject:battle.Id,location:site.Direction,detail:"Lost control points; frontier revalidated");
             Extend(s,winner,transferred);
         }
@@ -92,7 +78,7 @@ namespace Conquest
             // Mark formations rather than removing them during battle resolution.
             for(int i=0;i<c.Forces.Count;i++){var f=c.Forces[i];f.From=f.To=f.Position(s.Hour,radius);f.Order=FormationOrder.Destroyed;c.Forces[i]=f;}
             foreach(var scout in c.Scouts)s.Record(CampaignEventKind.ScoutLost,c,subject:scout.Id,location:scout.Position,detail:"Faction surrendered");c.Scouts.Clear();
-            for(int i=c.Assets.Count-1;i>=0;i--){var a=c.Assets[i];if(a.Level==0)c.Assets.RemoveAt(i);else c.Assets[i]=a.StandDown();}
+            for(int i=c.Assets.Count-1;i>=0;i--){var a=c.Assets[i];if(a.Garrison>0)s.Decisions.Add(c.Tag+" GARRISON surrendered asset="+a.Id+" infantry="+a.Garrison);if(a.Level==0)c.Assets.RemoveAt(i);else c.Assets[i]=a.StandDown();}
             int ci=DiplomacySystem.Index(s,c.Id);
             for(int j=0;j<s.Colonies.Count;j++)if(s.WarIds[ci,j]!=0)
             {

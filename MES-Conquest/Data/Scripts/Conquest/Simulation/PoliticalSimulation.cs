@@ -54,6 +54,7 @@ namespace Conquest
                 var colony=new CampaignColony{PlanetRadius=live.Radius,Slot=i,Id=record.FactionId,Tag=record.AssignedTag,Name=factions.Label(record),
                     Type=factions.Details(record),Centre=d,U=u,V=Vector3D.Cross(d,u),
                     Holding=ForecastFrontier.Starter(d,live.Radius)};
+                colony.CapitalId=initial.NextAssetId;
                 colony.Assets.Add(new Installation(initial.NextAssetId++,colony.Id,InstallationKind.Headquarters,d,record.Headquarters(),1,1,0,0,0));
                 initial.Colonies.Add(colony);
             }
@@ -136,17 +137,18 @@ namespace Conquest
             {
                 using(var writer=MyAPIGateway.Utilities.WriteFileInLocalStorage(file,typeof(PoliticalSimulation)))
                 {
-                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v8 | live world unchanged");
+                    writer.WriteLine("MES CONQUEST FORECAST AUDIT v9 | live world unchanged");
                     writer.WriteLine("planet="+live.PlanetId+" seed="+Current.Seed+" radiusM="+CampaignRules.Number(live.Radius)+" viewedRound="+cursor+" latestRound="+Latest);
                     writer.WriteLine("rules: treasury="+CampaignRules.StartingCredits+" clearance="+CampaignRules.Clearance+" maxLink="+CampaignRules.MaxLink+" no category caps; virtual sites on reference sphere");
                     foreach(var d in AssetCatalogue.Entries)writer.WriteLine("CATALOGUE "+d.Kind+" cost="+d.Cost+" income="+d.Income+" upkeep="+d.Upkeep+" hours="+d.Hours+" admin="+d.Admin+" supply="+d.Supply+" security="+d.Security+" output="+d.AdminOutput+","+d.SupplyOutput+","+d.SecurityOutput+","+d.WorkOutput);
                     foreach(var c in history[0].Colonies)foreach(var a in c.Assets)writer.WriteLine("INITIAL "+a.AuditLine());
                     writer.WriteLine("recon: scoutCost=75000 scoutUpkeep=2000 speedMPerHour=20000 sensorM=5000 sampleM=2500 sectors=48 maxOutboundM=100000 refreshHours="+ReconnaissanceSystem.RefreshHours+" planningHorizon=48/96 hours; procurement based on outstanding survey work");
                     writer.WriteLine("PROFILE avgStepMs="+CampaignRules.Number(AverageStepMs)+" peakStepMs="+CampaignRules.Number(PeakStepMs)+" retainedDecisionChars="+DecisionChars+" retainedAssetReferences="+AssetReferences+" retainedScoutRecords="+ScoutRecords+" retainedForceRecords="+ForceRecords+" (counts, not measured heap bytes)");
-                    writer.WriteLine("forces: trainingHours=3 speedMPerHour=12000 enduranceHours=12 guardHours=2 infantryCost=10000 roverCost=75000 supportPerMilitaryBaseTier=2 productionPerTier=1");
+                    writer.WriteLine("forces: trainingHours=3 speedMPerHour=12000 enduranceHours="+MilitaryFormation.Endurance+" guardHours=2 infantryCost=10000 roverCost=75000 supportPerMilitaryBaseTier=2 productionPerTier=1");
                     writer.WriteLine("intelligence: grid=64x32 sensorM=5000 freshHours=24 staticRefreshHours=6; sites, scouts and formations have globally unique IDs; knowledge is last recorded, not live truth");
                     writer.WriteLine("diplomacy: mobilizationSC="+DiplomacySystem.Mobilization+" expeditionSupplySC="+DiplomacySystem.SortieCost+" grievanceDecay=1/12h escalation=24 peaceQuiet=24h truce=72h; no forced war timer");
                     writer.WriteLine("battle: minimumEngagementHours="+BattleSystem.MinimumEngagement+" occupationHours="+BattleSystem.OccupationHours+"; persistent integrity, paid repair, actual formation losses and verified capture");
+                    writer.WriteLine("geography: surface HQ separation="+CampaignRules.HeadquartersSpacing+" military="+CampaignRules.MilitaryBaseSpacing+" mine="+CampaignRules.MineSpacing+" fort="+CampaignRules.FortSpacing+" site="+CampaignRules.SiteSpacing+"; supreme command ID immutable; regional HQ upgrades capped at II; ore-backed production pending");
                     writer.WriteLine("Individual virtual installations, paid scouts, aggregate ground formations, surveyed territory cells and last-known object sightings implemented; formal wars, diplomatic access, scout warnings and military expeditions implemented. Multi-hour installation battles, occupation, capture, paid repairs, frontier loss and surrender implemented. Native world unchanged; no artificial war timer. Seed determines doctrine and exploration bearings.");
                     for(int i=0;i<history.Count;i++)
                     {
@@ -165,7 +167,7 @@ namespace Conquest
                     foreach(var b in last.Battles)writer.WriteLine("FINAL BATTLE "+b.AuditLine());
                     foreach(var c in last.Colonies)
                     {
-                        writer.WriteLine("FINAL FACTION "+c.Tag+" defeated="+c.Defeated+" cash="+c.Credits+" areaKm2="+CampaignRules.Number(c.Holding.Area));
+                        writer.WriteLine("FINAL FACTION "+c.Tag+" capital="+c.CapitalId+" defeated="+c.Defeated+" cash="+c.Credits+" areaKm2="+CampaignRules.Number(c.Holding.Area));
                         foreach(var a in c.Assets)writer.WriteLine("FINAL ASSET "+a.AuditLine());
                     }
                     writer.WriteLine("=== FINAL STRATEGIC INTELLIGENCE ===");

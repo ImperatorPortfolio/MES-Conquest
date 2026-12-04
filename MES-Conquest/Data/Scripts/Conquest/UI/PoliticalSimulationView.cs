@@ -339,14 +339,14 @@ namespace Conquest
             }
             else if(inspectedSight!=null)
             {
-                c.Text(inspectedSight.Tag+" / "+inspectedSight.Name+" | Observed "+(inspectedSight.Mobile?"strength ":"level ")+inspectedSight.Level,.045f,.816f,.62f,.66f,Color.White);
+                c.Text(inspectedSight.Tag+" / "+(inspectedSight.Command?"Command HQ "+inspectedSight.Id:inspectedSight.Name)+" | Observed "+(inspectedSight.Mobile?"strength ":"level ")+inspectedSight.Level,.045f,.816f,.62f,.66f,Color.White);
                 c.Text("Last recorded "+(state.Hour-inspectedSight.Hour)+"h ago | Not guaranteed current | No hidden live details",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
             else if(inspected!=null)
             {
                 string status=inspected.Retiring?"Retiring":inspected.Level==0?"Construction":inspected.Remaining>0?"Upgrade to L"+inspected.TargetLevel:"Operational";
-                c.Text(inspected.Name+" | Level "+(inspected.Level==0?"I pending":inspected.Level.ToString())+" | "+status+" | Integrity "+inspected.Integrity+"%"+(inspected.Remaining>0?" ("+inspected.Remaining+"h remaining)":"")+" | Invested "+CampaignRules.Money(inspected.PaidCost),.045f,.816f,.62f,.66f,Color.White);
-                c.Text("Virtual site: "+inspected.Position.X.ToString("F0",CultureInfo.InvariantCulture)+", "+inspected.Position.Y.ToString("F0",CultureInfo.InvariantCulture)+", "+inspected.Position.Z.ToString("F0",CultureInfo.InvariantCulture)+" | Upkeep "+CampaignRules.Money(inspected.Definition.Upkeep*inspected.Level)+"/h",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
+                c.Text((inspected.Id==f.CapitalId?"Command HQ "+inspected.Id:inspected.Name)+" | Level "+(inspected.Level==0?"I pending":inspected.Level.ToString())+" | "+status+" | Integrity "+inspected.Integrity+"%"+(inspected.Remaining>0?" ("+inspected.Remaining+"h remaining)":"")+" | Invested "+CampaignRules.Money(inspected.PaidCost),.045f,.816f,.62f,.66f,Color.White);
+                c.Text("Virtual site: "+inspected.Position.X.ToString("F0",CultureInfo.InvariantCulture)+", "+inspected.Position.Y.ToString("F0",CultureInfo.InvariantCulture)+", "+inspected.Position.Z.ToString("F0",CultureInfo.InvariantCulture)+" | Garrison "+inspected.Garrison+" | Upkeep "+CampaignRules.Money(inspected.Definition.Upkeep*inspected.Level+inspected.Garrison*500L)+"/h",.045f,.846f,.62f,.64f,ConquestCanvas.Muted);
             }
             else
             {

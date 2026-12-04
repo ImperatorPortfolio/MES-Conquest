@@ -9,9 +9,8 @@ namespace Conquest
     internal sealed class FrontierPlanner
     {
         private readonly double radius;
-        private readonly SphericalIndex<Installation> siteIndex;
-        private readonly List<Installation> nearby=new List<Installation>();
-        public FrontierPlanner(double planetRadius,SphericalIndex<Installation> siteIndex){radius=planetRadius;this.siteIndex=siteIndex;}
+        private readonly InstallationGeography geography;
+        public FrontierPlanner(double planetRadius,InstallationGeography geography){radius=planetRadius;this.geography=geography;}
         private double Distance(Vector3D a,Vector3D b)
         {return ForecastFrontier.Distance(a,b,radius);}
         private bool Available(CampaignState state,int index,ForecastFrontier target,string candidate,InfrastructureCapacity capacity,long reserve)
@@ -24,15 +23,17 @@ namespace Conquest
             var colony=state.Colonies[index];
             int newForts=0,supply=0;
             var definition=AssetCatalogue.Get(InstallationKind.FrontierFort);
-            foreach(var point in target.Points)
+            for(int i=0;i<target.Points.Length;i++)
             {
+                var point=target.Points[i];
+                for(int j=0;j<i;j++)if(Distance(point,target.Points[j])<CampaignRules.FortSpacing-.01)
+                {state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: frontier fort separation");return false;}
                 bool existing=false;
                 foreach(var old in colony.Holding.Points)if((old-point).LengthSquared()<1e-14){existing=true;break;}
                 if(!existing)
                 {
-                    siteIndex.Query(point,nearby);
-                    foreach(var a in nearby)if(a.OwnerId==colony.Id&&a.Kind==InstallationKind.FrontierFort&&!a.Retiring&&(a.Direction-point).LengthSquared()<1e-14){existing=true;break;}
-                    if(!existing&&nearby.Count>0){state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: occupied installation site");return false;}
+                    foreach(var a in colony.Assets)if(a.Kind==InstallationKind.FrontierFort&&!a.Retiring&&(a.Direction-point).LengthSquared()<1e-14){existing=true;break;}
+                    if(!existing&&!geography.Clear(InstallationKind.FrontierFort,point)){state.Decisions.Add(tag+" CANDIDATE "+candidate+" reject: installation separation");return false;}
                     if(!existing){newForts++;supply+=InfrastructureCapacity.SupplyDemand(colony,point,definition,1);}
                 }
             }
@@ -107,7 +108,7 @@ namespace Conquest
             for(int i=0;i<count;i++)
             for(int scale=0;scale<3;scale++)
             {
-                double step=CampaignRules.FrontierStep*c.Doctrine.ExpansionStep/(1<<scale);
+                double step=CampaignRules.FortSpacing+CampaignRules.FrontierStep*.5*c.Doctrine.ExpansionStep/(1<<scale);
                 var moved=(Vector3D[])old.Points.Clone();
                 moved[i]=ForecastFrontier.AtDistance(old.Centre,moved[i],Distance(old.Centre,moved[i])+step,radius);
                 var target=ForecastFrontier.Create(old.Centre,moved,radius,CampaignRules.MaxLink);

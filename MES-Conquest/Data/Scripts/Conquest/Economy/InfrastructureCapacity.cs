@@ -16,9 +16,9 @@ namespace Conquest
             {
                 var d=a.Definition;int l=a.ReservedLevel;
                 AdminUsed+=d.Admin*l;SupplyUsed+=a.SupplyPerTier*l;SecurityUsed+=d.Security*l;
-                ReservedUpkeep+=d.Upkeep*l;Counts[(int)a.Kind]++;ReservedLevels[(int)a.Kind]+=l;
+                ReservedUpkeep+=d.Upkeep*l+a.Garrison*500L;SupplyUsed+=(a.Garrison+7)/8;Counts[(int)a.Kind]++;ReservedLevels[(int)a.Kind]+=l;
                 if(a.Remaining>0){Projects++;WorkUsed++;}
-                if(a.Level>0)Upkeep+=d.Upkeep*a.Level;
+                if(a.Level>0)Upkeep+=d.Upkeep*a.Level+a.Garrison*500L;
                 if(!a.Operational)continue;
                 Operational++;Levels[(int)a.Kind]+=a.Integrity<50&&(a.Kind==InstallationKind.Refinery||a.Kind==InstallationKind.IndustrialComplex)?0:a.Level;
                 Admin+=d.AdminOutput*a.Level;Supply+=d.SupplyOutput*a.Level;Security+=d.SecurityOutput*a.Level;Work+=d.WorkOutput*a.Level;

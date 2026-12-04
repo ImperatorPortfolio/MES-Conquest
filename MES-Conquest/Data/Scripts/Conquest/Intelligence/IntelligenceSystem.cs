@@ -8,7 +8,7 @@ namespace Conquest
     {
         public const double Sensor=5000;
         private readonly double radius;
-        private struct Target {public long Id,Owner;public int Level;public string Name;public SightingKind Kind;public Vector3D Direction;}
+        private struct Target {public long Id,Owner;public int Level;public bool Command;public string Name;public SightingKind Kind;public Vector3D Direction;}
         private readonly SphericalIndex<Target> objects;
         private readonly SphericalIndex<int> cells;
         private readonly Vector3D[] centres=new Vector3D[FactionKnowledge.Width*FactionKnowledge.Height];
@@ -29,7 +29,7 @@ namespace Conquest
             foreach(var c in state.Colonies)
             {
                 owners.Add(c.Id,c);slots.Add(c.Slot,c);if(c.Defeated)continue;
-                foreach(var a in c.Assets)if(a.Operational)objects.Add(a.Direction,new Target{Id=a.Id,Owner=c.Id,Level=a.Level,Name=a.Definition.Name,Kind=SightingKind.Installation,Direction=a.Direction});
+                foreach(var a in c.Assets)if(a.Operational)objects.Add(a.Direction,new Target{Id=a.Id,Owner=c.Id,Level=a.Level,Command=a.Id==c.CapitalId,Name=a.Definition.Name,Kind=SightingKind.Installation,Direction=a.Direction});
                 foreach(var f in c.Forces)if(f.Order!=FormationOrder.Training&&f.Order!=FormationOrder.Destroyed)
                 {
                     var d=f.Position(state.Hour,radius);objects.Add(d,new Target{Id=f.Id,Owner=c.Id,Level=f.Strength,Name="Formation",Kind=SightingKind.Formation,Direction=d});
@@ -61,7 +61,7 @@ namespace Conquest
             foreach(var target in hits)if(target.Owner!=observer.Id)
             {
                 var other=owners[target.Owner];
-                ObserveObject(state,observer,other,target.Id,target.Name,target.Kind,target.Level,target.Direction,unit);
+                ObserveObject(state,observer,other,target.Id,target.Name,target.Kind,target.Level,target.Direction,unit,target.Command);
                 if(!scoutObserver&&target.Kind==SightingKind.Scout&&observer.Holding.Contains(target.Direction))
                     DiplomacySystem.ReportIncursion(state,observer,other,target.Id,target.Direction,true);
                 if(scoutObserver&&target.Kind!=SightingKind.Scout&&other.Holding.Contains(direction)&&DiplomacySystem.ReportIncursion(state,other,observer,unit,direction,target.Kind==SightingKind.Formation))
@@ -75,21 +75,21 @@ namespace Conquest
             state.Record(CampaignEventKind.ContactDiscovered,observer,owner,sight:sight);
             return true;
         }
-        private void ObserveObject(CampaignState state,CampaignColony observer,CampaignColony owner,long id,string name,SightingKind kind,int level,Vector3D position,long unit)
+        private void ObserveObject(CampaignState state,CampaignColony observer,CampaignColony owner,long id,string name,SightingKind kind,int level,Vector3D position,long unit,bool command=false)
         {
             var previous=observer.Knowledge.Find(id);
-            bool changed=previous==null||previous.OwnerId!=owner.Id||previous.Level!=level||(previous.Direction-position).LengthSquared()>1e-12;
+            bool changed=previous==null||previous.OwnerId!=owner.Id||previous.Level!=level||previous.Command!=command||(previous.Direction-position).LengthSquared()>1e-12;
             // Static refreshes are sampled at six-hour granularity; new/changed
             // observations are immediate. Retired objects remain last-known only.
             if(!changed&&state.Hour-previous.Hour<6)return;
-            var sight=new Sighting(id,owner.Id,owner.Slot,owner.Tag,previous==null?name+" "+id:previous.Name,kind,level,position,state.Hour);
+            var sight=new Sighting(id,owner.Id,owner.Slot,owner.Tag,previous==null?name+" "+id:previous.Name,kind,level,position,state.Hour,command);
             observer.Knowledge.Put(sight);
             if(previous==null)
             {
                 Discover(state,observer,owner,position,sight);
                 state.Record(CampaignEventKind.ObjectDiscovered,observer,owner,sight:sight);
             }
-            if(changed)state.Decisions.Add(observer.Tag+" OBSERVATION unit="+unit+" target="+owner.Tag+" object="+id+" kind="+kind+" levelOrStrength="+level+" direction="+CampaignRules.Number(position.X)+","+CampaignRules.Number(position.Y)+","+CampaignRules.Number(position.Z));
+            if(changed)state.Decisions.Add(observer.Tag+" OBSERVATION unit="+unit+" target="+owner.Tag+" object="+id+" kind="+kind+" levelOrStrength="+level+" command="+command+" direction="+CampaignRules.Number(position.X)+","+CampaignRules.Number(position.Y)+","+CampaignRules.Number(position.Z));
             // The latest recorded contact position is observed, never read from a
             // foreign HQ. Prefer an actual installation over an observed moving unit.
             if(kind==SightingKind.Installation)for(int i=0;i<observer.Contacts.Count;i++)if(observer.Contacts[i].FactionId==owner.Id)

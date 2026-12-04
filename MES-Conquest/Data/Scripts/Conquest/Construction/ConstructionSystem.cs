@@ -10,11 +10,11 @@ namespace Conquest
         private readonly double radius;
         private readonly Vector3D origin;
         private readonly FrontierPlanner frontier;
-        private readonly SphericalIndex<Installation> siteIndex;
-        private readonly List<Installation> nearby=new List<Installation>();
-        public ConstructionSystem(double radius,Vector3D origin){this.radius=radius;this.origin=origin;siteIndex=new SphericalIndex<Installation>(radius,1200);frontier=new FrontierPlanner(radius,siteIndex);}
+        private readonly InstallationGeography geography;
+        private long firstNewId;
+        public ConstructionSystem(double radius,Vector3D origin){this.radius=radius;this.origin=origin;geography=new InstallationGeography(radius);frontier=new FrontierPlanner(radius,geography);}
         public void BeginPlanning(CampaignState s)
-        {siteIndex.Clear();foreach(var c in s.Colonies)foreach(var a in c.Assets)siteIndex.Add(a.Direction,a);}
+        {firstNewId=s.NextAssetId;geography.Rebuild(s);}
         public void Advance(CampaignState state,CampaignColony c)
         {
             if(c.Defeated)return;
@@ -54,7 +54,7 @@ namespace Conquest
                 {
                     // Retain valuable upgraded interior forts rather than destroy them.
                     bool assigned=false;foreach(var f in c.Forces)if(f.TargetId==a.Id||f.HomeId==a.Id){assigned=true;break;}
-                    if(!assigned&&a.Level==1&&a.Remaining==0&&!BattleSystem.UnderSiege(state,a.Id))
+                    if(!assigned&&a.Garrison==0&&a.Level==1&&a.Remaining==0&&!BattleSystem.UnderSiege(state,a.Id))
                     {
                         var available=new InfrastructureCapacity(c);
                         if(available.SecurityUsed<=available.Security-a.Definition.SecurityOutput*a.Level&&available.WorkUsed<available.Work)c.Assets[i]=a.Retire();
@@ -69,7 +69,7 @@ namespace Conquest
             foreach(var a in c.Assets)if(a.Kind==InstallationKind.FrontierFort&&!a.Retiring&&Same(a.Direction,p)&&(!operational||a.Operational))return a;
             return null;
         }
-        private bool Site(CampaignColony c,out Vector3D p)
+        private bool Site(CampaignColony c,InstallationKind kind,out Vector3D p)
         {
             // Deterministic rotating spiral; finite work per proposal, not a category limit.
             for(int i=0;i<96;i++)
@@ -78,7 +78,7 @@ namespace Conquest
                 double angle=c.Doctrine.Bearing+k*2.399963229728653;
                 double fraction=((k%97)+.5)/97;
                 p=ForecastFrontier.AtDistance(c.Centre,c.U*Math.Cos(angle)+c.V*Math.Sin(angle),Math.Sqrt(fraction)*c.Holding.Radius*.96,radius);
-                if(c.Holding.Contains(p)){siteIndex.Query(p,nearby);if(nearby.Count==0)return true;}
+                if(c.Holding.Contains(p)&&geography.Clear(kind,p))return true;
             }
             p=Vector3D.Zero;return false;
         }
@@ -87,7 +87,7 @@ namespace Conquest
             long id=state.NextAssetId++;
             var a=new Installation(id,c.Id,d.Kind,p,origin+p*radius,0,1,d.Hours,d.Cost,InfrastructureCapacity.SupplyDemand(c,p,d,1));
             TreasuryLedger.Post(state,c,CampaignTransactionKind.InstallationConstruction,-d.Cost,id);
-            c.Assets.Add(a);siteIndex.Add(a.Direction,a);state.Record(CampaignEventKind.InstallationOrdered,c,amount:d.Cost,asset:a);
+            c.Assets.Add(a);geography.Add(a);state.Record(CampaignEventKind.InstallationOrdered,c,amount:d.Cost,asset:a);
         }
         private double Preference(CampaignColony c,InstallationKind kind)
         {
@@ -104,7 +104,10 @@ namespace Conquest
             double score=0;
             switch(d.Kind)
             {
-                case InstallationKind.Mine:score=90.0/(1+reserved*.35);break;
+                case InstallationKind.Mine:
+                    // Interim demand curve until actual surveyed reserves and production are authoritative.
+                    int demand=Math.Max(c.Doctrine.EconomyFirst,2+(int)Math.Ceiling(c.Holding.Area/100));
+                    score=reserved<demand?90.0/(1+reserved*.35):0;break;
                 case InstallationKind.Refinery:score=cap.MineLevels/2>reserved?105.0/(1+reserved*.2):0;break;
                 case InstallationKind.IndustrialComplex:score= Math.Min(cap.MineLevels/2,cap.RefineryLevels)/2>reserved?125.0/(1+reserved*.2):0;break;
                 case InstallationKind.Headquarters:score=150*Math.Max((double)cap.AdminUsed/Math.Max(1,cap.Admin),(double)cap.WorkUsed/Math.Max(1,cap.Work))-75; if(reserved>levels)score=0;break;
@@ -131,16 +134,20 @@ namespace Conquest
             // Reserve frontier first once the faction has its doctrine-specific economic foundation.
             if(!c.Holding.IsEmpty&&cap.MineLevels>=c.Doctrine.EconomyFirst)PlanFrontier(state,index,cap,reserve);
             cap=new InfrastructureCapacity(c);
-            Vector3D site;bool hasSite=Site(c,out site);
+            Vector3D site=Vector3D.Zero;
             int formationDemand=ForceSystem.Demand(state,index);
             Installation upgrade=null;InstallationDefinition build=null;double best=0;
             foreach(var d in AssetCatalogue.Entries)
             {
                 if(d.Kind==InstallationKind.FrontierFort)continue;
                 double score=Value(c,cap,d,0,formationDemand);
-                string reject=score<=0?"no marginal benefit":!hasSite?"no available site":cap.Reject(c,d,InfrastructureCapacity.SupplyDemand(c,site,d,1),1,1,d.Cost,reserve);
+                Vector3D candidate=Vector3D.Zero;
+                string reject=score<=0?"no marginal benefit":cap.Reject(c,d,d.Supply,1,1,d.Cost,reserve);
+                if(reject==null&&score<=best)reject="lower utility than available project";
+                if(reject==null&&!Site(c,d.Kind,out candidate))reject="no separated site within holding";
+                if(reject==null)reject=cap.Reject(c,d,InfrastructureCapacity.SupplyDemand(c,candidate,d,1),1,1,d.Cost,reserve);
                 state.Decisions.Add(c.Tag+" BUILD "+d.Kind+" score="+CampaignRules.Number(score)+" "+(reject??"eligible"));
-                if(reject==null&&score>best){best=score;build=d;upgrade=null;}
+                if(reject==null&&score>best){best=score;build=d;upgrade=null;site=candidate;}
             }
             var upgradeScores=new double[AssetCatalogue.Entries.Length,4];
             var scoreKnown=new bool[AssetCatalogue.Entries.Length,4];
@@ -148,7 +155,7 @@ namespace Conquest
             var groups=new Dictionary<string,StringBuilder>();var order=new List<string>();
             foreach(var a in c.Assets)
             {
-                if(!a.Operational||a.Remaining>0||a.Level>=4||a.Integrity<100||BattleSystem.UnderSiege(state,a.Id))continue;
+                if(!a.Operational||a.Remaining>0||a.Level>=4||a.Integrity<100||BattleSystem.UnderSiege(state,a.Id)||a.Kind==InstallationKind.Headquarters&&a.Id!=c.CapitalId&&a.Level>=2)continue;
                 int kind=(int)a.Kind,level=a.Level;
                 if(!scoreKnown[kind,level]){upgradeScores[kind,level]=Value(c,cap,a.Definition,level,formationDemand);scoreKnown[kind,level]=true;}
                 double score=upgradeScores[kind,level];
@@ -235,12 +242,14 @@ namespace Conquest
                 }
                 foreach(var a in c.Assets)
                 {
-                    if(!ids.Add(a.Id)||a.OwnerId!=c.Id||a.Level<0||a.Level>4||a.TargetLevel<1||a.TargetLevel>4||a.Remaining<0||a.Id>=state.NextAssetId||a.TargetLevel<a.Level||a.Level==0&&a.Remaining==0||a.Integrity<0||a.Integrity>100)
+                    if(!ids.Add(a.Id)||a.OwnerId!=c.Id||a.Level<0||a.Level>4||a.TargetLevel<1||a.TargetLevel>4||a.Remaining<0||a.Id>=state.NextAssetId||a.TargetLevel<a.Level||a.Level==0&&a.Remaining==0||a.Integrity<0||a.Integrity>100||a.Garrison<0)
                         throw new InvalidOperationException("Invalid installation "+a.Id);
+                    if(a.Id>=firstNewId&&!geography.Clear(a.Kind,a.Direction,a.Id))throw new InvalidOperationException("Installation separation violated: "+a.Id);
                     // Captured or isolated installations may be outside jurisdiction.
                 }
                 // Capacity deficits are legitimate consequences of conquest. All new
                 // reservations still pass existing affordability/capacity gates.
+                if(!c.Defeated&&!c.Assets.Exists(a=>a.Id==c.CapitalId&&a.Kind==InstallationKind.Headquarters&&a.Operational))throw new InvalidOperationException("Missing command headquarters");
                 if(c.Defeated&&(!c.Holding.IsEmpty||c.PendingHolding!=null))throw new InvalidOperationException("Defeated faction holds territory");
                 foreach(var p in c.Holding.Points)if(FindFort(c,p,true)==null)throw new InvalidOperationException("Uncommissioned frontier");
                 if(c.PendingHolding!=null)foreach(var p in c.PendingHolding.Points)if(FindFort(c,p,false)==null)throw new InvalidOperationException("Unreserved frontier");

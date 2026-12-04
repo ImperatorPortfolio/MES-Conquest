@@ -111,6 +111,17 @@ namespace Conquest
         {return Math.Max(1,(int)Math.Ceiling(ForecastFrontier.Distance(from,to,radius)/MilitaryFormation.Speed-1e-10));}
         public static bool Reachable(MilitaryFormation f,Vector3D position,double radius)
         {return 2*TravelHours(f.Home,position,radius)+2<=MilitaryFormation.Endurance;}
+        // Shared objective policy: only observed command status and installation type.
+        public static double ObjectiveValue(Sighting sight)
+        {
+            if(sight.Command)return 200;
+            if(sight.Name.StartsWith("Military Base",StringComparison.Ordinal))return 105;
+            if(sight.Name.StartsWith("Frontier Fort",StringComparison.Ordinal))return 75;
+            if(sight.Name.StartsWith("Logistics Depot",StringComparison.Ordinal))return 60;
+            if(sight.Name.StartsWith("Headquarters",StringComparison.Ordinal))return 65;
+            if(sight.Name.StartsWith("Industrial Complex",StringComparison.Ordinal))return 50;
+            return 35;
+        }
         private static bool Military(CampaignColony c){return c.Doctrine.Name=="Raider"||c.Doctrine.Name=="Security";}
         private sealed class Assessment
         {
@@ -158,7 +169,7 @@ namespace Conquest
                     if(distance<bestDistance&&RouteAllowed(s,actor,j,home.Value,sight.Direction))bestDistance=distance;
                 }
                 if(double.IsInfinity(bestDistance))continue;
-                double value=(sight.Name.StartsWith("Mining",StringComparison.Ordinal)||sight.Name.StartsWith("Refinery",StringComparison.Ordinal)?40:25)+5*sight.Level-bestDistance/3000;
+                double value=ObjectiveValue(sight)+5*sight.Level-bestDistance/3000;
                 var a=results[j];
                 if(a.Objective==null||value>a.Score||value==a.Score&&sight.Id<a.Objective.Id){a.Objective=sight;a.Score=value;}
             }
@@ -237,7 +248,7 @@ namespace Conquest
             bool raider=c.Doctrine.Name=="Raider"&&s.Relations[i,j]<0;
             if(pressure<24&&!raider)return 0;
             // Do not open an additional front without proportionate available force.
-            if(fronts>0&&a.Strength<(fronts+1)*(Military(c)?36:24))return 0;
+            if(fronts>0&&a.Strength<(fronts+1)*(Military(c)?72:48))return 0;
             double score=pressure+(raider?30:0)+a.Score-25*fronts;
             s.Decisions.Add(c.Tag+" WAR candidate="+other.Tag+" objective="+a.Objective.Id+" pressure="+pressure+" strength="+a.Strength+" score="+CampaignRules.Number(score));
             return score>35?score:0;

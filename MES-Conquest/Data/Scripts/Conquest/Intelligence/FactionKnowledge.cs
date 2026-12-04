@@ -12,10 +12,11 @@ namespace Conquest
         public readonly int Slot,Hour,Level;
         public readonly string Tag,Name;
         public readonly SightingKind Kind;
+        public readonly bool Command;
         public bool Mobile {get{return Kind!=SightingKind.Installation;}}
         public readonly Vector3D Direction;
-        public Sighting(long id,long owner,int slot,string tag,string name,SightingKind kind,int level,Vector3D direction,int hour)
-        {Id=id;OwnerId=owner;Slot=slot;Tag=tag;Name=name;Kind=kind;Level=level;Direction=direction;Hour=hour;}
+        public Sighting(long id,long owner,int slot,string tag,string name,SightingKind kind,int level,Vector3D direction,int hour,bool command=false)
+        {Command=command;Id=id;OwnerId=owner;Slot=slot;Tag=tag;Name=name;Kind=kind;Level=level;Direction=direction;Hour=hour;}
     }
     // Sharded copy-on-write memory. Unmodified rows and object shards are shared
     // with history; only this new snapshot can replace its pages.

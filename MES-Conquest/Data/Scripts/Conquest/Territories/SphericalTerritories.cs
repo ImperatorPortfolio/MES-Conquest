@@ -122,7 +122,7 @@ namespace Conquest
             if(starter)
             {
                 // Initial survey domains merely distribute colonies; they are not ownership.
-                double limit=Math.Cos(2*angle+marginRadians);
+                double limit=Math.Cos(Math.Min(Math.PI,Math.Max(2*angle,CampaignRules.HeadquartersSpacing*angle/CampaignData.StarterRadius)+marginRadians));
                 for(int j=0;j<records.Count;j++)
                     if(j!=index&&records[j].HasHeadquarters&&Vector3D.Dot(d,Centre(j))>limit)return false;
             }

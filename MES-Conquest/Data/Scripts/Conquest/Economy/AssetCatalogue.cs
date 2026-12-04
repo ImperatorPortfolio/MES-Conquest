@@ -24,7 +24,7 @@ namespace Conquest
             new InstallationDefinition(InstallationKind.Mine,"Mining Outpost","M",250000,100000,10000,2,1,1,1,0,0,0,0),
             new InstallationDefinition(InstallationKind.Refinery,"Refinery","R",500000,200000,25000,3,2,2,1,0,0,0,0),
             new InstallationDefinition(InstallationKind.TradingStation,"Trading Station","T",750000,0,20000,3,2,2,1,0,0,0,0),
-            new InstallationDefinition(InstallationKind.IndustrialComplex,"Industrial Complex","I",1500000,600000,70000,5,3,3,2,0,0,0,3),
+            new InstallationDefinition(InstallationKind.IndustrialComplex,"Industrial Complex","I",1500000,600000,70000,5,3,3,2,8,0,0,3),
             new InstallationDefinition(InstallationKind.MilitaryBase,"Military Base","B",400000,0,20000,3,2,2,0,0,0,12,0),
             new InstallationDefinition(InstallationKind.Shipyard,"Shipyard","Y",2000000,0,60000,6,3,4,2,0,0,0,0),
             new InstallationDefinition(InstallationKind.LogisticsDepot,"Logistics Depot","L",300000,0,12000,2,1,0,1,0,16,0,0)

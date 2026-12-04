@@ -14,7 +14,7 @@ namespace Conquest
         public long Paid;
         public FormationOrder Order;
         public Vector3D Home,From,To;
-        public const int Endurance=12;
+        public const int Endurance=18;
         public const double Speed=12000;
         public string Name {get{return "Formation "+Id;}}
         public int Admin {get{return 2;}}
@@ -247,15 +247,15 @@ namespace Conquest
             {
                 int power;committedAttack.TryGetValue(sight.Id,out power);
                 int required=2*DiplomacySystem.TravelHours(f.Home,sight.Direction,radius)+BattleSystem.MinimumEngagement+BattleSystem.OccupationHours;
-                int desired=32+sight.Level*12;
+                int desired=(sight.Command?100:sight.Name.StartsWith("Military Base",StringComparison.Ordinal)?64:32)+sight.Level*12;
                 // Our own active siege supplies actual observed resistance.
                 int bi;if(state.ActiveBattles.TryGetValue(sight.Id,out bi)&&state.Battles[bi].Attacker==c.Id)desired=Math.Max(desired,2*state.Battles[bi].DefenseStrength);
                 if(power>=desired||required>MilitaryFormation.Endurance)continue;
                 int j=DiplomacySystem.Index(state,sight.OwnerId);
                 double d=ForecastFrontier.Distance(f.Home,sight.Direction,radius);
                 var war=state.Wars[(int)state.WarIds[index,j]-1];
-                if(war.ObjectiveSecuredHour>0&&war.Attacker==c.Id)continue;
-                double value=50+sight.Level*5-d/2000-(sight.Id==f.LastTargetId?15:0)+(war.ObjectiveId==sight.Id?20:0)+(power>0?25:0);
+                if(war.ObjectiveSecuredHour>0&&war.Attacker==c.Id&&c.Doctrine.Name!="Raider")continue;
+                double value=DiplomacySystem.ObjectiveValue(sight)+sight.Level*5-d/3000-(sight.Id==f.LastTargetId?25:0)+(war.ObjectiveId==sight.Id?20:0)+(power>0?35:0);
                 if((best==null||value>score||value==score&&sight.Id<best.Id)&&diplomacy.RouteAllowed(state,index,j,f.Home,sight.Direction)){best=sight;score=value;enemy=j;}
             }
             if(best==null)return false;
