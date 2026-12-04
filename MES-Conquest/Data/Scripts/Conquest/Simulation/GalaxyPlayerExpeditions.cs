@@ -54,6 +54,21 @@ namespace Conquest
             }
             if(action=="recover")
             {
+                if(troops)
+                {
+                    IMyCubeGrid jackal;
+                    long squad=physicalAssets.LineOperationForVoyage(copy,id);
+                    if(squad<=0||!physicalAssets.TryCargoCarrier(order.Carrier,order,out jackal))
+                    {say("No original Jackal troop manifest could be recovered.");return;}
+                    Vector3D post;int sector;
+                    string result=physicalAssets.ReturnLineTroops(copy,squad,id,jackal,out post,out sector);
+                    if(result!=null){say(result);return;}
+                    if(!GalaxyExpeditions.RestoreLineOrigin(copy,owner,id,squad,post,sector))
+                    {say("The squad is not yet posted to a supplied origin sector. Its recovery manifest is preserved.");return;}
+                    CommitRecon(copy);
+                    physicalAssets.FinishLineOriginReturn(squad,id);
+                    say("The same squad has returned to your origin sector. Voyage closed without a refund.");return;
+                }
                 string failure=GalaxyExpeditions.RecoverGridCargo(copy,owner,id,(carrier,cargo)=>
                     physicalAssets.GridCargoRecovered(copy,order,carrier,cargo));
                 if(failure!=null){say(failure);return;}

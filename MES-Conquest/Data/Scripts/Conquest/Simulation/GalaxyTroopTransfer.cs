@@ -21,6 +21,7 @@ namespace Conquest
     {
         public long Operation,Voyage,Carrier,Staging,Faction,Destination;
         public int Phase;
+        public bool OriginReturn;
         public Vector3D Landing;
         public List<GalaxyLineSeatBinding> Seats=new List<GalaxyLineSeatBinding>();
     }
@@ -89,7 +90,8 @@ namespace Conquest
             if(manifest==null)return false;
             // A save between strategic completion and physical unlock is recoverable.
             if(manifest.Phase!=LineUnloaded)return true;
-            ReleaseLineTransport(manifest.Operation,manifest.Voyage);
+            if(manifest.OriginReturn)FinishLineOriginReturn(manifest.Operation,manifest.Voyage);
+            else ReleaseLineTransport(manifest.Operation,manifest.Voyage);
             return LineManifest(s,opId)!=null;
         }
 
@@ -360,7 +362,7 @@ namespace Conquest
                 return "The exact Jackal must be stationary and fully landed at the confirmed destination.";
             var manifest=LineManifest(s,operationId);
             if(manifest==null||manifest.Voyage!=voyageId||manifest.Carrier!=carrier.EntityId||
-                manifest.Faction!=rec.Faction||manifest.Destination!=destination.Id||manifest.Phase<LineBoarded||
+                manifest.Faction!=rec.Faction||manifest.Destination!=destination.Id||manifest.OriginReturn||manifest.Phase<LineBoarded||
                 Grid(rec)!=null||string.IsNullOrEmpty(rec.Snapshot))
                 return "The original staging and passenger manifest needs recovery.";
             if(manifest.Phase==LineUnloaded)return null;
@@ -398,7 +400,7 @@ namespace Conquest
             var s=runtime.State;
             if(s==null)return;
             var manifest=LineManifest(s,operationId);
-            if(manifest==null||manifest.Voyage!=voyageId||manifest.Phase!=LineUnloaded)return;
+            if(manifest==null||manifest.Voyage!=voyageId||manifest.OriginReturn||manifest.Phase!=LineUnloaded)return;
             var op=s.Operations.Find(x=>x.Id==operationId);
             var route=s.Expeditions.Find(x=>x.Id==voyageId);
             if(op==null||op.World!=manifest.Destination||route==null||GalaxyExpeditions.Open(route)||

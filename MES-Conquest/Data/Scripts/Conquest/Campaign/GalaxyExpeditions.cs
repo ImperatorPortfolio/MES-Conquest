@@ -101,6 +101,22 @@ namespace Conquest
             route.Stage=Lost;route.Finished=s.Turn;route.Cargo.Clear();
             return null;
         }
+        internal static bool RestoreLineOrigin(GalaxyCampaignSave s,int owner,long id,long troop,Vector3D point,int cell)
+        {
+            var route=s.Expeditions.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==Dropship&&Open(x));
+            if(route==null||!Owner(s,owner)||route.Cargo.Count!=0&&!route.Cargo.Contains(troop))return false;
+            var w=GalaxyCampaignRules.Find(s,route.Origin);
+            var team=s.Operations.Find(x=>x.Id==troop&&x.World==route.Origin&&x.Owner==owner&&x.Kind==GalaxyOperations.Troops&&
+                !GalaxyOperations.FixedDetachment(x));
+            if(w==null||team==null||cell<0||cell>=w.Control.Length||w.Control[cell]!=owner||
+                !GalaxyFronts.Supplied(s,owner,w,cell))return false;
+            var offset=point-w.Centre;
+            if(offset.LengthSquared()<1||TerritorialControl.Region(Vector3D.Normalize(offset))!=cell)return false;
+            team.Home=cell;team.MobileHome=Vector3D.Normalize(offset);team.Target=-1;
+            team.Returning=false;team.ResponseSite=0;team.ResponseDirection=Vector3D.Zero;
+            route.Cargo.Clear();route.Stage=Lost;route.Finished=s.Turn;return true;
+        }
+
         internal static bool HoldsCargo(GalaxyCampaignSave s,long id)
         {return s.Expeditions!=null&&s.Expeditions.Exists(r=>Carried(r)&&r.Cargo.Contains(id));}
         internal static string Status(GalaxyExpedition route)
