@@ -6,6 +6,9 @@ namespace Conquest
 {
     internal sealed partial class GalaxyCampaignRuntime
     {
+        private static string VoyageClass(int kind)
+        {return kind==GalaxyExpeditions.Lander?"Colony lander":kind==GalaxyExpeditions.Dropship?"Troop dropship":"Grid carrier";}
+
         private void VoyageChat(string[] args)
         {
             int owner=ReconOwner();
@@ -18,10 +21,10 @@ namespace Conquest
                 {
                     if(route.Owner!=owner||!GalaxyExpeditions.Open(route))continue;
                     var destination=GalaxyCampaignRules.Find(State,route.Destination);
-                    say("Expedition #"+route.Id+" / "+(route.Kind==GalaxyExpeditions.Lander?"Colony lander":"Grid carrier")+" / "+destination.Name+" sector "+(route.DestinationCell+1)+
+                    say("Expedition #"+route.Id+" / "+VoyageClass(route.Kind)+" / "+destination.Name+" sector "+(route.DestinationCell+1)+
                         " / "+GalaxyExpeditions.Status(route));count++;
                 }
-                if(count==0)say("No active expedition. /cq voyage order LAUNCH-SITE-ID [LANDER|CARRIER] PLANET SECTOR");
+                if(count==0)say("No active expedition. /cq voyage order LAUNCH-SITE-ID [LANDER|DROPSHIP|CARRIER] PLANET SECTOR");
                 return;
             }
             if(action=="order")
@@ -29,12 +32,12 @@ namespace Conquest
                 OrderPlayerVoyage(args,owner);return;
             }
             long id;
-            if(args.Length<4||args.Length>5||!long.TryParse(args[3],out id)||args.Length==5&&action!="depart")
-            {say("/cq voyage list | commission ID | depart ID | land ID | complete ID | abandon ID");return;}
+            if(args.Length<4||args.Length>5||!long.TryParse(args[3],out id)||args.Length==5&&action!="depart"&&action!="board")
+            {say("/cq voyage list | commission ID | board ID SQUAD-ID | depart ID | land ID | complete ID | abandon ID");return;}
             var copy=GalaxyCampaignRules.Copy(State);
-            var order=copy.Expeditions.Find(x=>x.Id==id&&x.Owner==owner&&(x.Kind==GalaxyExpeditions.Lander||x.Kind==GalaxyExpeditions.GridCarrier));
+            var order=copy.Expeditions.Find(x=>x.Id==id&&x.Owner==owner&&(x.Kind==GalaxyExpeditions.Lander||x.Kind==GalaxyExpeditions.GridCarrier||x.Kind==GalaxyExpeditions.Dropship));
             if(order==null){say("No supported voyage with that ID belongs to your faction.");return;}
-            bool colony=order.Kind==GalaxyExpeditions.Lander;
+            bool colony=order.Kind==GalaxyExpeditions.Lander,troops=order.Kind==GalaxyExpeditions.Dropship;
             if(action=="abandon")
             {
                 if(!GalaxyExpeditions.AbandonBeforeCargo(copy,owner,id)){say("No active voyage without embarked cargo to abandon.");return;}
@@ -57,7 +60,25 @@ namespace Conquest
                 {say("The ship has not been commissioned. Return to the launch complex.");return;}
                 CommitRecon(copy);
                 say(colony?"Colony lander #"+id+" ready. Board it, clear the site, then /cq voyage depart "+id+".":
-                    "Atlas carrier #"+id+" ready. Dock the funded grid to its payload clamp, board, clear the launch site, then /cq voyage depart "+id+" ASSET-ID.");return;
+                    troops?"Jackal dropship #"+id+" ready. Gather the paid line squad nearby, then /cq voyage board "+id+" SQUAD-ID.":
+                    "Atlas carrier #"+id+" ready. Dock the funded grid to its clamp, board, clear the launch site, then /cq voyage depart "+id+" ASSET-ID.");return;
+            }
+            if(action=="board")
+            {
+                long troopId;
+                if(!troops||args.Length!=5||!long.TryParse(args[4],out troopId)||troopId<=0)
+                {say("Use /cq voyage board DROPSHIP-ID SQUAD-ID with a paid line squad.");return;}
+                string detail=null;
+                string failure=GalaxyExpeditions.Board(copy,owner,id,troopId,(carrier,cargo)=>
+                {
+                    IMyCubeGrid grid;
+                    if(!physicalAssets.TryCargoCarrier(carrier,order,out grid))return false;
+                    detail=physicalAssets.LoadLineTroops(copy,cargo,id,grid);
+                    return detail==null;
+                });
+                if(failure!=null){say(detail??failure);return;}
+                CommitRecon(copy);
+                say("The original squad is seated. Clear the launch site and /cq voyage depart "+id+" "+troopId+".");return;
             }
             if(action=="depart")
             {
@@ -67,6 +88,12 @@ namespace Conquest
                 string failure=GalaxyExpeditions.Launch(copy,owner,id,cargoId,(carrier,cargo)=>
                 {
                     if(colony)return cargo==0&&physicalAssets.ColonyDeparted(copy,order,carrier);
+                    if(troops)
+                    {
+                        IMyCubeGrid drop;
+                        return physicalAssets.TryCargoCarrier(carrier,order,out drop)&&
+                            physicalAssets.LineTroopsStillAboard(copy,cargo,id,drop)&&physicalAssets.CargoDeparted(copy,order,carrier);
+                    }
                     long payload;
                     return physicalAssets.GridCargoAttached(copy,order,carrier,cargo,out payload)&&
                         physicalAssets.CargoDeparted(copy,order,carrier,payload);
@@ -89,18 +116,31 @@ namespace Conquest
                     {say(GalaxyExpeditions.Status(order));return;}
                     CommitRecon(copy);
                     say(colony?"Landing recorded. Establish a powered AI Core near the lander, then /cq voyage complete "+id+".":
+                        troops?"Landing recorded. Use /cq voyage complete "+id+" to deploy the same squad.":
                         "Landing recorded. Release the docked grid within 200 m, then /cq voyage complete "+id+".");return;
                 }
+                long transferred=0;string detail=null;
                 if(!GalaxyExpeditions.Complete(copy,id,position,(carrier,cargo,world,cell)=>
-                    carrier==order.Carrier&&world==order.Destination&&cell==order.DestinationCell&&
-                    (colony?cargo==0:physicalAssets.GridCargoReleased(copy,order,carrier,cargo,world,cell))))
-                {say(colony?"A powered faction Core within 1 km of this lander is required. Check territory ownership and HQ spacing.":
-                    "Release the original grid near this carrier and a supplied destination installation.");return;}
+                {
+                    if(carrier!=order.Carrier||world!=order.Destination||cell!=order.DestinationCell)return false;
+                    if(colony)return cargo==0;
+                    if(!troops)return physicalAssets.GridCargoReleased(copy,order,carrier,cargo,world,cell);
+                    IMyCubeGrid drop;
+                    if(!physicalAssets.TryCargoCarrier(carrier,order,out drop))return false;
+                    detail=physicalAssets.UnloadLineTroops(copy,cargo,id,drop,GalaxyCampaignRules.Find(copy,world),position);
+                    if(detail!=null)return false;
+                    transferred=cargo;return true;
+                }))
+                {say(detail??(colony?"A powered faction Core within 1 km of this lander is required. Check ownership and HQ spacing.":
+                    troops?"A verified landing and the registered squad are required at a supplied friendly installation.":
+                    "Release the original grid near this carrier and a supplied destination installation."));return;}
                 CommitRecon(copy);
+                if(transferred!=0)physicalAssets.ReleaseLineTransport(transferred,id);
                 say(colony?"Colony established. The regional HQ is now on the map.":
+                    troops?"Squad delivered. The same squad is now posted to the destination sector.":
                     "Grid delivered. The same unit is now posted to the destination sector.");return;
             }
-            say("/cq voyage list | commission ID | depart ID | land ID | complete ID | abandon ID");
+            say("/cq voyage list | commission ID | board ID SQUAD-ID | depart ID | land ID | complete ID | abandon ID");
         }
 
         private void OrderPlayerVoyage(string[] args,int owner)
@@ -108,7 +148,7 @@ namespace Conquest
             long siteId;int sector;
             if(args.Length<6||!long.TryParse(args[3],out siteId)||
                 !int.TryParse(args[args.Length-1],out sector)||sector<1||sector>TerritorialControl.Count)
-            {say("Use /cq voyage order LAUNCH-SITE-ID [LANDER|CARRIER] PLANET SECTOR.");return;}
+            {say("Use /cq voyage order LAUNCH-SITE-ID [LANDER|DROPSHIP|CARRIER] PLANET SECTOR.");return;}
             if(GalaxyExpeditions.PlayerVoyageActive(State,owner))
             {say("Complete your current expedition before ordering another.");return;}
             var site=State.Operations.Find(x=>x.Id==siteId&&x.Owner==owner&&x.Kind==(int)InstallationKind.OrbitalPort);
@@ -119,6 +159,8 @@ namespace Conquest
             int role=GalaxyExpeditions.Lander,planetStart=4;
             if(args[4].Equals("CARRIER",StringComparison.OrdinalIgnoreCase))
             {role=GalaxyExpeditions.GridCarrier;planetStart++;}
+            else if(args[4].Equals("DROPSHIP",StringComparison.OrdinalIgnoreCase))
+            {role=GalaxyExpeditions.Dropship;planetStart++;}
             else if(args[4].Equals("LANDER",StringComparison.OrdinalIgnoreCase))planetStart++;
             if(args.Length-planetStart<2){say("Choose a destination planet and sector.");return;}
             string name=string.Join(" ",args,planetStart,args.Length-planetStart-1);
@@ -133,7 +175,7 @@ namespace Conquest
                     GalaxyPhysicalAssets.CargoCarrierAvailable(role)),out order);
             if(failure!=null){say(failure+" No credits charged.");return;}
             CommitRecon(copy);
-            say((role==GalaxyExpeditions.Lander?"Colony lander #":"Grid carrier #")+order.Id+
+            say(VoyageClass(role)+" #"+order.Id+
                 " queued at your launch complex. Check /cq voyage list.");
         }
     }

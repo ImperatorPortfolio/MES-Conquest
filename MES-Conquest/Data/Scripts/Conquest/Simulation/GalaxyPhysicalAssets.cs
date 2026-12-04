@@ -357,7 +357,7 @@ namespace Conquest
                 GalaxyOperation op;operations.TryGetValue(r.Operation,out op);
                 // The native carrier owns the linked cargo's movement until
                 // physical unloading; never start its own autopilot or archive it.
-                if(op!=null&&GalaxyExpeditions.HoldsCargo(s,op.Id))continue;
+                if(HasLineTransport(r.Operation)||op!=null&&GalaxyExpeditions.HoldsCargo(s,op.Id))continue;
                 if(r.PendingPatrolCrew!=0&&!ResolvePatrolCrew(r)&&grid==null)continue;
                 if(r.Grid!=0&&grid==null)
                 {
@@ -415,7 +415,7 @@ namespace Conquest
             bool priority=false;
             foreach(var op in s.Operations)
             {
-                if(!Eligible(s,op))continue;
+                if(!Eligible(s,op)||HasLineTransport(op.Id))continue;
                 int after;if(retry.TryGetValue(op.Id,out after)&&ticks<after)continue;
                 GalaxyPhysicalAssetRecord r;byId.TryGetValue(op.Id,out r);
                 if(r!=null&&(r.Grid!=0||r.Closing))continue;

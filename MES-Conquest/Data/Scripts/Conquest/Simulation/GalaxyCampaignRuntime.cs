@@ -210,6 +210,7 @@ namespace Conquest
             }
             if(cmd=="recruit"){RecruitmentChat(args);return;}
             if(cmd=="voyage"){VoyageChat(args);return;}
+            if(cmd=="diplomacy"){DiplomacyOrders(args);return;}
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")
             {

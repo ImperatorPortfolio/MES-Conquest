@@ -35,6 +35,7 @@ namespace Conquest
         public string Tag,Name,Type;
         public long NativeId,Home,Credits;
         public int Profile,Power,Capital=-1,IndustryResearch,StarterScoutAirframe;
+        public int DiplomacyGiftReady;
         public bool PowerAssigned,Player,Defeated,StarterScoutIssued;
         public Vector3D Headquarters;
     }
@@ -274,7 +275,7 @@ namespace Conquest
             if(before.Recon!=null)foreach(var a in before.Recon)next.Recon.Add(a.Copy());
             foreach(var m in before.Markets)next.Markets.Add(m.Copy());
             foreach(var f in before.Factions)next.Factions.Add(new GalaxyFaction{Tag=f.Tag,Name=f.Name,Type=f.Type,
-                NativeId=f.NativeId,Home=f.Home,Credits=f.Credits,Profile=f.Profile,Power=f.Power,IndustryResearch=f.IndustryResearch,PowerAssigned=f.PowerAssigned,Player=f.Player,Defeated=f.Defeated,StarterScoutIssued=f.StarterScoutIssued,StarterScoutAirframe=f.StarterScoutAirframe,
+                NativeId=f.NativeId,Home=f.Home,Credits=f.Credits,Profile=f.Profile,Power=f.Power,IndustryResearch=f.IndustryResearch,PowerAssigned=f.PowerAssigned,Player=f.Player,Defeated=f.Defeated,StarterScoutIssued=f.StarterScoutIssued,StarterScoutAirframe=f.StarterScoutAirframe,DiplomacyGiftReady=f.DiplomacyGiftReady,
                 Capital=f.Capital,Headquarters=f.Headquarters});
             foreach(var w in before.Worlds)next.Worlds.Add(w.Copy());
             return next;
