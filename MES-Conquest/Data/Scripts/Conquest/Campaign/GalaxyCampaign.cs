@@ -293,7 +293,7 @@ namespace Conquest
             GalaxyArmistice.Advance(next);
             if(next.PlayEnabled)
             {
-                if(next.GroundRules&&!next.NpcExpeditionsEnabled)GalaxyGroundControl.Landings(next);
+                // Missing native colony capability pauses new offworld claims; it never falls back to instant ownership.
                 GalaxyFronts.Relays(next);
             }
             int n=next.Factions.Count;

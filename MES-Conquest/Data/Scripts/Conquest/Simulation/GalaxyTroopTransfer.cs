@@ -73,6 +73,14 @@ namespace Conquest
             return lineTransfers.Records.Find(m=>m.Operation==operation);
         }
 
+        internal bool HasLineManifestForVoyage(long voyage)
+        {
+            var s=runtime.State;
+            if(s==null)return false;
+            EnsureLineTransfers(s);
+            return lineTransfers.Records.Exists(x=>x.Voyage==voyage);
+        }
+
         internal bool HasLineTransport(long opId)
         {
             var s=runtime.State;

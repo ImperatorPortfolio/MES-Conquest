@@ -65,6 +65,9 @@ namespace Conquest
             {say("Visit the verified facility before placing a production order.");return;}
             if((recipe.Kind==GalaxyOperations.OrbitalEscort||recipe.Kind==GalaxyOperations.FleetTender)&&!physicalAssets.ShipyardPowered(site.Id))
             {say("Power the live shipyard utility dock to commission an orbital ship. No credits charged.");return;}
+            bool powered;
+            if(!physicalAssets.TryProductionPower(site.Id,out powered)||!powered)
+            {say("The live production grid needs power before taking an order. No credits charged.");return;}
             var planet=Surface(site.World);
             if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.SiegeBomber||recipe.Kind==GalaxyOperations.RecoveryCraft||recipe.Kind==GalaxyOperations.Interceptor)&&(!world.AtmosphericWings||planet==null||planet.Entity.GetAirDensity(position)<.60))
             {say("This airframe needs a dense atmosphere at its production site. No credits charged.");return;}

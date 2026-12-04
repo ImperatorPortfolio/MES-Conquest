@@ -40,7 +40,7 @@ namespace Conquest
                     old=age;op.Target=n;
                 }
             }
-            if(!Legal(s,w,op,op.Target))return;
+            if(!Legal(s,w,op,op.Target)){op.Target=-1;return;}
             int cell=op.Target;
             var prior=GalaxyScout.Latest(s,w.Id,op.Owner,cell);
             if(prior!=null&&prior.ObservedLive&&prior.Expires>=s.Turn)return;

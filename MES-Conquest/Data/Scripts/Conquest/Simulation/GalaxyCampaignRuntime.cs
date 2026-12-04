@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Sandbox.ModAPI;
+using VRage.Game;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
 using VRageMath;
@@ -655,6 +656,16 @@ namespace Conquest
         private string OperationGpsKey(long id)
         {return "Conquest operation "+State.Seed+"/"+id;}
 
+        internal void RecordProductionPower(long id,bool powered)
+        {
+            if(State==null||draft!=null)return;
+            var copy=GalaxyCampaignRules.Copy(State);
+            var site=copy.Operations.Find(x=>x.Id==id&&GalaxyOperations.Facility(x));
+            if(site==null||site.NativeProductionPowerOff!=powered)return;
+            site.NativeProductionPowerOff=!powered;CommitRecon(copy);
+            log("GALAXY PRODUCTION site #"+id+(powered?" power restored":" native grid unpowered; queue paused"));
+        }
+
         internal bool WantsUserSiteGps(long id){return fixedSiteGps.Contains(id);}
         internal bool WantsFixedSiteSurvey(long id)
         {return fixedSiteGps.Contains(id)||GalaxyExpeditions.AwaitingFoundation(State,id);}
@@ -684,6 +695,15 @@ namespace Conquest
             if(!GalaxyExpeditions.RecordNpcCruiseLoss(copy,voyage))return;
             CommitRecon(copy);
             log("GALAXY EXPEDITION "+voyage+" lost its materialized NPC carrier");
+        }
+
+        internal void ReportUnsuitableNpcFoundation(long operation)
+        {
+            if(State==null||draft!=null)return;
+            var copy=GalaxyCampaignRules.Copy(State);
+            if(!GalaxyExpeditions.CancelUnsuitableFoundation(copy,operation))return;
+            CommitRecon(copy);
+            log("GALAXY EXPEDITION foundation #"+operation+" exhausted its local native footprint survey; no territory granted");
         }
 
         internal bool ConfirmNpcLanding(long operation,Vector3D point)
@@ -850,8 +870,14 @@ namespace Conquest
         private int NativeRelation(GalaxyFaction faction,long identity)
         {
             if(GalaxyCampaignRules.SpecialEnemy(faction))return -1;
-            var native=MyAPIGateway.Session.Factions.TryGetFactionById(faction.NativeId);
-            return native==null?0:native.IsEnemy(identity)?-1:native.IsFriendly(identity)?1:0;
+            var factionsNative=MyAPIGateway.Session.Factions;
+            var native=factionsNative.TryGetFactionById(faction.NativeId);
+            if(native==null)return 0;
+            var playerFaction=factionsNative.TryGetPlayerFaction(identity);
+            if(!faction.Player&&playerFaction!=null&&playerFaction.FactionId!=native.FactionId&&
+                (factionsNative.GetRelationBetweenFactions(playerFaction.FactionId,native.FactionId)==MyRelationsBetweenFactions.Enemies||
+                 HostileCeasefireMembers(playerFaction,native)>0))return -1;
+            return native.IsEnemy(identity)?-1:native.IsFriendly(identity)?1:0;
         }
 
         private void SynchronizePlayerRelations()

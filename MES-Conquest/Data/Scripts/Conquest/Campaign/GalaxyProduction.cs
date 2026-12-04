@@ -73,7 +73,7 @@ namespace Conquest
         private static bool Supplied(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell)
         {return w!=null&&w.Control[cell]==owner&&GalaxyFronts.Supplied(s,owner,w,cell);}
         internal static bool Active(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation site)
-        {return site!=null&&w!=null&&GalaxyFacilityBalance.Active(s,w,site)&&Supplied(s,w,site.Owner,site.Home);}
+        {return site!=null&&w!=null&&!site.NativeProductionPowerOff&&GalaxyFacilityBalance.Active(s,w,site)&&Supplied(s,w,site.Owner,site.Home);}
 
         internal static GalaxyOperation BestSite(GalaxyCampaignSave s,GalaxyWorld w,int owner,Recipe recipe)
         {

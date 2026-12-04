@@ -59,10 +59,12 @@ namespace Conquest
         // hold, never orbit insertion, native landing, or combat autopilot.
         internal void TickNpcLaunchStages(GalaxyCampaignSave s,Vector3D view,Vector3D player)
         {
-            if(s==null||!s.NpcExpeditionsEnabled||MyAPIGateway.Session==null||
+            if(s==null||MyAPIGateway.Session==null||
                 MyAPIGateway.Multiplayer!=null&&!MyAPIGateway.Multiplayer.IsServer)return;
             EnsureNpcCruise(s);
             if(npcCruiseArchiveFailed)return;
+            StopUnownedLaunchOrders(s);
+            if(!s.NpcExpeditionsEnabled)return;
             if(npcLaunchSeed!=s.Seed){npcLaunchSeed=s.Seed;npcLaunchFlights.Clear();npcLaunchRetry.Clear();}
             double now=MyAPIGateway.Session.ElapsedPlayTime.TotalSeconds;
             ReadNpcCruisePeople();
@@ -100,6 +102,24 @@ namespace Conquest
                 npcLaunchRetry[r.Id]=now+4;
                 StageOwnedNpcKestrel(s,r,w,planet,site,location,view,player);
                 break;
+            }
+        }
+
+        private void StopUnownedLaunchOrders(GalaxyCampaignSave s)
+        {
+            foreach(var record in npcCruiseArchive.Carriers)
+            {
+                if(record.Grid==0)continue;
+                var route=s.Expeditions.Find(q=>q.Id==record.Route);
+                if(route==null||s.NpcExpeditionsEnabled&&GalaxyExpeditions.Open(route))continue;
+                var grid=Entity(record.Grid) as IMyCubeGrid;
+                if(grid==null||grid.DisplayName!=NpcCruiseName(s,route)||!SafeOwner(grid,record.Faction)||NpcCruiseOccupied(grid))continue;
+                var remote=ColonyTerminal(grid,-2,2,-10,ColonyControl,"SmallBlockRemoteControl") as Sandbox.ModAPI.IMyRemoteControl;
+                if(remote==null||remote.IsUnderControl||!remote.IsAutoPilotEnabled||
+                    remote.CurrentWaypoint.Name!=LaunchWaypointName(route.Id))continue;
+                remote.SetAutoPilotEnabled(false);
+                remote.DampenersOverride=true;
+                log("GALAXY NPC LAUNCH "+route.Id+" stopped an inactive campaign climb");
             }
         }
 
@@ -214,6 +234,7 @@ namespace Conquest
                 if(TryRecoverNpcLaunch(w,r,grid,remote,now,out f))npcLaunchFlights[r.Id]=f;
                 else
                 {
+                    if(!s.NativeNpcLaunch)return;
                     var launch=s.Operations.Find(x=>x.Id==r.LaunchSite&&x.Owner==r.Owner&&
                         x.World==r.Origin&&x.Kind==(int)InstallationKind.OrbitalPort);
                     GalaxyPhysicalAssetRecord port;

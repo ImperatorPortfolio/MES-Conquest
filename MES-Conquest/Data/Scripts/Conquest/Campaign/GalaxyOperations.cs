@@ -13,7 +13,7 @@ namespace Conquest
         public Vector3D EscortDepartDirection;
         public int ProductionWork,ProductionTotal,EngineerWorkTurn=-1;
         public string ProductionRole;
-        public bool PlayerCommissioned;
+        public bool PlayerCommissioned,NativeProductionPowerOff;
         public Vector3D MobileHome;
         public int Owner,Home,Target=-1,Kind,Ready,Depart,Arrival,Completed,Strength,Stock;
         public bool Returning,Occupation,Standby,Disabled,Fortified,Distress;
@@ -57,7 +57,7 @@ namespace Conquest
             if(a.Kind==Scout)return GalaxyScout.Status(a,turn);
             if(a.OrePending)return "Surveying for native ore / construction on hold";
             if(turn<a.Ready)return (Facility(a)?"Under construction":"In training")+"  /  Ready in "+(a.Ready-turn)+" turns";
-            if(Facility(a))return GalaxyFacilityBalance.Status(a,turn)+(a.Distress?" / Distress active":"");
+            if(Facility(a))return GalaxyFacilityBalance.Status(a,turn)+(a.NativeProductionPowerOff?" / No native power":"")+(a.Distress?" / Distress active":"");
             if(Garrison(a))return a.Strength+" infantry / Holding this sector";
             if(HeavyInfantry(a))return a.Strength+" heavy infantry / Fortified sector defence";
             if(Engineers(a))return a.Strength+" engineers / "+(a.EngineerWorkTurn==turn?"Assigned this round":"Available for nearby upgrades");
@@ -209,9 +209,11 @@ namespace Conquest
             if(kind==Escort||kind==LightAttack||kind==HeavyAssault||kind==SiegeBomber||kind==Interceptor)
             {
                 int factories=0;
+                var recipe=GalaxyProduction.Find(kind);
                 foreach(var a in s.Operations)
-                    if(a.World==w.Id&&a.Owner==owner&&a.Kind==(int)(kind==LightAttack||kind==HeavyAssault||kind==SiegeBomber?InstallationKind.VehicleFactory:InstallationKind.DroneFactory)&&GalaxyFacilityBalance.Active(s,w,a))
-                        factories+=Math.Max(0,GalaxyFacilityBalance.Level(a)-(kind==HeavyAssault||kind==SiegeBomber?2:kind==Escort?1:0));
+                    if(a.World==w.Id&&a.Owner==owner&&Facility(a)&&recipe!=null&&recipe.At((InstallationKind)a.Kind)&&
+                        GalaxyProduction.Active(s,w,a))
+                        factories+=Math.Max(0,GalaxyFacilityBalance.Level(a)-recipe.Level+1);
                 return w.AtmosphericWings&&fielded<factories;
             }
             return kind==Scout?fielded==0:fielded<UnitCapacity(kind,OwnedAreaKm2(w,held),hqs,support);

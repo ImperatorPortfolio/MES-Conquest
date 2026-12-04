@@ -10,7 +10,7 @@ namespace Conquest
     public sealed class GalaxyExpedition
     {
         public long Id,LaunchSite,Origin,Destination,Paid,Carrier,Foundation;
-        public int Owner,DestinationCell,Kind,Stage,Work,Depart,Eta,Finished;
+        public int Owner,DestinationCell,Kind,Stage,Work,Depart,Eta,Finished,CruisePauseRounds;
         public bool ColonyKit,NpcManaged;
         public List<long> Cargo=new List<long>();
         internal GalaxyExpedition Copy()
@@ -56,7 +56,7 @@ namespace Conquest
         {return route!=null&&route.NpcManaged&&route.Stage==InFlight;}
         internal static bool RecordNpcCruiseLoss(GalaxyCampaignSave s,long id)
         {
-            var route=s.Expeditions.Find(x=>x.Id==id&&NpcCruising(x));
+            var route=s.Expeditions.Find(x=>x.Id==id&&(NpcCruising(x)||AwaitingNpcLaunch(x)));
             if(route==null)return false;
             route.ColonyKit=false;route.Stage=Lost;route.Finished=s.Turn;return true;
         }
@@ -76,7 +76,7 @@ namespace Conquest
             var port=Port(s,route);
             var start=port==null?origin.Centre:origin.Centre+GalaxyOperations.Direction(port,origin,s.Turn)*origin.Radius;
             var end=target.Centre+TerritorialControl.Centre(route.DestinationCell)*target.Radius;
-            double elapsed=Math.Max(0,Math.Min(1,(s.Turn-route.Depart+Math.Max(0,Math.Min(1,fraction)))/Math.Max(1,route.Eta-route.Depart)));
+            double elapsed=Math.Max(0,Math.Min(1,(s.Turn-route.Depart-route.CruisePauseRounds+Math.Max(0,Math.Min(1,fraction)))/Math.Max(1,route.Eta-route.Depart-route.CruisePauseRounds)));
             position=Vector3D.Lerp(start,end,elapsed);
             return true;
         }
@@ -138,7 +138,7 @@ namespace Conquest
                     r.Stage==Building&&r.Work==0||r.Stage>Building&&r.Stage<Lost&&r.Work!=0||
                     r.Stage>=Ready&&r.Stage<Finished&&r.Carrier==0&&!r.NpcManaged||
                     r.NpcManaged&&(s.Factions[r.Owner].Player||r.Kind!=Lander||r.Cargo==null||r.Cargo.Count!=0)||
-                    r.Foundation<0||r.Foundation>=s.NextOperation||r.Foundation!=0&&!r.NpcManaged||
+                    r.Foundation<0||r.Foundation>=s.NextOperation||r.Foundation!=0&&!r.NpcManaged||r.CruisePauseRounds<0||
                     r.Carrier!=0&&r.Stage<Finished&&!carriers.Add(r.Carrier)||r.Cargo==null||r.Cargo.Count>1||
                     r.Kind==Lander&&r.Cargo.Count!=0||
                     JourneyStarted(r)&&(r.Depart<0||r.Depart>s.Turn||r.Eta<=r.Depart))
@@ -233,6 +233,16 @@ namespace Conquest
                 !s.Factions[r.Owner].Defeated&&GalaxyCampaignRules.Find(s,r.Destination).Control[r.DestinationCell]<0);
         }
 
+        internal static bool CancelUnsuitableFoundation(GalaxyCampaignSave s,long operation)
+        {
+            if(!AwaitingFoundation(s,operation))return false;
+            var route=s.Expeditions.Find(r=>r.NpcManaged&&r.Foundation==operation&&r.Stage==Landed);
+            if(route==null)return false;
+            route.ColonyKit=false;route.Stage=Lost;route.Finished=s.Turn;
+            s.Operations.RemoveAll(x=>x.Id==operation);
+            return true;
+        }
+
         internal static bool ConfirmFoundation(GalaxyCampaignSave s,long operation,Vector3D point)
         {
             if(!AwaitingFoundation(s,operation))return false;
@@ -278,7 +288,7 @@ namespace Conquest
             {
                 // A visible native hull must not skip the remaining voyage
                 // merely because the distant campaign clock crossed its ETA.
-                r.Eta=Math.Max(r.Eta+1,s.Turn+1);return true;
+                r.Eta++;r.CruisePauseRounds++;return true;
             }
             if(r.Stage==InFlight&&s.Turn<r.Eta)return true;
             var w=GalaxyCampaignRules.Find(s,r.Destination);
@@ -307,6 +317,11 @@ namespace Conquest
             var lines=new Dictionary<long,int>();
             foreach(var r in s.Expeditions)
             {
+                if(r.NpcManaged&&!s.NpcExpeditionsEnabled)
+                {
+                    if(r.Stage==InFlight){r.Eta++;r.CruisePauseRounds++;}
+                    continue;
+                }
                 if(AdvanceNpc(s,r,localVoyage))continue;
                 if(r.Stage==InFlight&&s.Turn>=r.Eta){r.Stage=Approach;continue;}
                 if(r.Stage!=Building&&r.Stage!=Assembled&&r.Stage!=Ready)continue;

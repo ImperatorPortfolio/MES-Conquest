@@ -50,6 +50,7 @@ namespace Conquest
         private readonly GalaxyFieldFlight flight=new GalaxyFieldFlight();
         private readonly GalaxyScoutField scoutField;
         private readonly Dictionary<long,string> notices=new Dictionary<long,string>();
+        private readonly Dictionary<long,int> localFoundationAttempts=new Dictionary<long,int>();
         private readonly Dictionary<long,int> apronReportTick=new Dictionary<long,int>();
         private bool missingBotServiceLogged;
 
@@ -157,6 +158,22 @@ namespace Conquest
             var grid=Grid(record);
             if(grid==null||grid.Closed||grid.MarkedForClose)return false;
             position=grid.GetPosition();return true;
+        }
+
+        internal bool TryProductionPower(long id,out bool powered)
+        {
+            powered=false;
+            GalaxyPhysicalAssetRecord r;
+            if(!byId.TryGetValue(id,out r))return false;
+            var grid=Grid(r);
+            if(grid==null||grid.Closed||grid.MarkedForClose||grid.ResourceDistributor==null)return false;
+            var electricity=Sandbox.Game.EntityComponents.MyResourceDistributorComponent.ElectricityId;
+            var resources=grid.ResourceDistributor;
+            double capacity=resources.MaxAvailableResourceByType(electricity,grid);
+            double required=resources.TotalRequiredInputByType(electricity,grid);
+            if(double.IsNaN(capacity)||double.IsNaN(required))return false;
+            powered=capacity>0&&capacity+0.0001>=required;
+            return true;
         }
 
         internal bool IsMaterialized(long id)
@@ -423,7 +440,14 @@ namespace Conquest
                 if(PlayerRecoveryOrder(s,op))continue;
                 ApplyCapture(s,op,r,grid,player);
                 bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op);
-                if(GalaxyOperations.Facility(op)&&(ticks+i)%5==0&&CheckFacilityCondition(op,r,grid))return;
+                if(GalaxyOperations.Facility(op)&&(ticks+i)%5==0)
+                {
+                    if(CheckFacilityCondition(op,r,grid))return;
+                    bool powered;
+                    if(GalaxyProduction.Producer((InstallationKind)op.Kind)&&TryProductionPower(op.Id,out powered)&&
+                        op.NativeProductionPowerOff==powered)
+                    {runtime.RecordProductionPower(op.Id,powered);return;}
+                }
                 CheckCrew(r);
                 if(op.Kind==(int)InstallationKind.Mine&&(ticks+i)%5==0)UpdateMineDisplay(op,grid,s.Turn);
                 if(GalaxyFieldFlight.IsAircraft(op)&&SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout||commissionedEscort,op.Kind==GalaxyOperations.Scout)&&
@@ -563,7 +587,25 @@ namespace Conquest
             }
             else if(fixedSite)
             {
-                if(!TrySite(s,op,r,w,planet,source,prefab,out pose)){notices[op.Id]="Placement waiting: no clear, supported footprint";return;}
+                int before=r.SurveyAttempt;
+                if(!TrySite(s,op,r,w,planet,source,prefab,out pose))
+                {
+                    notices[op.Id]="Placement waiting: no clear, supported footprint";
+                    if(GalaxyExpeditions.AwaitingFoundation(s,op.Id)&&
+                        (Vector3D.DistanceSquared(observer,planned)<FacilityStart*FacilityStart||
+                         Vector3D.DistanceSquared(runtime.PlayerPosition,planned)<FacilityStart*FacilityStart))
+                    {
+                        int done;localFoundationAttempts.TryGetValue(op.Id,out done);
+                        done+=Math.Max(0,r.SurveyAttempt-before);
+                        if(done>=SurfaceSiteSurvey.Count)
+                        {
+                            localFoundationAttempts.Remove(op.Id);runtime.ReportUnsuitableNpcFoundation(op.Id);
+                        }
+                        else localFoundationAttempts[op.Id]=done;
+                    }
+                    return;
+                }
+                localFoundationAttempts.Remove(op.Id);
                 r.Position=pose.Translation;
             }
             else if(garrison)

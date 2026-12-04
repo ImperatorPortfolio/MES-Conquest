@@ -61,6 +61,8 @@ namespace Conquest
             }
             if(action=="abandon")
             {
+                if(troops&&physicalAssets.HasLineManifestForVoyage(id))
+                {say("The Jackal still has a native troop manifest. Resolve or retry boarding before abandoning this voyage.");return;}
                 if(!GalaxyExpeditions.AbandonBeforeCargo(copy,owner,id)){say("No active voyage without embarked cargo to abandon.");return;}
                 CommitRecon(copy);say("Expedition abandoned. No refund; any surviving ship remains yours.");return;
             }
