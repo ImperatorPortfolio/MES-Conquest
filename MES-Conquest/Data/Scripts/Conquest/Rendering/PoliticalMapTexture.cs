@@ -19,6 +19,8 @@ namespace Conquest
         private readonly PoliticalSimulation forecast;
         private int OwnershipRevision {get{return forecast==null?geometry.Revision:forecast.OwnershipRevision;}}
         private Raster baseline;
+        private ForecastBorderAtlas forecastBorders;
+        private CampaignState paintedForecast;
         private int baselineRevision=-1;
         private Raster raster;
         private readonly List<Run> runs=new List<Run>();
@@ -38,7 +40,7 @@ namespace Conquest
             public Raster(int width,int slots)
             {Width=width;Height=width/2;Cells=new byte[Width*Height];Areas=new double[slots];}
             public bool Complete {get{return Classified==Cells.Length;}}
-            public void Classify(Func<Vector3D,int> classify,int rows)
+            public void Classify(Func<int,int,int> classify,int rows)
             {
                 int end=Math.Min(Cells.Length,Classified+Width*rows);
                 while(Classified<end)
@@ -47,7 +49,7 @@ namespace Conquest
                     double area=(Math.Sin(Math.PI/2-y*Math.PI/Height)-Math.Sin(Math.PI/2-(y+1)*Math.PI/Height))*2*Math.PI/Width;
                     for(int x=0;x<Width;x++)
                     {
-                        int region=classify(PlanetMapProjection.Direction((x+.5)/Width,(y+.5)/Height));
+                        int region=classify(x,y);
                         Cells[Classified++]=(byte)(region+1);Areas[region+1]+=area;
                     }
                 }
@@ -79,13 +81,21 @@ namespace Conquest
 
         private void EnsureBaseline()
         {
-            if(baselineRevision==OwnershipRevision)return;
+            var state=forecast==null?null:forecast.Current;
+            if(baselineRevision==OwnershipRevision&&!FrontiersChanged(state))return;
+            paintedForecast=state;
             baselineRevision=OwnershipRevision;
             baseline=new Raster(BaselineWidth,snapshot.Length);
             raster=null;pixels=null;painted=0;painting=false;ready=false;
             runs.Clear();
             // At most 131,072 cheap spherical classifications; no voxel reads or GPU allocation.
-            baseline.Classify(forecast==null?(Func<Vector3D,int>)geometry.Classify:forecast.Classify,baseline.Height);
+            if(state!=null)
+            {
+                if(forecastBorders==null)forecastBorders=new ForecastBorderAtlas(baseline.Width,baseline.Height);
+                baseline.Classify((x,y)=>forecastBorders.Classify(state,x,y,baseline.Width),baseline.Height);
+            }
+            else if(forecast==null)
+                baseline.Classify((x,y)=>geometry.Classify(PlanetMapProjection.Direction((x+.5)/baseline.Width,(y+.5)/baseline.Height)),baseline.Height);
             for(int y=0;y<baseline.Height;y++)
             {
                 int x=0;
@@ -96,6 +106,16 @@ namespace Conquest
                     if((value&127)!=0)runs.Add(new Run{X=x,Y=y,Length=end-x,Value=value});x=end;
                 }
             }
+        }
+
+        private bool FrontiersChanged(CampaignState state)
+        {
+            if(paintedForecast==state)return false;
+            if(paintedForecast==null||state==null||paintedForecast.Colonies.Count!=state.Colonies.Count)return true;
+            for(int i=0;i<state.Colonies.Count;i++)
+                if(paintedForecast.Colonies[i].Holding!=state.Colonies[i].Holding||
+                    paintedForecast.Colonies[i].Defeated!=state.Colonies[i].Defeated)return true;
+            return false;
         }
 
         private bool MatchesOwnership()
@@ -163,7 +183,7 @@ namespace Conquest
                 if(!Texture.IsValid){RejectTexture("texture invalidated");return;}
                 if(!raster.Complete)
                 {
-                    raster.Classify(geometry.Classify,8);
+                    raster.Classify((x,y)=>geometry.Classify(PlanetMapProjection.Direction((x+.5)/raster.Width,(y+.5)/raster.Height)),8);
                     if(!raster.Complete)return;
                 }
                 // Do not publish a stale ownership image; a live sprite layer covers all transitions.
@@ -253,6 +273,15 @@ namespace Conquest
                 canvas.FillPixels(new Rectangle(x0,y0,x1-x0,y1-y0),
                     (run.Value&Boundary)!=0?directEdge[region]:directFill[region]);
             }
+        }
+
+        public int PickForecastOwner(PlanetMapViewport viewport,Vector2 local)
+        {
+            EnsureBaseline();
+            Rectangle crop=viewport.Crop(baseline.Width,baseline.Height);
+            int x=crop.X+Math.Max(0,Math.Min(crop.Width-1,(int)(local.X*crop.Width)));
+            int y=crop.Y+Math.Max(0,Math.Min(crop.Height-1,(int)(local.Y*crop.Height)));
+            return baseline.Cells[y*baseline.Width+x]-1;
         }
 
         public void Dispose()

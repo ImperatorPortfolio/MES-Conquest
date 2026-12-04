@@ -13,6 +13,7 @@ namespace Conquest
         internal sealed class Body
         {
             public long Id;
+            public MyPlanet Entity;
             public string Name;
             public Vector3D Centre;
             public double Radius;
@@ -27,7 +28,7 @@ namespace Conquest
             {
                 var p=entity as MyPlanet;
                 if(p==null||p.MarkedForClose||p.Generator==null)continue;
-                Bodies.Add(new Body{Id=p.EntityId,Name=p.Generator.Id.SubtypeName,
+                Bodies.Add(new Body{Id=p.EntityId,Entity=p,Name=p.Generator.Id.SubtypeName,
                     Centre=p.PositionComp.WorldAABB.Center,Radius=p.AverageRadius});
             }
             Bodies.Sort((a,b)=>{int c=string.CompareOrdinal(a.Name,b.Name);return c!=0?c:a.Id.CompareTo(b.Id);});

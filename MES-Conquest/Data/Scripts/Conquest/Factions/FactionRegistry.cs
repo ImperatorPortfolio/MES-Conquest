@@ -46,6 +46,62 @@ namespace Conquest
             }
         }
 
+        internal void AddSystemActors(Dictionary<string,SystemCampaign.Actor> actors)
+        {
+            foreach(var e in entries.Values)
+            {
+                if(!StarterEligible(e)||string.IsNullOrEmpty(e.Tag))continue;
+                SystemCampaign.Actor known;
+                string type=actors.TryGetValue(e.Tag,out known)&&e.Type=="None"?known.Type:e.Type;
+                actors[e.Tag]=new SystemCampaign.Actor(e.Tag,e.Name,GalaxyOpeningPopulation.NativeType(e.Tag,type),e.Id);
+            }
+        }
+
+        internal bool EnsureConquestFactions(HashSet<string> attempted,Action<string> log)
+        {
+            bool requested=false;
+            var factions=MyAPIGateway.Session.Factions;
+            foreach(var charter in GalaxyOpeningPopulation.Charters)
+            {
+                if(factions.TryGetFactionByTag(charter.Tag)!=null||!attempted.Add(charter.Tag))continue;
+                try
+                {
+                    factions.CreateNPCFaction(charter.Tag,charter.Name,charter.Description,"");
+                    requested=true;log("GALAXY CHARTER REGISTERING "+charter.Tag+" "+charter.Name);
+                }
+                catch(Exception e){log("GALAXY CHARTER FAILED "+charter.Tag+" "+e.Message);}
+            }
+            return requested;
+        }
+
+        internal Relation PlayerRelation(GalaxyFaction actor)
+        {
+            Entry e;
+            return entries.TryGetValue(actor.NativeId,out e)&&StarterEligible(e)?e.Relation:Relation.Missing;
+        }
+
+        internal int PlayerReputation(GalaxyFaction actor)
+        {
+            Entry e;return entries.TryGetValue(actor.NativeId,out e)?e.Reputation:0;
+        }
+
+        private bool CanSeedPlayerHostility(GalaxyFaction actor,long identity)
+        {
+            var f=MyAPIGateway.Session.Factions;
+            var npc=f.TryGetFactionById(actor.NativeId);
+            return npc!=null&&npc.IsEveryoneNpc()&&!npc.IsMember(identity)&&!npc.IsEnemy(identity)&&
+                !npc.IsFriendly(identity)&&f.GetReputationBetweenPlayerAndFaction(identity,actor.NativeId)==0;
+        }
+
+        internal bool SeedPlayerHostility(GalaxyFaction actor,long identity)
+        {
+            if(!CanSeedPlayerHostility(actor,identity))return false;
+            var f=MyAPIGateway.Session.Factions;
+            f.SetReputationBetweenPlayerAndFaction(identity,actor.NativeId,GalaxyOpeningDiplomacy.OpeningReputation);
+            var npc=f.TryGetFactionById(actor.NativeId);
+            return npc!=null&&npc.IsEnemy(identity);
+        }
+
         public Relation Relationship(TerritoryRecord record)
         {
             Entry f;
@@ -131,7 +187,19 @@ namespace Conquest
             lines.Sort(StringComparer.Ordinal);return string.Join("\n",lines);
         }
         private static readonly Color[] StarterPalette={new Color(243,100,86),new Color(110,174,255),new Color(101,221,134),new Color(247,195,74),new Color(195,133,250),new Color(61,218,213),new Color(244,146,65),new Color(242,125,183),new Color(160,220,75),new Color(143,152,248),new Color(223,216,119),new Color(104,199,166)};
-        public Color StarterColor(TerritoryRecord r){return StarterPalette[(r.Id-1)%StarterPalette.Length];}
+        private static readonly string[] StablePaletteTags={"SPRT","FCTM","DVSR","GCEG","ISMC","RLIF","RTMU","SMCM","SOCM","SPHI","TFHI","UVEX"};
+        public Color StarterColor(TerritoryRecord r)
+        {
+            int index=Array.IndexOf(StablePaletteTags,r.AssignedTag);
+            if(index>=0)return StarterPalette[index];
+            if(r.AssignedTag=="FSTC")return new Color(238,237,175);
+            if(r.AssignedTag=="REAV")return new Color(239,98,152);
+            if(r.AssignedTag=="MCRN")return new Color(245,179,128);
+            if(string.IsNullOrEmpty(r.AssignedTag))return StarterPalette[(r.Id-1)%StarterPalette.Length];
+            uint hash=2166136261;
+            foreach(char c in r.AssignedTag)hash=unchecked((hash^char.ToUpperInvariant(c))*16777619);
+            return StarterPalette[(int)(hash%(uint)StarterPalette.Length)];
+        }
         public string Details(TerritoryRecord r)
         {Entry f;return entries.TryGetValue(r.FactionId,out f)?f.Type+" | reputation "+f.Reputation:"Native faction unavailable";}
 

@@ -28,7 +28,7 @@
         <Category xsi:type="MyObjectBuilder_GuiBlockCategoryDefinition">
             <Id>
                 <TypeId>GuiBlockCategoryDefinition</TypeId>
-                <SubtypeId/>
+                <SubtypeId />
             </Id>
             <DisplayName>Dark Matter</DisplayName>
             <Name>DarkMatter</Name>
@@ -124,7 +124,7 @@
                 <Y>1</Y>
                 <Z>1</Z>
             </InventorySize>
-            <Public>true</Public>
+            <Public>false</Public>
             <DamageEffectName>Damage_Electrical_Damaged</DamageEffectName>
             <DamagedSound>ParticleElectrical</DamagedSound>
             <EmissiveColorPreset>Extended</EmissiveColorPreset>
@@ -137,7 +137,7 @@
             <TargetingGroups>
                 <string>PowerSystems</string>
             </TargetingGroups>
-        </Definition>
+        <GuiVisible>false</GuiVisible></Definition>
 		
         <Definition xsi:type="MyObjectBuilder_BatteryBlockDefinition">
             <Id>
@@ -201,7 +201,7 @@
                 <Y>1</Y>
                 <Z>1</Z>
             </InventorySize>
-            <Public>true</Public>
+            <Public>false</Public>
             <DamageEffectName>Damage_Electrical_Damaged</DamageEffectName>
             <DestroyEffect>BlockDestroyedExplosion_Small</DestroyEffect>
             <DamagedSound>ParticleElectrical</DamagedSound>

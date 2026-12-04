@@ -14,13 +14,13 @@ namespace Conquest
         public long Paid;
         public FormationOrder Order;
         public Vector3D Home,From,To;
-        public const int Endurance=18;
-        public const double Speed=12000;
+        public const int Endurance=24;
+        public const double Speed=19000;
         public string Name {get{return "Formation "+Id;}}
         public int Admin {get{return 2;}}
         public int SupplyDemand {get{return 2+Rovers;}}
         public int Security {get{return 2;}}
-        public long Upkeep {get{return Infantry*500L+Rovers*2000L;}}
+        public long Upkeep {get{return Infantry*250L+Rovers*1250L;}}
         public Vector3D Position(int hour,double radius)
         {
             if(Order!=FormationOrder.Patrol&&Order!=FormationOrder.Return&&Order!=FormationOrder.Expedition&&Order!=FormationOrder.Investigate&&Order!=FormationOrder.Reinforce)return To;
@@ -44,10 +44,11 @@ namespace Conquest
         {
             var c=state.Colonies[index];if(c.Defeated)return 0;int threats=0;
             foreach(var contact in c.Contacts)
-                for(int j=0;j<state.Colonies.Count;j++)if(state.Colonies[j].Id==contact.FactionId&&state.Relations[index,j]<0){threats++;break;}
+                for(int j=0;j<state.Colonies.Count;j++)if(!state.Colonies[j].Defeated&&state.Colonies[j].Id==contact.FactionId&&state.Relations[index,j]<0){threats++;break;}
             bool military=c.Doctrine.Name=="Raider"||c.Doctrine.Name=="Security";
             if(c.Contacts.Count==0&&!military)return 0;
-            return (int)Math.Ceiling(c.Holding.Area/(military?550:1200))+threats*(military?2:1);
+            int regions=TerritorialControl.Regions(state,c.Slot);
+            return Math.Min(10,Math.Max(1,regions/(military?3:5))+threats*(military?2:1));
         }
         public static int Support(Installation a){return a.Operational&&a.Kind==InstallationKind.MilitaryBase?2*a.Level:0;}
         public void Travel(ref MilitaryFormation f,Vector3D destination,int hour,FormationOrder order)
@@ -149,7 +150,7 @@ namespace Conquest
         {
             var c=state.Colonies[index];if(c.Defeated)return;var cap=new InfrastructureCapacity(c);int demand=Demand(state,index);
             bool military=c.Doctrine.Name=="Raider"||c.Doctrine.Name=="Security";
-            int infantry=military?20:8,rovers=military?2:1;long cost=infantry*10000L+rovers*75000L;
+            int infantry=military?20:8,rovers=military?2:1;long cost=infantry*6500L+rovers*45000L;
             var committed=new Dictionary<long,int>();var training=new Dictionary<long,int>();var targets=new HashSet<long>();var committedAttack=new Dictionary<long,int>();var committedDefense=new Dictionary<long,int>();
             foreach(var f in c.Forces)
             {
@@ -162,20 +163,62 @@ namespace Conquest
                     else if(f.Order==FormationOrder.Reinforce||f.Order==FormationOrder.Battle||f.Order==FormationOrder.Guard){committedDefense.TryGetValue(f.TargetId,out power);committedDefense[f.TargetId]=power+f.Strength;}
                 }
             }
+            long reserve=c.Doctrine.StrategicReserve(state,index);
+            var barracks=StrategicFacilities.Find(state,c,InstallationKind.Barracks);
+            var repair=StrategicFacilities.Find(state,c,InstallationKind.RepairYard);
+            bool refitUsed=false,repairUsed=false;
+            // Returning units refill veteran formations instead of occupying a support
+            // slot indefinitely with too few infantry to finish an occupation.
+            for(int i=0;i<c.Forces.Count;i++)
+            {
+                var f=c.Forces[i];
+                if(f.Order!=FormationOrder.Ready)continue;
+                if(!repairUsed&&repair!=null&&c.Components>2&&(f.VehicleDamage>0||f.Rovers<rovers&&c.StoredRovers>0))
+                {
+                    bool replace=f.Rovers<rovers&&c.StoredRovers>0;
+                    if(!replace||cap.SupplyUsed<cap.Supply&&cap.ReservedUpkeep+1250<=cap.OperatingIncome)
+                    {
+                        c.Components--;f.VehicleDamage=0;
+                        if(replace){f.Rovers++;f.Strength+=8;c.StoredRovers--;cap.SupplyUsed++;cap.ReservedUpkeep+=1250;}
+                        c.Forces[i]=f;repairUsed=true;
+                        StrategicFacilities.Note(state,c,repair,(replace?"replaced a rover for formation ":"repaired a rover for formation ")+f.Id);
+                    }
+                }
+                if(f.Infantry>=infantry/2)continue;
+                var baseSite=c.Assets.Find(a=>a.Id==f.HomeId);
+                if(baseSite==null||!baseSite.Serviceable||BattleSystem.UnderSiege(state,baseSite.Id)||cap.WorkUsed>=cap.Work)continue;
+                int queued;training.TryGetValue(f.HomeId,out queued);
+                if(queued>=baseSite.Level)continue;
+                int replacements=infantry-f.Infantry;
+                int recovered=Math.Min(replacements,c.Recovered);
+                bool useRations=c.Rations>0;
+                long payroll=replacements*250L,refit=(replacements-recovered)*6500L+recovered*1800L-(useRations?1200L:0);
+                if(cap.ReservedUpkeep+payroll>cap.OperatingIncome||c.Credits<reserve+refit)continue;
+                TreasuryLedger.Post(state,c,CampaignTransactionKind.FormationRefit,-refit,f.Id);
+                c.Recovered-=recovered;if(useRations)c.Rations--;
+                f.Infantry+=replacements;f.Strength+=replacements;f.Paid+=refit;
+                bool fast=barracks!=null&&!refitUsed;
+                f.Order=FormationOrder.Training;f.ReadyHour=state.Hour+(fast?2:3);
+                if(fast){refitUsed=true;StrategicFacilities.Note(state,c,barracks,"training "+replacements+" replacements for formation "+f.Id);}
+                c.Forces[i]=f;training[f.HomeId]=queued+1;cap.WorkUsed++;cap.ReservedUpkeep+=payroll;
+                state.Decisions.Add(c.Tag+" FORCE REFIT id="+f.Id+" infantry="+replacements+" cost="+refit+" ready="+f.ReadyHour);
+            }
             Installation home=null;
             foreach(var a in c.Assets)
             {
                 int used,building;committed.TryGetValue(a.Id,out used);training.TryGetValue(a.Id,out building);
                 if(used<Support(a)&&building<a.Level){home=a;break;}
             }
+            int builtRovers=Math.Min(rovers,c.StoredRovers);
+            cost-=builtRovers*18000L;
             var candidate=new MilitaryFormation{Infantry=infantry,Rovers=rovers};
-            long reserve=c.Doctrine.StrategicReserve(state,index);
-            string reason=c.Forces.Count>=demand?"demand met":home==null?"military production/support":cap.WorkUsed>=cap.Work?"work":cap.AdminUsed+candidate.Admin>cap.Admin?"administration":cap.SupplyUsed+candidate.SupplyDemand>cap.Supply?"supply":cap.SecurityUsed+candidate.Security>cap.Security?"security":cap.ReservedUpkeep+candidate.Upkeep>cap.Income?"upkeep":c.Credits<cost+reserve?"treasury/reserve":null;
+            string reason=c.Forces.Count>=demand?"demand met":home==null?"military production/support":cap.WorkUsed>=cap.Work?"work":cap.AdminUsed+candidate.Admin>cap.Admin?"administration":cap.SupplyUsed+candidate.SupplyDemand>cap.Supply?"supply":cap.SecurityUsed+candidate.Security>cap.Security?"security":cap.ReservedUpkeep+candidate.Upkeep>cap.OperatingIncome?"upkeep":c.Credits<cost+reserve?"treasury/reserve":null;
             state.Decisions.Add(c.Tag+" FORCE RECRUIT demand="+demand+" count="+c.Forces.Count+" support="+cap.FormationSupport+" result="+(reason??"accept")+" cost="+cost);
             if(reason==null)
             {
                 candidate.Id=state.NextAssetId++;candidate.OwnerId=c.Id;candidate.HomeId=home.Id;candidate.Home=candidate.From=candidate.To=home.Direction;
-                candidate.Paid=cost;candidate.Order=FormationOrder.Training;candidate.ReadyHour=state.Hour+3;candidate.Supply=MilitaryFormation.Endurance;candidate.Strength=infantry+rovers*8;
+                c.StoredRovers-=builtRovers;
+                candidate.Paid=cost;candidate.Order=FormationOrder.Training;candidate.ReadyHour=state.Hour+(barracks!=null&&!refitUsed?2:3);candidate.Supply=MilitaryFormation.Endurance;candidate.Strength=infantry+rovers*8;
                 TreasuryLedger.Post(state,c,CampaignTransactionKind.FormationRecruitment,-cost,candidate.Id);
                 c.Forces.Add(candidate);state.Record(CampaignEventKind.FormationOrdered,c,amount:cost,force:candidate);
             }
@@ -189,7 +232,7 @@ namespace Conquest
                 if(j>=0&&!state.Colonies[j].Defeated&&state.WarIds[index,j]!=0&&sight.Kind==SightingKind.Installation&&state.Hour-sight.Hour<=ReconnaissanceSystem.RefreshHours)objectives.Add(sight);
             }
             var hostile=new List<Vector3D>();
-            foreach(var contact in c.Contacts)for(int j=0;j<state.Colonies.Count;j++)if(state.Colonies[j].Id==contact.FactionId&&state.Relations[index,j]<0){hostile.Add(contact.Position);break;}
+            foreach(var contact in c.Contacts)for(int j=0;j<state.Colonies.Count;j++)if(!state.Colonies[j].Defeated&&state.Colonies[j].Id==contact.FactionId&&state.Relations[index,j]<0){hostile.Add(contact.Position);break;}
             var patrolSites=new List<PatrolSite>();
             foreach(var a in c.Assets)
             {
@@ -198,11 +241,14 @@ namespace Conquest
                 double threat=0;foreach(var position in hostile)threat=Math.Max(threat,Math.Max(0,60-ForecastFrontier.Distance(a.Direction,position,radius)/1000));
                 patrolSites.Add(new PatrolSite{Asset=a,Priority=(a.Kind==InstallationKind.FrontierFort?35:15)+threat});
             }
+            bool heldReserve=false;
             for(int i=0;i<c.Forces.Count;i++)
             {
                 var f=c.Forces[i];if(f.Order!=FormationOrder.Ready)continue;
                 if(PlanDefense(state,index,committedDefense,ref f)||PlanSpecial(state,index,diplomacy,objectives,targets,committedAttack,ref f)){c.Forces[i]=f;continue;}
-                Installation best=null;double bestScore=double.NegativeInfinity;
+                if(!atWar&&hostile.Count>0&&!heldReserve){heldReserve=true;continue;}
+                Installation best=null;
+                var patrol=new StrategicChoice(state,StrategicChoiceKind.Patrol,c.Id,f.Id,18);
                 int unavailable=0,rangeRejected=0,eligible=0;
                 foreach(var site in patrolSites)
                 {
@@ -213,13 +259,14 @@ namespace Conquest
                     if(2*leg+2>MilitaryFormation.Endurance){rangeRejected++;continue;}
                     eligible++;
                     double score=site.Priority-distance/2000-(a.Id==f.LastTargetId?60:0);
-                    if(score>bestScore){bestScore=score;best=a;}
+                    if(patrol.Consider(a.Id,score))best=a;
                 }
                 state.Decisions.Add(c.Tag+" FORCE PATROL id="+f.Id+" eligible="+eligible+" unavailable="+unavailable+" rangeRejected="+rangeRejected+" chosen="+(best==null?0:best.Id));
                 if(best==null)continue;
+                patrol.Audit(state,c,f.Id,"asset:"+best.Id);
                 f.TargetId=best.Id;targets.Add(best.Id);Travel(ref f,best.Direction,state.Hour,FormationOrder.Patrol);c.Forces[i]=f;
                 state.Record(CampaignEventKind.FormationDeployed,c,asset:best,force:f);
-                state.Decisions.Add(c.Tag+" FORCE ORDER "+f.AuditLine(state.Hour,radius)+" score="+CampaignRules.Number(bestScore)+" objective=patrol own installation using known threats");
+                state.Decisions.Add(c.Tag+" FORCE ORDER "+f.AuditLine(state.Hour,radius)+" score="+CampaignRules.Number(patrol.Score)+" objective=patrol own installation using known threats");
             }
         }
         private bool PlanSpecial(CampaignState state,int index,DiplomacySystem diplomacy,List<Sighting> objectives,HashSet<long> targets,Dictionary<long,int> committedAttack,ref MilitaryFormation f)
@@ -242,7 +289,8 @@ namespace Conquest
                 return true;
             }
             if(c.Credits<c.Doctrine.StrategicReserve(state,index)+DiplomacySystem.SortieCost)return false;
-            Sighting best=null;double score=double.NegativeInfinity;int enemy=-1;
+            Sighting best=null;int enemy=-1;
+            var expedition=new StrategicChoice(state,StrategicChoiceKind.Expedition,c.Id,f.Id,28);
             foreach(var sight in objectives)
             {
                 int power;committedAttack.TryGetValue(sight.Id,out power);
@@ -255,30 +303,34 @@ namespace Conquest
                 double d=ForecastFrontier.Distance(f.Home,sight.Direction,radius);
                 var war=state.Wars[(int)state.WarIds[index,j]-1];
                 if(war.ObjectiveSecuredHour>0&&war.Attacker==c.Id&&c.Doctrine.Name!="Raider")continue;
-                double value=DiplomacySystem.ObjectiveValue(sight)+sight.Level*5-d/3000-(sight.Id==f.LastTargetId?25:0)+(war.ObjectiveId==sight.Id?20:0)+(power>0?35:0);
-                if((best==null||value>score||value==score&&sight.Id<best.Id)&&diplomacy.RouteAllowed(state,index,j,f.Home,sight.Direction)){best=sight;score=value;enemy=j;}
+                double value=DiplomacySystem.ObjectiveValue(sight)+sight.Level*5-d/3000-(sight.Id==f.LastTargetId?25:0)
+                    +(war.ObjectiveId==sight.Id?war.Cause.StartsWith("Material shortage",StringComparison.Ordinal)?210:70:0)+(power>0?55:0);
+                if(diplomacy.RouteAllowed(state,index,j,f.Home,sight.Direction)&&expedition.Consider(sight.Id,value)){best=sight;enemy=j;}
             }
             if(best==null)return false;
+            expedition.Audit(state,c,f.Id,"asset:"+best.Id);
             f.TargetId=best.Id;f.MissionFaction=best.OwnerId;f.MissionWar=state.WarIds[index,enemy];targets.Add(f.TargetId);int assigned;committedAttack.TryGetValue(best.Id,out assigned);committedAttack[best.Id]=assigned+f.Strength;
             TreasuryLedger.Post(state,c,CampaignTransactionKind.ExpeditionSupply,-DiplomacySystem.SortieCost,f.Id);
             Travel(ref f,best.Direction,state.Hour,FormationOrder.Expedition);DiplomacySystem.NoteOperation(state,f.MissionWar);
             state.Record(CampaignEventKind.ExpeditionOrdered,c,state.Colonies[enemy],amount:DiplomacySystem.SortieCost,force:f,sight:best,subject:f.MissionWar,location:best.Direction,detail:"Assault deployment; engage only if objective is still valid on arrival");
-            state.Decisions.Add(c.Tag+" EXPEDITION war="+f.MissionWar+" objective="+best.Id+" score="+CampaignRules.Number(score)+" "+f.AuditLine(state.Hour,radius));
+            state.Decisions.Add(c.Tag+" EXPEDITION war="+f.MissionWar+" objective="+best.Id+" score="+CampaignRules.Number(expedition.Score)+" "+f.AuditLine(state.Hour,radius));
             return true;
         }
         private bool PlanDefense(CampaignState s,int index,Dictionary<long,int> committed,ref MilitaryFormation f)
         {
             var c=s.Colonies[index];if(!c.Holding.Contains(f.Home))return false;
-            InstallationBattle best=new InstallationBattle();double score=double.NegativeInfinity;
+            InstallationBattle best=new InstallationBattle();
+            var reinforcement=new StrategicChoice(s,StrategicChoiceKind.Reinforcement,c.Id,f.Id,12);
             foreach(var pair in s.ActiveBattles)
             {
                 var b=s.Battles[pair.Value];if(b.Defender!=c.Id||!c.Holding.Contains(b.Direction))continue;
                 int strength;committed.TryGetValue(b.AssetId,out strength);
                 if(strength>=Math.Max(24,b.AttackStrength)||!DiplomacySystem.Reachable(f,b.Direction,radius))continue;
                 double value=b.AttackStrength-strength-ForecastFrontier.Distance(f.Home,b.Direction,radius)/2000;
-                if(best.Id==0||value>score||value==score&&b.Id<best.Id){best=b;score=value;}
+                if(reinforcement.Consider(b.Id,value))best=b;
             }
             if(best.Id==0)return false;
+            reinforcement.Audit(s,c,f.Id,"battle:"+best.Id);
             f.TargetId=best.AssetId;int power;committed.TryGetValue(f.TargetId,out power);committed[f.TargetId]=power+f.Strength;
             Travel(ref f,best.Direction,s.Hour,FormationOrder.Reinforce);
             s.Record(CampaignEventKind.ReinforcementOrdered,c,s.Colonies[DiplomacySystem.Index(s,best.Attacker)],force:f,subject:best.Id,location:best.Direction,detail:"Respond to own installation siege");

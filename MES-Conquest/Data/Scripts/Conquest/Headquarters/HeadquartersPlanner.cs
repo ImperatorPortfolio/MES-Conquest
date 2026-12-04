@@ -75,7 +75,7 @@ namespace Conquest
                     var faction = MyAPIGateway.Session.Factions.TryGetFactionById(r.FactionId);
                     if (faction == null || faction.FounderId == 0 || !faction.IsEveryoneNpc())
                     { Defer(selected, "assigned NPC faction unavailable"); continue; }
-                    var prefab = HeadquartersSite.Select(faction, geometry.Starter ? "P12_MilitaryWatchtower" : r.HqPrefab);
+                    var prefab = HeadquartersSite.Select(faction, r.HqPrefab, geometry.Starter);
                     if (MyDefinitionManager.Static.GetPrefabDefinition(prefab.Name) == null)
                     { Defer(selected, "native prefab missing: " + prefab.Name); continue; }
                     lastBlocker[selected] = null;
@@ -92,7 +92,8 @@ namespace Conquest
                     {
                         r.HqX = point.X; r.HqY = point.Y; r.HqZ = point.Z;
                         r.HasHeadquarters = true;
-                        if(geometry.Starter){r.ClaimX=d.X;r.ClaimY=d.Y;r.ClaimZ=d.Z;r.HqPrefab=prefab.Name;}
+                        r.HqPrefab=prefab.Name;
+                        if(geometry.Starter){r.ClaimX=d.X;r.ClaimY=d.Y;r.ClaimZ=d.Z;}
                         changed = true;
                         log("HQ " + r.Id + " SITE SURVEYED after " + r.HqSurveyAttempts +
                             " candidates | prefab=" + prefab.Name + " | site=" + point);
@@ -162,8 +163,9 @@ namespace Conquest
         {
             site = planet.Surface(d);
             foreach (var other in records)
-                if (other.HasHeadquarters && Vector3D.DistanceSquared(other.Headquarters(), site) < 500 * 500)
-                { rejection = "existing HQ within 500 m"; return false; }
+                if (other.HasHeadquarters &&
+                    ForecastFrontier.Distance(d,Vector3D.Normalize(other.Headquarters()-planet.Centre),planet.Radius)<CampaignRules.HeadquartersSpacing)
+                { rejection = "existing HQ within 20 km"; return false; }
             Vector3D up, forward;
             double min, max;
             HeadquartersSite.Measure(planet, site, prefab, out up, out forward, out min, out max);

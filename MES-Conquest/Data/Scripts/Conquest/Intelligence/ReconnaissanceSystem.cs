@@ -98,19 +98,22 @@ namespace Conquest
             for(int i=0;i<Sectors;i++)
                 if(c.SurveyCompleted[i]==0||state.Hour-c.SurveyCompleted[i]>=RefreshHours)due++;
             int horizon=c.Doctrine.Name=="Raider"||c.Doctrine.Name=="Security"?48:96;
+            if(StrategicFacilities.Find(state,c,InstallationKind.IntelligenceCenter)!=null)horizon=horizon*3/4;
             int missionHours=Math.Max(1,(int)Math.Ceiling(2*range/Speed));
             int demand=(due*missionHours+horizon-1)/horizon;
             var cap=new InfrastructureCapacity(c);
-            bool eligible=c.Scouts.Count<demand&&c.Scouts.Count<cap.Scouts&&cap.WorkUsed<cap.Work&&cap.AdminUsed<cap.Admin&&cap.SupplyUsed<cap.Supply&&cap.ReservedUpkeep+Upkeep<=cap.Income;
+            bool eligible=c.Scouts.Count<demand&&c.Scouts.Count+1<cap.Scouts&&cap.WorkUsed<cap.Work&&cap.AdminUsed<cap.Admin&&cap.SupplyUsed<cap.Supply&&cap.ReservedUpkeep+Upkeep<=cap.OperatingIncome;
             long reserve=c.Doctrine.StrategicReserve(state,DiplomacySystem.Index(state,c.Id));
-            bool affordable=c.Credits>=Cost+reserve;
+            long procurement=c.StoredDrones>0?Cost*2/3:Cost;
+            bool affordable=c.Credits>=procurement+reserve;
             state.Decisions.Add(c.Tag+" SCOUT PROCUREMENT "+(!eligible?"reject: survey demand or support/economic capacity":!affordable?"reject: reserve":"accept")+" count="+c.Scouts.Count+" support="+cap.Scouts+" demand="+demand+" dueSectors="+due+" missionHours="+missionHours+" horizon="+horizon+" cash="+c.Credits+" reserve="+reserve);
             if(eligible&&affordable)
             {
                 var s=new ReconScout{Id=state.NextAssetId++,OwnerId=c.Id,Serial=++c.NextScoutSerial,Remaining=1,Position=c.Centre};
-                TreasuryLedger.Post(state,c,CampaignTransactionKind.ScoutConstruction,-Cost,s.Id);
+                if(c.StoredDrones>0)c.StoredDrones--;
+                TreasuryLedger.Post(state,c,CampaignTransactionKind.ScoutConstruction,-procurement,s.Id);
                 c.Scouts.Add(s);
-                state.Record(CampaignEventKind.ScoutOrdered,c,count:s.Serial,amount:Cost,subject:s.Id);
+                state.Record(CampaignEventKind.ScoutOrdered,c,count:s.Serial,amount:procurement,subject:s.Id);
             }
             for(int index=0;index<c.Scouts.Count;index++)
             {
@@ -118,9 +121,8 @@ namespace Conquest
                 if(index>=cap.Scouts||s.Remaining>0||s.Active)continue;
                 if(s.Integrity<100)
                 {
-                    // Existing SC forecast service only: do not claim a material-backed repair.
                     int repair=Math.Min(20,100-s.Integrity);long cost=Cost*repair/200;
-                    if(c.Credits>=reserve+cost){TreasuryLedger.Post(state,c,CampaignTransactionKind.ScoutRepair,-cost,s.Id);s.Integrity+=repair;state.Record(CampaignEventKind.ScoutRepaired,c,amount:cost,subject:s.Id,location:s.Position,detail:"Integrity "+s.Integrity+"%; transitional SC service");}
+                    if(c.Components>0&&c.Credits>=reserve+cost){c.Components--;TreasuryLedger.Post(state,c,CampaignTransactionKind.ScoutRepair,-cost,s.Id);s.Integrity+=repair;state.Record(CampaignEventKind.ScoutRepaired,c,amount:cost,subject:s.Id,location:s.Position,detail:"Integrity "+s.Integrity+"%; transitional SC service");}
                     continue;
                 }
                 // Do not repeatedly survey fresh sectors or duplicate an active mission.

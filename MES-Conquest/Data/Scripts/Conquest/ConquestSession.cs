@@ -24,7 +24,16 @@ namespace Conquest
         private HeadquartersCapture capture;
         private bool captureFailed;
         private bool hqStreamingFailed;
-        private BorderRenderer renderer;
+        private BorderRenderer renderer,liveRenderer;
+        private PoliticalSimulation liveCampaign;
+        private SystemCampaign systemCampaign;
+        private GalaxyCampaignRuntime galaxy;
+        private ConquestSpawnPolicy spawnPolicy;
+        private LiveSiteStreamer siteStreamer;
+        private int liveBorderRevision=-1;
+        private CampaignState renderedLiveState;
+        private bool liveStreamFailed,showLiveMap;
+        private long pendingLiveWaypoint;
         private ConquestWindow window;
         private PlanetGeography geography;
         private CampaignVictory victory;
@@ -37,7 +46,6 @@ namespace Conquest
         private long identity;
         private bool borderEnabled = true;
         private string inventory="";
-        private int discoveryChanged,discoveryStart;
         private void RefreshStarterInventory()
         {
             string next=factions.StarterInventory(data.Territories);
@@ -47,6 +55,7 @@ namespace Conquest
         public override void LoadData()
         {
             Log("LOAD DATA / Stage 01");
+            spawnPolicy=new ConquestSpawnPolicy(Log);
         }
 
         public override void BeforeStart()
@@ -73,40 +82,31 @@ namespace Conquest
             frame++;
             try
             {
+                if(!loaded)
+                {
+                    data=CampaignStorage.Load();loaded=true;
+                    if(data==null)
+                    {
+                        galaxy=new GalaxyCampaignRuntime(factions,CanAdmin,Log,Say,(name,desc,point)=>SetSurveyWaypoint(name,desc,point,ConquestCanvas.Gold),(name,desc,point)=>SetSurveyWaypoint(name,desc,point,ConquestCanvas.Gold,false,true),()=>spawnPolicy==null?"Unavailable":spawnPolicy.Summary);
+                        if(requestedMap){requestedMap=false;galaxy.RequestMap();}
+                    }
+                }
+                if(galaxy!=null)
+                {
+                    if(spawnPolicy!=null)spawnPolicy.Tick(player);
+                    galaxy.Update(player.GetPosition(),player.IdentityId);return;
+                }
                 if (!ready)
                 {
                     if (frame % 120 == 1)
                     {
-                        if (!loaded) { data = CampaignStorage.Load(); loaded = true; }
-                        planet = EarthPlanet.Discover(data == null ? 0 : data.PlanetId);
-                        if (planet == null) { state = "Waiting for EarthLike"; return; }
+                        planet = EarthPlanet.Discover(data == null ? 0 : data.PlanetId,player.GetPosition());
+                        if (planet == null) { state = "Waiting for a campaign world"; return; }
                         identity = player.IdentityId;
                         factions.Refresh(identity);
-                        // Let the game initialize economy factions before snapshotting assignments.
-                        if(data==null)
-                        {
-                            if(discoveryStart==0)discoveryStart=frame;
-                            string roster=factions.StarterInventory(new System.Collections.Generic.List<TerritoryRecord>());
-                            if(roster!=inventory){inventory=roster;discoveryChanged=frame;}
-                            if(frame-discoveryChanged<600&&frame-discoveryStart<3600){state="Discovering registered factions";return;}
-                            inventory="";
-                        }
-                        Log("EARTH DETECTED id=" + planet.Entity.EntityId + " radius=" + planet.Radius.ToString("F1", Inv));
-                        if (data == null)
-                        {
-                            data = new CampaignData { Version=CampaignData.StarterVersion, PlanetId = planet.Entity.EntityId, Radius = planet.Radius,
-                                CentreX = planet.Centre.X, CentreY = planet.Centre.Y, CentreZ = planet.Centre.Z,
-                                Territories = SphericalTerritories.Generate(CampaignData.StarterSlots) };
-                            geometry = new SphericalTerritories(data.Territories,planet.Radius);
-                            factions.AssignStarter(data.Territories,Log);
-                            RefreshStarterInventory();
-                            Log("STARTER CAMPAIGN GENERATED");
-                        }
-                        else
-                        {
-                            geometry = new SphericalTerritories(data.Territories,data.Starter?planet.Radius:0);
-                            if(data.Starter){factions.AssignStarter(data.Territories,Log);RefreshStarterInventory();}
-                        }
+                        Log("LEGACY HOME DETECTED id=" + planet.Entity.EntityId + " radius=" + planet.Radius.ToString("F1", Inv));
+                        geometry = new SphericalTerritories(data.Territories,data.Starter?planet.Radius:0);
+                        if(data.Starter){factions.AssignStarter(data.Territories,Log);RefreshStarterInventory();}
                         CampaignStorage.Validate(data, planet, geometry);
                         CampaignStorage.Save(data);
                         Finish();
@@ -144,7 +144,7 @@ namespace Conquest
                 if (frame % 10 == 0 || current == -2)
                 {
                     Vector3D p = player.GetPosition();
-                    int region = planet.Contains(p) ? geometry.Classify(p - planet.Centre) : -1;
+                    int region = planet.Contains(p)?(LiveActive?ForecastBorderAtlas.At(liveCampaign.Committed,p-planet.Centre):geometry.Classify(p-planet.Centre)):-1;
                     if (region != current)
                     {
                         current = region;
@@ -191,12 +191,58 @@ namespace Conquest
                 renderer=new BorderRenderer(planet,geometry,data.Territories,factions);renderer.Enabled=borderEnabled;
                 current=-2;
             }
-            if (renderer != null && !rendererFailed && MyAPIGateway.Session.Camera != null)
+            if(liveCampaign!=null)
             {
-                try { renderer.Update(MyAPIGateway.Session.Camera.Position, frame % 30 == 0); }
+                if(liveCampaign.Restoring)liveCampaign.RestoreStep();
+                else if(frame%60==0&&liveCampaign.TryStartLive())
+                    Say("Conquest is live. The system clock runs automatically; admins can advance or review turns from the Planet Map.");
+            }
+            if(systemCampaign!=null)
+            {
+                try{systemCampaign.Step(frame);}
+                catch(Exception e){Log("SYSTEM CLOCK FAILED "+e);systemCampaign=null;}
+            }
+            if(LiveActive&&frame%5==0&&!liveStreamFailed)
+            {
+                try{siteStreamer.SurveyStep(liveCampaign.Committed);RefreshLiveWaypoint();}
+                catch(Exception e){liveStreamFailed=true;Log("LIVE SITE SURVEY FAILED "+e);Say("Live site survey paused safely. See log.");}
+            }
+            if(LiveActive&&frame%60==0&&!liveStreamFailed)
+            {
+                try
+                {
+                    var controlled=player.GetPosition();
+                    var body=player.Character==null?controlled:player.Character.GetPosition();
+                    var view=MyAPIGateway.Session.IsCameraUserControlledSpectator&&MyAPIGateway.Session.Camera!=null
+                        ?MyAPIGateway.Session.Camera.Position:controlled;
+                    siteStreamer.Update(liveCampaign.Committed,view,controlled,body);
+                }
+                catch(Exception e){liveStreamFailed=true;Log("LIVE SITE STREAM FAILED "+e);Say("Live site streaming paused safely. See log.");}
+            }
+            if(LiveActive&&liveBorderRevision!=liveCampaign.Latest&&!rendererFailed&&(liveRenderer==null||frame%20==0))
+            {
+                try
+                {
+                    var sample=liveCampaign.Committed;
+                    if(LiveBorderContours.Changed(renderedLiveState,sample))
+                    {
+                        if(liveRenderer!=null)liveRenderer.Clear();
+                        liveRenderer=new BorderRenderer(planet,geometry,data.Territories,factions,LiveBorderContours.Build(sample));
+                        liveRenderer.Enabled=borderEnabled;renderedLiveState=sample;current=-2;
+                    }
+                    liveBorderRevision=liveCampaign.Latest;
+                }
+                catch(Exception e){DisableRenderer(e);}
+            }
+            var activeRenderer=LiveActive?liveRenderer:renderer;
+            if (activeRenderer != null && !rendererFailed && MyAPIGateway.Session.Camera != null)
+            {
+                try { activeRenderer.Update(MyAPIGateway.Session.Camera.Position, frame % 30 == 0); }
                 catch (Exception ex) { DisableRenderer(ex); }
             }
         }
+
+        private bool LiveActive {get{return liveCampaign!=null&&liveCampaign.Available;}}
 
         private void Finish()
         {
@@ -208,13 +254,19 @@ namespace Conquest
             if (planner.Complete) planner = null;
             geography = new PlanetGeography(planet, Log);
             if(!data.Starter)victory = new CampaignVictory(data, factions);
+            else
+            {
+                liveCampaign=new PoliticalSimulation(data,geometry,factions,CanAdmin,Log,true);
+                siteStreamer=new LiveSiteStreamer(planet,Log);liveCampaign.BeginRestore();
+                systemCampaign=new SystemCampaign(data,liveCampaign,factions,CanAdmin,Log);
+            }
             ready = true; state = "Ready";
             if (planner != null) Log("HQ survey started/resumed for missing assigned territories.");
             Log("READY territories=" + data.Territories.Count + " arcs=" + geometry.Borders.Count);
             foreach (var r in data.Territories)
                 Log("REGION " + r.Id + " | " + factions.Label(r) + " | " + factions.Relationship(r) +
                     " | HQ=" + r.HasHeadquarters + " | PRIMARY=" + r.PrimaryEnemy + " | STRATEGIC=" + r.StrategicHeadquarters);
-            MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+Q | Controls tab", 8000, "Green");
+            MyAPIGateway.Utilities.ShowNotification("CONQUEST READY | Ctrl+Shift+Q | Settings", 8000, "Green");
             Say(data.Starter?"Starter campaign ready. HQs commission progressively; Ctrl+Shift+Q for faction details.":"Earth ready. "+factions.Shortfall()+". Open the conquest window for controls.");
             EvaluateVictory();
         }
@@ -258,6 +310,7 @@ namespace Conquest
             if (args.Length == 0 || (!args[0].Equals("/cq", StringComparison.OrdinalIgnoreCase) &&
                 !args[0].Equals("!cq", StringComparison.OrdinalIgnoreCase))) return;
             send = false;
+            if(galaxy!=null){galaxy.Chat(args);return;}
             string cmd = args.Length > 1 ? args[1].ToLowerInvariant() : "map";
             try
             {
@@ -265,6 +318,9 @@ namespace Conquest
                 switch (cmd)
                 {
                     case "map": RequestMap(); break;
+                    case "live": showLiveMap=true;RequestMap();break;
+                    case "site": MarkLiveSite(args.Length>2?args[2]:"mine"); break;
+                    case "sites": ListLiveSites(); break;
                     case "victory":
                         if (!ready) { Diagnostics(); break; }
                         if(data.Starter){Say("Victory rules are not active in the starter campaign.");break;}
@@ -287,7 +343,7 @@ namespace Conquest
                     case "resurvey":
                         if (args.Length != 2) { Say("Usage: /cq resurvey"); break; }
                         ResurveyHeadquarters(); break;
-                    default: Say("Ctrl+Shift+Q: conquest window, Controls tab. /cq map | walls | border | hq [01-12|clear] | hqs | victory" +
+                    default: Say("Ctrl+Shift+Q: conquest window, Settings. /cq map | walls | border | hq [01-12|clear] | hqs | victory" +
                         (CanAdmin() ? " | diag | resurvey (admin)." : ".")); break;
                 }
             }
@@ -297,6 +353,7 @@ namespace Conquest
         private void RequestMap()
         {
             if (failed) { Say(state); return; }
+            if(galaxy!=null){galaxy.RequestMap();return;}
             // Retain requests made during faction discovery; open once initialization completes.
             requestedMap = true; mapWait = 0; mapFailed = false; Log("MAP REQUEST");
             if(!ready)Say("Conquest initializing; map will open when the roster is ready.");
@@ -315,13 +372,92 @@ namespace Conquest
                 if (window == null) window = new ConquestWindow(data, geometry, factions, geography, victory,
                     headquarters, PlayerDirection, r => SetHeadquartersWaypoint(r, false), () => requestedVictory = true,
                     new ConquestControlsView(CanAdmin, () => borderEnabled, ExecuteControl, AdminDiagnostics),
-                    data.Starter?new PoliticalSimulation(data,geometry,factions,CanAdmin,Log):null);
+                    liveCampaign,SetLiveSiteWaypoint,Log,systemCampaign,planet.Entity.Generator.Id.SubtypeName);
                 // The focused screen advances the same map producer even while the world is paused.
                 window.PausesGameInSinglePlayer = !data.Starter; // Commissioning continues while the starter map is open.
                 window.Open();
+                if(showLiveMap){showLiveMap=false;window.OpenEarth();}
                 if (!window.IsOpen) { mapFailed = true; Say("Native map open rejected. See log."); Log("MAP REJECTED"); }
             }
             catch (Exception ex) { mapFailed = true; Log("MAP FAILED " + ex); Say("Map failed: " + ex.Message); }
+        }
+
+        private bool SetLiveSiteWaypoint(Installation site)
+        {
+            if(!CanAdmin()||!LiveActive||site==null)return false;
+            if(LiveSiteStreamer.IsOriginalHeadquarters(liveCampaign.Committed,site.Id))return PublishLiveWaypoint(site,site.Position);
+            if(liveStreamFailed){Say("Live site survey is unavailable; see game log.");return false;}
+            Vector3D point;string reason;
+            var result=siteStreamer.Waypoint(liveCampaign.Committed,site,true,out point,out reason);
+            if(result==SiteSurveyResult.Ready){pendingLiveWaypoint=0;return PublishLiveWaypoint(site,point);}
+            ClearStaleLiveWaypoint(site.Id);
+            if(result==SiteSurveyResult.Unavailable){pendingLiveWaypoint=0;Say(reason);return false;}
+            pendingLiveWaypoint=site.Id;Say("Surveying terrain for site #"+site.Id+". A GPS marker will appear once a suitable footprint is found.");
+            return false;
+        }
+
+        private void RefreshLiveWaypoint()
+        {
+            if(pendingLiveWaypoint==0)return;
+            Installation site=null;
+            foreach(var c in liveCampaign.Committed.Colonies)if(!c.Defeated)
+            {
+                site=c.Assets.Find(a=>a.Id==pendingLiveWaypoint&&a.Serviceable);
+                if(site!=null)break;
+            }
+            if(site==null){pendingLiveWaypoint=0;Say("The requested site is no longer operational.");return;}
+            Vector3D point;string reason;
+            var result=siteStreamer.Waypoint(liveCampaign.Committed,site,true,out point,out reason);
+            if(result==SiteSurveyResult.Pending)return;
+            pendingLiveWaypoint=0;
+            if(result==SiteSurveyResult.Ready)PublishLiveWaypoint(site,point);
+            else Say("Site #"+site.Id+": "+reason);
+        }
+
+        private string SiteGpsDescription(long id){return "MES-Conquest live site "+id+" / "+liveCampaign.Committed.DecisionSeed;}
+
+        private void ClearStaleLiveWaypoint(long id)
+        {
+            var session=MyAPIGateway.Session;
+            if(session.Player==null||session.GPS==null)return;
+            long player=session.Player.IdentityId;
+            foreach(var gps in session.GPS.GetGpsList(player))
+                if(gps.Description==SiteGpsDescription(id))session.GPS.RemoveGps(player,gps.Hash);
+        }
+
+        private bool PublishLiveWaypoint(Installation site,Vector3D point)
+        {
+            return SetSurveyWaypoint("CQ "+site.Definition.Name+" #"+site.Id,SiteGpsDescription(site.Id),point,null);
+        }
+
+        private void MarkLiveSite(string requested)
+        {
+            if(!CanAdmin()||!LiveActive){Say("The planetary campaign is still initializing or administrator access is unavailable.");return;}
+            long id;bool exact=long.TryParse(requested,out id);
+            if(!exact&&!requested.Equals("mine",StringComparison.OrdinalIgnoreCase)){Say("Usage: /cq site [mine|site ID]");return;}
+            Installation selected=null;
+            double distance=double.MaxValue;
+            var player=MyAPIGateway.Session.Player.GetPosition();
+            foreach(var c in liveCampaign.Committed.Colonies)if(!c.Defeated)foreach(var a in c.Assets)
+            {
+                if(!a.Serviceable||(exact?a.Id!=id:a.Kind!=InstallationKind.Mine))continue;
+                double d=Vector3D.DistanceSquared(player,a.Position);
+                if(d<distance){distance=d;selected=a;}
+            }
+            if(selected==null){Say("No commissioned matching site yet. Advance the live campaign or use /cq sites.");return;}
+            SetLiveSiteWaypoint(selected);
+        }
+
+        private void ListLiveSites()
+        {
+            if(!CanAdmin()||!LiveActive){Say("The planetary campaign is still initializing or administrator access is unavailable.");return;}
+            var rows=new System.Collections.Generic.List<Installation>();
+            foreach(var c in liveCampaign.Committed.Colonies)if(!c.Defeated)foreach(var a in c.Assets)if(a.Serviceable)rows.Add(a);
+            var position=MyAPIGateway.Session.Player.GetPosition();
+            rows.Sort((a,b)=>Vector3D.DistanceSquared(position,a.Position).CompareTo(Vector3D.DistanceSquared(position,b.Position)));
+            for(int i=0;i<Math.Min(8,rows.Count);i++)
+            {var a=rows[i];Say(a.Id+" | "+a.Definition.Name+" L"+a.Level+" | "+(Vector3D.Distance(position,a.Position)/1000).ToString("F1",Inv)+" km");}
+            Say("Use /cq site <ID> to mark a site, or /cq site mine for the nearest mine.");
         }
 
         private Vector3D PlayerDirection()
@@ -350,6 +486,9 @@ namespace Conquest
                     case ConquestControl.ClearHQs: return ClearHeadquartersWaypoints();
                     case ConquestControl.Borders: return ToggleBorders();
                     case ConquestControl.BorderGPS: return MarkNearestBorder();
+                    case ConquestControl.ExportCampaign:
+                        if (!CanAdmin()) return "Administrator permission required.";
+                        return LiveActive ? liveCampaign.ExportAudit() : "The campaign is not ready.";
                     case ConquestControl.Diagnostics:
                         if (!CanAdmin()) return "Administrator permission required.";
                         Diagnostics(); return "Diagnostics written to chat and log.";
@@ -379,6 +518,7 @@ namespace Conquest
         {
             borderEnabled = !borderEnabled;
             if (renderer != null) { renderer.Enabled = borderEnabled; renderer.Clear(); }
+            if (liveRenderer != null) { liveRenderer.Enabled=borderEnabled;liveRenderer.Clear(); }
             string message = "Border walls " + (borderEnabled ? "enabled" : "disabled");
             Say(message); return message;
         }
@@ -388,7 +528,7 @@ namespace Conquest
             if (!ready) { Diagnostics(); return "Campaign is not ready."; }
             Vector3D d = PlayerDirection();
             if (d.LengthSquared() < 1) { Say("Enter Earth territory first."); return "Enter Earth territory first."; }
-            Vector3D near = geometry.NearestBorder(Vector3D.Normalize(d));
+            Vector3D near = LiveActive&&liveRenderer!=null?liveRenderer.Nearest(Vector3D.Normalize(d)):geometry.NearestBorder(Vector3D.Normalize(d));
             if(near.LengthSquared()<.5)return "No commissioned frontier yet.";
             Vector3D point = planet.Surface(near) + near * 10;
             return SetSurveyWaypoint("CQ Nearest border", "MES-Conquest border survey waypoint", point, null)
@@ -404,7 +544,7 @@ namespace Conquest
                 Vector3D direction = PlayerDirection();
                 if (direction.LengthSquared() < 1)
                 { const string message = "Enter Earth territory or select a region."; Say(message); return message; }
-                index = geometry.Classify(direction);
+                index = LiveActive?ForecastBorderAtlas.At(liveCampaign.Committed,direction):geometry.Classify(direction);
             }
             else
             {
@@ -595,21 +735,28 @@ namespace Conquest
 
         public override void Draw()
         {
-            if (!ready || rendererFailed || renderer == null || MyAPIGateway.Session == null || MyAPIGateway.Session.Camera == null) return;
-            try { renderer.Draw(MyAPIGateway.Session.Camera, current,
+            if(galaxy!=null){galaxy.DrawBorders();return;}
+            var activeRenderer=LiveActive?liveRenderer:renderer;
+            if (!ready || rendererFailed || activeRenderer == null || MyAPIGateway.Session == null || MyAPIGateway.Session.Camera == null) return;
+            try { activeRenderer.Draw(MyAPIGateway.Session.Camera, current,
                 (window == null || !window.IsOpen) && MyAPIGateway.Gui != null && !MyAPIGateway.Gui.IsCursorVisible); }
             catch (Exception ex) { DisableRenderer(ex); }
         }
 
         private void DisableRenderer(Exception ex)
         {
-            rendererFailed = true; renderer.Clear();
+            rendererFailed = true;if(renderer!=null)renderer.Clear();if(liveRenderer!=null)liveRenderer.Clear();
             Log("BORDER RENDERER FAILED " + ex);
             Say("Border renderer failed; territory classification remains active. See log.");
         }
 
         public override void SaveData()
         {
+            if(galaxy!=null)
+            {
+                try { galaxy.SaveClock(); } catch(Exception ex) { Fail(ex); }
+                return;
+            }
             if (ready && !failed)
                 try { CampaignStorage.Save(data); } catch (Exception ex) { Fail(ex); }
         }
@@ -625,6 +772,8 @@ namespace Conquest
         protected override void UnloadData()
         {
             ready = false;
+            if(galaxy!=null){galaxy.Dispose();galaxy=null;}
+            if(spawnPolicy!=null){spawnPolicy.Dispose();spawnPolicy=null;}
             if (window != null)
             {
                 if (window.IsOpen) window.CloseNow();
@@ -634,6 +783,7 @@ namespace Conquest
             if (geography != null) geography.Dispose();
             if (chatAttached) MyAPIGateway.Utilities.MessageEntered -= Chat;
             if (renderer != null) renderer.Clear();
+            if (liveRenderer != null) liveRenderer.Clear();
             if (capture != null) capture.Stop();
             if (headquarters != null) headquarters.Stop();
             Log("UNLOAD");

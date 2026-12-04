@@ -19,12 +19,13 @@ namespace Conquest
         public double StarterAreaFraction {get{return (1-Math.Cos(angle))/2;}}
         public readonly List<BorderArc> Borders = new List<BorderArc>();
 
-        public SphericalTerritories(List<TerritoryRecord> records, double starterPlanetRadius=0)
+        public SphericalTerritories(List<TerritoryRecord> records, double starterPlanetRadius=0,bool strategicFront=false)
         {
             starter=starterPlanetRadius>0;
             angle=starter?CampaignData.StarterRadius/starterPlanetRadius:0;
-            int count=starter?CampaignData.StarterSlots:Count;
-            if(records==null||records.Count!=count||angle>=Math.PI/4)throw new InvalidOperationException("Invalid campaign geometry.");
+            if(strategicFront)angle=Math.Min(angle,Math.PI/5);
+            int count=strategicFront&&starter&&records!=null?records.Count:starter?CampaignData.StarterSlots:Count;
+            if(records==null||records.Count!=count||count<2||angle>=Math.PI/4)throw new InvalidOperationException("Invalid campaign geometry.");
             this.records=records;seeds=new Vector3D[count];active=new bool[count];
             for (int i = 0; i < count; i++)
             {

@@ -14,9 +14,9 @@ namespace Conquest
         private CampaignState source;
         private readonly List<int> rows=new List<int>();
         private static readonly Color Hostile=new Color(244,111,100),Friendly=new Color(117,203,138);
-        private const int PageSize=9;
-        private static readonly ConquestRect Toggle=new ConquestRect(.70f,.217f,.25f,.04f),Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
-        private static ConquestRect Row(int i){return new ConquestRect(.70f,.264f+i*.057f,.25f,.055f);}
+        private const int PageSize=8;
+        private static readonly ConquestRect Toggle=new ConquestRect(.70f,.248f,.25f,.035f),Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
+        private static ConquestRect Row(int i){return new ConquestRect(.70f,.289f+i*.055f,.25f,.053f);}
         private int LastPage {get{return Math.Max(0,(rows.Count-1)/PageSize);}}
         private void Refresh(CampaignState s,int selected,bool perspective)
         {
@@ -56,8 +56,7 @@ namespace Conquest
         {
             Refresh(s,selected,perspective);
             int active=0;foreach(int i in rows)if(wars&&s.Wars[i].Active)active++;
-            c.Rect(new ConquestRect(.682f,.18f,.001f,.72f),ConquestCanvas.Hairline);
-            c.Text(wars?"WAR REGISTRY / "+active+" ACTIVE":"DIPLOMACY / "+s.Colonies[selected].Tag,.70f,.18f,.25f,.85f,Color.White);
+            c.Text(wars?"WAR REGISTRY / "+active+" ACTIVE":"DIPLOMACY / "+s.Colonies[selected].Tag,.70f,.213f,.25f,.84f,Color.White);
             c.Button(Toggle,wars?"Wars / Show relations >":"Relations / Show wars >",wars);
             for(int i=0;i<PageSize&&page*PageSize+i<rows.Count;i++)
             {

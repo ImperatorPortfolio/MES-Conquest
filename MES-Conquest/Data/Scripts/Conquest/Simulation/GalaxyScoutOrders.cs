@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Sandbox.ModAPI;
+using Sandbox.ModAPI.Ingame;
+using VRage.Game.ModAPI;
+using VRage.ModAPI;
+using VRageMath;
+
+namespace Conquest
+{
+    internal sealed partial class GalaxyCampaignRuntime
+    {
+        internal int ReconOwner()
+        {
+            var session=MyAPIGateway.Session;
+            var p=session==null?null:session.Player;
+            var f=p==null?null:session.Factions.TryGetPlayerFaction(p.IdentityId);
+            return State==null||f==null?-1:GalaxyFronts.Slot(State,f.FactionId);
+        }
+
+        private bool ReconCanOrder(int owner)
+        {
+            return State!=null&&draft==null&&State.Winner<0&&owner>=0&&State.Factions[owner].Player&&
+                (MyAPIGateway.Multiplayer==null||MyAPIGateway.Multiplayer.IsServer);
+        }
+
+        internal bool CanSeeScout(GalaxyOperation op)
+        {
+            int owner=ReconOwner();
+            return op.Owner==owner||physicalAssets.ScoutInVisualRange(op.Id,PlayerPosition);
+        }
+
+        internal long OwnScout(long world)
+        {
+            int owner=ReconOwner();
+            var op=State==null?null:State.Operations.Find(x=>x.World==world&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+            return op==null?0:op.Id;
+        }
+
+        private void CommitRecon(GalaxyCampaignSave copy)
+        {GalaxyCampaignRules.Validate(copy);Persist(copy);State=copy;}
+
+        internal void AssertScoutState(long id,int expected,Action<GalaxyCampaignSave,GalaxyWorld,GalaxyOperation> update)
+        {
+            var op=State==null?null:State.Operations.Find(x=>x.Id==id&&x.Kind==GalaxyOperations.Scout);
+            if(op==null||GalaxyScout.Phase(op)!=expected)return;
+            var copy=GalaxyCampaignRules.Copy(State);
+            var scout=copy.Operations.Find(x=>x.Id==id);
+            var world=GalaxyCampaignRules.Find(copy,scout.World);
+            update(copy,world,scout);CommitRecon(copy);
+            log("GALAXY SCOUT "+id+" "+GalaxyScout.Status(scout,copy.Turn));
+            if(copy.Factions[scout.Owner].Player&&(
+                expected==GalaxyScout.Observe||expected==GalaxyScout.Return||expected==GalaxyScout.Service))
+                say("Scout #"+id+" | "+GalaxyScout.Status(scout,copy.Turn));
+        }
+
+        internal void RecordScoutAttitude(long id,int phase,int tick,string hull,string controller,string lift,string speed)
+        {log("GALAXY SCOUT "+id+" attitude phase="+phase+" tick="+tick+" hullUp="+hull+" remoteUp="+controller+" liftN="+lift+" speed="+speed);}
+
+        internal void StreamScoutOut(long id,Vector3D last,bool functional)
+        {
+            var a=State==null?null:State.Operations.Find(x=>x.Id==id&&x.Kind==GalaxyOperations.Scout);
+            if(a==null)return;
+            int phase=GalaxyScout.Phase(a);
+            if(phase==GalaxyScout.Ready||phase==GalaxyScout.Service)return;
+            AssertScoutState(id,phase,(state,w,scout)=>
+            {
+                var point=Vector3D.Normalize(last-w.Centre);
+                if(phase==GalaxyScout.Return||!functional)
+                    GalaxyScout.Recall(scout,w,state.Turn,point,!functional?"Equipment offline at stream-out":scout.ScoutCondition);
+                else GalaxyScout.Leg(scout,w,state.Turn,point,false);
+            });
+        }
+
+        internal void ScoutOrder(long id,long worldId,Vector3D direction)
+        {
+            int owner=ReconOwner();
+            if(!ReconCanOrder(owner)){say("Scout orders require an active player faction and the campaign host.");return;}
+            var op=State.Operations.Find(x=>x.Id==id&&x.World==worldId&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+            if(op==null||!GalaxyScout.IsOwnReady(op,State.Turn)){say("Select your commissioned, ready scout.");return;}
+            var w=GalaxyCampaignRules.Find(State,worldId);
+            if(w==null||direction.LengthSquared()<.1)return;
+            direction=Vector3D.Normalize(direction);
+            int cell=TerritorialControl.Region(direction),target=w.Control[cell];
+            if(ForecastFrontier.Distance(GalaxyScout.Home(op),direction,w.Radius)>Math.Min(w.Radius*1.65,110000))
+            {say("That destination is outside this scout's range.");return;}
+            if(target>=0&&target!=owner&&State.Diplomacy[owner*State.Factions.Count+target]<0&&
+                !GalaxyOperations.Operational(State,w,owner,InstallationKind.IntelligenceCenter))
+            {say("Scouting hostile sectors requires an operational Intelligence Centre.");return;}
+            if(!GalaxyScout.CanFund(State.Factions[owner],op,GalaxyScout.Upkeep))
+            {say("Scout sortie needs 2,000 campaign credits or remaining starter sortie allowance.");return;}
+            AssertScoutState(id,GalaxyScout.Ready,(s,world,a)=>GalaxyScout.Dispatch(a,world,s.Turn,cell,direction));
+            say("Scout #"+id+" dispatched to "+w.Name+" sector "+(cell+1)+".");
+        }
+
+        internal void RecallScout(long id)
+        {
+            int owner=ReconOwner();if(!ReconCanOrder(owner))return;
+            var op=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+            if(op==null)return;
+            int phase=GalaxyScout.Phase(op);
+            if(phase!=GalaxyScout.Outbound&&phase!=GalaxyScout.Observe){say("That scout is not on an outbound or observation leg.");return;}
+            var world=GalaxyCampaignRules.Find(State,op.World);
+            var from=PhysicalDirection(op,world,State.Turn);
+            AssertScoutState(id,phase,(s,w,a)=>GalaxyScout.Recall(a,w,s.Turn,from,"Recalled"));
+            say("Scout #"+id+" recalled.");
+        }
+
+        internal bool ScoutReportWaypoint(long id)
+        {
+            int owner=ReconOwner();if(State==null||owner<0)return false;
+            GalaxyReconReport report=null;
+            foreach(var r in State.Recon)
+                if(r.Owner==owner&&r.Scout==id&&(report==null||r.Turn>=report.Turn))report=r;
+            if(report==null){say("This scout has not reported yet.");return false;}
+            return mark("CQ Scout #"+id+" / Last report","Conquest scout report "+id,report.Fix);
+        }
+
+        internal string SectorReport(long world,int cell)
+        {
+            if(State==null)return null;
+            var r=GalaxyScout.Latest(State,world,ReconOwner(),cell);
+            if(r==null)return null;
+            return (r.Expires<State.Turn?"Last known":r.ObservedLive?"Camera report":"Campaign report")+" R"+r.Turn+": "+
+                r.Facilities+" facilities, "+r.Units+" units"+(string.IsNullOrEmpty(r.Contacts)?"":" / "+r.Contacts);
+        }
+
+        internal void ScoutChat(string[] args)
+        {
+            int owner=ReconOwner();
+            string cmd=args.Length>2?args[2].ToLowerInvariant():"help";
+            long id;
+            if(cmd=="gps"&&args.Length==4&&long.TryParse(args[3],out id)){ScoutReportWaypoint(id);return;}
+            if(cmd=="recall"&&args.Length==4&&long.TryParse(args[3],out id)){RecallScout(id);return;}
+                        if(cmd=="retrofit"&&args.Length==4&&long.TryParse(args[3],out id))
+            {
+                if(!ReconCanOrder(owner)){say("Scout orders require your player faction.");return;}
+                var current=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+                if(current==null||!GalaxyScout.IsOwnReady(current,State.Turn))
+                {say("Only your idle scout can be retrofitted.");return;}
+                string failure=physicalAssets.RetireLegacyScout(State,current,PlayerPosition);
+                say(failure??"Refitted Scout #"+id+" will appear on clear ground near its pad; the old hull is left as salvage.");return;
+            }
+            if(cmd=="buy")
+            {
+                if(!ReconCanOrder(owner)){say("Scout orders require a player faction and the campaign host.");return;}
+                var world=PlayerWorld;
+                if(world==null){say("Go to your ground HQ to order a scout.");return;}
+                var at=PlayerPosition;
+                int cell=TerritorialControl.Region(Vector3D.Normalize(at-world.Centre));
+                var home=State.Sites.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Cell==cell);
+                if(home==null){say("Stand in your HQ sector to order a scout.");return;}
+                var pad=GalaxyScoutField.FindPad(at,250,State.Factions[owner].NativeId);
+                if(pad==null||Vector3D.Dot(pad.WorldMatrix.Forward,Vector3D.Normalize(pad.GetPosition()-world.Centre))<.90){say("Build a powered, upward-facing connector named CQ Scout Pad on your faction's static grid, within 250 m.");return;}
+                if(TerritorialControl.Region(Vector3D.Normalize(pad.GetPosition()-world.Centre))!=home.Cell)
+                {say("The scout pad must be inside your HQ sector.");return;}
+                var copy=GalaxyCampaignRules.Copy(State);
+                var existing=copy.Operations.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Kind==GalaxyOperations.Scout);
+                if(existing!=null)
+                {say("Scout #"+existing.Id+" already assigned: "+GalaxyScout.Status(existing,copy.Turn)+".");return;}
+                var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition());
+                if(a==null){say("Scout costs 75,000 campaign credits. Your faction has "+copy.Factions[owner].Credits.ToString("N0",CultureInfo.InvariantCulture)+".");return;}
+                                CommitRecon(copy);
+                log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
+                say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" issued at your pad. ":" ordered; ready next round. ")+
+                    "Use the Planet Map or /cq scout drop "+a.Id+" GPS name.");
+                return;
+            }
+            if(cmd=="drop"&&args.Length>=5&&long.TryParse(args[3],out id))
+            {
+                if(!ReconCanOrder(owner)){say("Scout orders require an active player faction and the campaign host.");return;}
+                var op=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+                if(op==null){say("That is not your scout.");return;}
+                string label=string.Join(" ",args,4,args.Length-4);
+                var session=MyAPIGateway.Session;
+                var places=session.GPS.GetGpsList(session.Player.IdentityId);
+                var w=GalaxyCampaignRules.Find(State,op.World);
+                foreach(var place in places)
+                    if(string.Equals(place.Name,label,StringComparison.OrdinalIgnoreCase))
+                    {
+                        var surface=Surface(w.Id);
+                        if(surface==null||Math.Abs((place.Coords-w.Centre).Length()-(surface.ProjectSurface(place.Coords)-w.Centre).Length())>400)
+                        {say("The drop GPS must be near the surface of the scout's planet.");return;}
+                        ScoutOrder(id,w.Id,place.Coords-w.Centre);return;
+                    }
+                say("No personal GPS with that name.");return;
+            }
+            say("/cq scout buy | /cq scout drop ID GPS name | /cq scout recall ID | /cq scout gps ID | /cq scout retrofit ID");
+        }
+    }
+}

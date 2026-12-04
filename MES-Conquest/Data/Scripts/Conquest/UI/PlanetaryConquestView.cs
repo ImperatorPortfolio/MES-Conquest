@@ -65,14 +65,8 @@ namespace Conquest
         }
         public void Layout()
         {
-            float width=showIntel ? .68f : .91f;
             Vector2 unit=MyScreenSpace.NormalizedSizeToPixels(new Vector2(1,1));
-            const float maxHeight=.515f;
-            // Preserve a physical 2:1 atlas without stretching at other aspect ratios.
-            width=Math.Min(width,2*maxHeight*unit.Y/Math.Max(1,unit.X));
-            float height=width*unit.X/(2*Math.Max(1,unit.Y));
-            float available=showIntel ? .68f : .91f;
-            map=new ConquestRect(.045f+(available-width)/2,.219f,width,height);
+            map=ConquestRect.FitMap(new ConquestRect(.045f,.219f,showIntel?.68f:.91f,.515f),unit);
         }
         public void Update(){RefreshList();political.Step();}
         private Vector2 Local(Vector2 p){return new Vector2((p.X-map.X)/map.W,(p.Y-map.Y)/map.H);}
@@ -109,7 +103,7 @@ namespace Conquest
             }
             if(showIntel&&VictoryButton.Contains(cursor))
             {
-                if(data.Starter&&selected>=0)
+                if(data.Starter&&selected>=0&&data.Territories[selected].HasHeadquarters)
                 {
                     Vector2 uv=PlanetMapProjection.Coordinates(geometry.Centre(selected));
                     if(viewport.Zoom<4){viewport.Reset();viewport.ChangeZoom(1,new Vector2(.5f,.5f));viewport.ChangeZoom(1,new Vector2(.5f,.5f));}
@@ -139,8 +133,9 @@ namespace Conquest
         }
         public void Draw(ConquestCanvas c)
         {
-            c.Text("EARTHLIKE  /  TERRITORIAL CONTROL",.045f,.176f,.68f,.84f,Color.White);
-            c.Button(IntelButton,showIntel?"Hide intelligence":"Show intelligence",showIntel);
+            c.Section("EARTHLIKE  /  LIVE TERRITORY",.045f,.176f,.68f,Color.White);
+            c.Button(IntelButton,showIntel?"Hide territory panel":"Show territory panel",showIntel);
+            c.Rect(new ConquestRect(.040f,.210f,showIntel?.69f:.92f,.555f),ConquestCanvas.Panel);
             c.Rect(map,ConquestCanvas.Ink);
             if(geography.Ready)
             {
@@ -192,8 +187,7 @@ namespace Conquest
             // Keep the map and its quiet caption together; no separate dashboard cards.
             float footerWidth=showIntel ? .68f : .91f;
             float captionY=map.Y+map.H+.006f;
-            c.Text(geography.Status,map.X,captionY,map.W*.54f,.60f,ConquestCanvas.Muted);
-            c.Text(political.Status,map.X+map.W*.56f,captionY,map.W*.44f,.60f,ConquestCanvas.Muted);
+            c.Text(geography.Ready?"Select a territory or HQ to inspect it.":geography.Status,map.X,captionY,map.W,.64f,ConquestCanvas.Muted);
             c.Button(ResetButton,"Reset map");c.Button(CentreButton,"Centre on player",false,playerDirection().LengthSquared()>0);
             c.Text(viewport.Zoom+"x   /   Wheel zoom   /   RMB pan",.35f,.785f,footerWidth-.305f,.61f,ConquestCanvas.Muted);
             c.Rect(new ConquestRect(.045f,.821f,footerWidth,.001f),ConquestCanvas.Hairline);
@@ -227,7 +221,7 @@ namespace Conquest
         }
         private void DrawSidebar(ConquestCanvas c)
         {
-            c.Rect(new ConquestRect(.740f,.215f,.001f,.687f),ConquestCanvas.Hairline);
+            c.Rect(new ConquestRect(.743f,.210f,.220f,.696f),ConquestCanvas.Panel);
             c.Text(data.Starter?"FACTIONS":"TERRITORIES",.755f,.219f,.20f,.83f,Color.White);
             for(int i=0;i<PageSize&&page*PageSize+i<visible.Count;i++)
             {
@@ -251,7 +245,7 @@ namespace Conquest
                 c.Text(area.ToString("N1",Inv)+" km² / "+(geometry.Claimed(selected)?"5 km radius":"unclaimed"),.755f,.741f,.20f,.65f,Color.White);
                 c.Text(feedback,.755f,.775f,.20f,.56f,ConquestCanvas.Gold);
                 c.Button(GpsButton,"Set HQ GPS",false,record.HasHeadquarters);
-                c.Button(VictoryButton,"Focus HQ on map");
+                c.Button(VictoryButton,"Focus HQ on map",false,record.HasHeadquarters);
                 return;
             }
             c.Text("REGION "+record.Id.ToString("00")+"  /  "+relation,.755f,.568f,.20f,.78f,FactionRegistry.PoliticalColor(relation));

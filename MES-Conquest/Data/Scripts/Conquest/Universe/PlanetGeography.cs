@@ -14,6 +14,7 @@ namespace Conquest
         private const int PreviewWidth=512,PreviewHeight=256;
         private readonly EarthPlanet planet;
         private readonly Action<string> log;
+        private readonly bool refine;
         private readonly Dictionary<byte,Color> palette=new Dictionary<byte,Color>();
         private float[] heights;
         private Color[] materials;
@@ -33,8 +34,8 @@ namespace Conquest
                 return (Ready?"Detail survey ":"Terrain survey ")+(cursor*100/(width*height))+"%"+(pixels!=null?" / shading":"");
             }
         }
-        public PlanetGeography(EarthPlanet planet,Action<string> log)
-        {this.planet=planet;this.log=log;}
+        public PlanetGeography(EarthPlanet planet,Action<string> log,bool refine=true)
+        {this.planet=planet;this.log=log;this.refine=refine;}
 
         // Called by either the world update or focused paused screen, never both.
         public void Step(int budget)
@@ -83,7 +84,7 @@ namespace Conquest
                     pixels[p+2]=Channel(c.B*light);pixels[p+3]=255;
                 }
                 if(shaded<count)return;
-                next=service.Create("MES-Conquest EarthLike "+width+"x"+height,new Vector2I(width,height),MyGeneratedTextureFormat.Srgb);
+                next=service.Create("MES-Conquest "+planet.Entity.EntityId+" "+width+"x"+height,new Vector2I(width,height),MyGeneratedTextureFormat.Srgb);
                 if(next==null||!next.IsValid)throw new InvalidOperationException("generated texture allocation failed");
                 byte[] buffer=next.BeginUpdate();
                 if(buffer==null||buffer.Length!=pixels.Length)throw new InvalidOperationException("generated texture buffer unavailable");
@@ -93,7 +94,7 @@ namespace Conquest
                 log("GEOGRAPHY READY "+width+"x"+height+" | material types="+palette.Count+
                     " | missing material samples="+unknown+" | radial elevation="+min.ToString("F0")+".."+max.ToString("F0")+" m");
                 heights=null;materials=null;pixels=null;
-                if(width==PreviewWidth&&service.MaxTextureSide>=Width)
+                if(refine&&width==PreviewWidth&&service.MaxTextureSide>=Width)
                 {width=Width;height=Height;cursor=shaded=0;}
                 else complete=true;
             }
@@ -105,7 +106,7 @@ namespace Conquest
             }
         }
         private static byte Channel(double value){return (byte)Math.Max(0,Math.Min(255,value));}
-        private static Color MaterialColor(string name)
+        internal static Color MaterialColor(string name)
         {
             string s=(name??"").ToLowerInvariant();
             if(s.Contains("snow"))return new Color(232,238,241);

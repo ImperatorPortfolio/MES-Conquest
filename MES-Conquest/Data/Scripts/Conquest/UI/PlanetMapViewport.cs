@@ -27,6 +27,7 @@ namespace Conquest
         public Vector2 Origin {get{return new Vector2((float)u,(float)v);}}
         public void Pan(Vector2 origin,Vector2 delta){u=origin.X-delta.X*Span;v=origin.Y-delta.Y*Span;Clamp();}
         public void Centre(Vector2 uv){u=uv.X-Span/2;v=uv.Y-Span/2;Clamp();}
+        public void Focus(Vector2 uv){zoom=Math.Max(4,zoom);Centre(uv);}
         public Vector3D Direction(Vector2 local){return PlanetMapProjection.Direction(u+local.X*Span,v+local.Y*Span);}
         public Rectangle Crop(int width,int height)
         {return new Rectangle((int)Math.Round(u*width),(int)Math.Round(v*height),width/zoom,height/zoom);}

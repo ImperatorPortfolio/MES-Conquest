@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using Sandbox.ModAPI;
+using Sandbox.ModAPI.Ingame;
+using VRage.Game;
+using VRage.Game.Components;
+using VRage.Game.ModAPI;
+using VRageMath;
+
+namespace Conquest
+{
+    internal sealed partial class GalaxyPhysicalAssets
+    {
+        private const string ScoutObserverSeat="CQ Scout | Observer";
+        private const string ScoutPilotSeat="CQ Scout | Pilot";
+        private readonly List<IMySlimBlock> scoutSeats=new List<IMySlimBlock>();
+        private readonly Dictionary<long,int> observerRequested=new Dictionary<long,int>();
+
+        private Sandbox.ModAPI.IMyCockpit ScoutSeat(IMyCubeGrid grid,string name)
+        {
+            scoutSeats.Clear();
+            grid.GetBlocks(scoutSeats,b=>b.FatBlock is Sandbox.ModAPI.IMyCockpit);
+            foreach(var b in scoutSeats)
+            {
+                var chair=b.FatBlock as Sandbox.ModAPI.IMyCockpit;
+                if(chair!=null&&chair.CustomName==name)return chair;
+            }
+            return null;
+        }
+
+        // +1 = actual faction bot seated, 0 = pending/missing seat, -1 = confirmed loss.
+        private int TryScoutObserver(GalaxyPhysicalAssetRecord r,GalaxyOperation op,IMyCubeGrid grid)
+        {
+            if(r.ScoutObserverLost)return -1;
+            var seat=ScoutSeat(grid,ScoutObserverSeat);
+            if(seat==null||!seat.IsFunctional)return 0;
+            var seated=seat.Pilot as IMyCharacter;
+            if(seated!=null)
+            {
+                if(r.ScoutObserver==seated.EntityId&&seated.IsBot&&!seated.IsPlayer&&!seated.IsDead)return 1;
+                return 0; // Never eject a player or commandeer an unrelated character.
+            }
+            if(r.ScoutObserver!=0)
+            {
+                var bot=Crew(r,r.ScoutObserver);
+                if(bot!=null&&!bot.IsDead)
+                {
+                    if(Vector3D.DistanceSquared(bot.GetPosition(),seat.GetPosition())>100)return 0;
+                    seat.AttachPilot(bot);
+                    var pilot=seat.Pilot as IMyCharacter;
+                    if(pilot==null||pilot.EntityId!=bot.EntityId)return 0;
+                    log("GALAXY SCOUT "+op.Id+" seated native scout "+bot.EntityId);
+                    observerRequested.Remove(op.Id);return 1;
+                }
+                int at;
+                if(!observerRequested.TryGetValue(op.Id,out at)){observerRequested[op.Id]=ticks;return 0;}
+                if(ticks-at<12)return 0;
+                r.ScoutObserverLost=true;Save();
+                log("GALAXY SCOUT "+op.Id+" lost native observer");
+                return -1;
+            }
+            int next;
+            if(observerRequested.TryGetValue(op.Id,out next)&&ticks<next)return 0;
+            observerRequested[op.Id]=ticks+10;
+            IMyNPCSpawnerSessionComponent service;
+            if(!MyAPIGateway.Session.TryGetComponentByInterfaceType<IMyNPCSpawnerSessionComponent>(out service)||service==null)return 0;
+            var f=MyAPIGateway.Session.Factions.TryGetFactionById(r.Faction);
+            if(f==null)return 0;
+            var p=seat.GetPosition()+seat.WorldMatrix.Up*1.1+seat.WorldMatrix.Right*1.3;
+            if(Blocked(p,.65,grid.EntityId))return 0;
+            long id=service.SpawnBot(MyDefinitionId.Parse("MyObjectBuilder_HumanoidBot/CombatAstronaut"),p,seat.WorldMatrix.Forward,seat.WorldMatrix.Up,
+                "CQ "+f.Tag+" scout "+op.Id+" "+Token(op.Id),f.Tag,null,null,null,grid.EntityId);
+            if(id<=0)return 0;
+            r.ScoutObserver=id;observerRequested[op.Id]=ticks;Save();
+            var spawned=Crew(r,id);
+            if(spawned==null)return 0;
+            seat.AttachPilot(spawned);
+            var attached=seat.Pilot as IMyCharacter;
+            if(attached==null||attached.EntityId!=id)return 0;
+            observerRequested.Remove(op.Id);
+            log("GALAXY SCOUT "+op.Id+" seated native scout "+id);return 1;
+        }
+
+        private bool ReleaseScoutObserverForArchive(GalaxyPhysicalAssetRecord r,IMyCubeGrid grid)
+        {
+            var pilot=ScoutSeat(grid,ScoutPilotSeat);
+            if(pilot!=null&&pilot.Pilot!=null)return false;
+            var observer=ScoutSeat(grid,ScoutObserverSeat);
+            var attached=observer==null?null:observer.Pilot as IMyCharacter;
+            if(attached!=null)
+            {
+                if(attached.EntityId!=r.ScoutObserver||attached.IsPlayer||!attached.IsBot)return false;
+                observer.RemovePilot();
+            }
+            var bot=Crew(r,r.ScoutObserver);
+            if(bot!=null&&!bot.IsDead)bot.Close();
+            r.ScoutObserver=0;observerRequested.Remove(r.Operation);Save();
+            return true;
+        }
+
+        private void ReleaseLostScout(GalaxyPhysicalAssetRecord r)
+        {
+            // An ejected surviving trooper stays in the scene. The airframe
+            // mission ends, but a crash does not silently delete the character.
+            r.ScoutObserver=0;observerRequested.Remove(r.Operation);
+        }
+
+        internal string RetireLegacyScout(GalaxyCampaignSave s,GalaxyOperation op,Vector3D player)
+        {
+            Ensure(s);
+            GalaxyPhysicalAssetRecord r;
+            if(!byId.TryGetValue(op.Id,out r))return "No old airframe to retrofit; the next deployment uses the crewed model.";
+            var grid=Grid(r);
+            if(grid==null)return "No deployed old airframe to retrofit.";
+            if(Vector3D.DistanceSquared(player,grid.GetPosition())>120*120)return "Move within 120 m of your old scout.";
+            if(!SafeOwner(grid,r.Faction,true))return "The old scout is attached to another grid or no longer yours.";
+            if(grid.GetCubeBlock(new Vector3I(2,-4,3))!=null)
+                return "This scout already has the Mk II airframe.";
+            var pilot=ScoutSeat(grid,ScoutPilotSeat);var observer=ScoutSeat(grid,ScoutObserverSeat);
+            if((pilot!=null&&pilot.Pilot!=null)||(observer!=null&&observer.Pilot!=null))
+                return "Leave both seats empty before retrofitting.";
+            if(((VRage.Game.ModAPI.Ingame.IMyCubeGrid)grid).LinearVelocity.LengthSquared()>4)
+                return "Stop the old scout before retrofitting.";
+            grid.DisplayName="Retired Conquest Scout "+op.Id+" (salvage)";
+            r.Grid=0;r.Snapshot=null;r.Closing=false;r.ScoutObserver=0;r.ScoutObserverLost=false;
+            retry.Remove(op.Id);notices.Remove(op.Id);flight.Forget(op.Id);scoutField.Forget(op.Id);Save();
+            log("GALAXY SCOUT "+op.Id+" retired legacy hull "+grid.EntityId);
+            return null;
+        }
+
+        private static bool CrewedScoutDefinition(MyObjectBuilder_CubeGrid builder)
+        {
+            return builder!=null&&builder.CubeBlocks!=null&&
+                builder.CubeBlocks.Exists(b=>b.SubtypeName=="SmallBlockCockpit")&&
+                builder.CubeBlocks.Exists(b=>b.SubtypeName=="PassengerSeatSmallNew")&&
+                builder.CubeBlocks.Exists(b=>b.SubtypeName=="SmallBlockArmorBlock"&&b.Min.X==2&&b.Min.Y==-4&&b.Min.Z==3);
+        }
+
+        private bool ScoutApron(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,
+            MyObjectBuilder_CubeGrid builder,Vector3D near,out MatrixD pose)
+        {
+            pose=MatrixD.Identity;
+            var root=GalaxyScout.Home(op);
+            var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
+            // Facilities use a large-grid-only survey. This vehicle is a
+            // small grid: derive a conservative half-metre hull envelope.
+            if(builder.GridSizeEnum!=MyCubeSize.Small||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return false;
+            bool crewed=CrewedScoutDefinition(builder);
+            const double cell=.5;
+            int xMax=1,zMax=1,bottom=0;
+            foreach(var b in builder.CubeBlocks)
+            {
+                xMax=Math.Max(xMax,Math.Max(Math.Abs(b.Min.X),Math.Abs(b.Min.X+2)));
+                zMax=Math.Max(zMax,Math.Max(Math.Abs(b.Min.Z),Math.Abs(b.Min.Z+2)));
+                bottom=Math.Min(bottom,b.Min.Y);
+            }
+            double halfX=(xMax+.5)*cell,halfZ=(zMax+.5)*cell;
+            double radius=Math.Max(4,Math.Sqrt(halfX*halfX+halfZ*halfZ));
+            for(int i=0;i<64;i++)
+            {
+                double az=(i+op.Id%8)*Math.PI/4,distance=28+24*(i/8);
+                var offset=east*Math.Cos(az)+north*Math.Sin(az);
+                var up=Vector3D.Normalize(root+offset*distance/w.Radius);
+                if(TerritorialControl.Region(up)!=op.Home)continue;
+                Vector3D ground;
+                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,radius,radius,out ground))continue;
+                var forward=Vector3D.Normalize(offset-up*Vector3D.Dot(offset,up));
+                var right=Vector3D.Cross(forward,up);
+                double rise=0;
+                for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
+                {
+                    var d=Vector3D.Normalize(up+(right*x*radius+forward*z*radius)/w.Radius);
+                    rise=Math.Max(rise,Vector3D.Dot(planet.Surface(d)-ground,up));
+                }
+                if(rise>1.3)continue;
+                if(crewed)
+                {
+                    var level=GalaxyFieldFlight.Orient(builder,MatrixD.CreateWorld(ground,forward,up));
+                    if(Blocked(ground+up*2.5,Math.Max(9,radius+4)))continue;
+                    double lo=double.MaxValue,hi=double.MinValue;
+                    bool supported=true;
+                    // Sample actual terrain under the four skis and their ends, not just the generator surface.
+                    for(int sx=-1;sx<=1;sx+=2)for(int z=-2;z<=4;z++)
+                    {
+                        if(z==1)continue;
+                        var hit=Voxel(planet,ground+level.Right*sx-level.Forward*(z*.5),up);
+                        if(!hit.HasValue){supported=false;continue;}
+                        double h=Vector3D.Dot(hit.Value-ground,up);
+                        lo=Math.Min(lo,h);hi=Math.Max(hi,h);
+                    }
+                    if(!supported||hi-lo>.40)continue;
+                    double above=hi;
+                    for(int x=-2;x<=2&&supported;x++)for(int z=-2;z<=2;z++)
+                    {
+                        var hit=Voxel(planet,ground+level.Right*(x*halfX*.5)-level.Forward*(z*halfZ*.5),up);
+                        if(!hit.HasValue){supported=false;break;}
+                        above=Math.Max(above,Vector3D.Dot(hit.Value-ground,up));
+                    }
+                    if(!supported||above-hi>.37)continue;
+                    level.Translation=ground+up*(2.25+hi+.14);
+                    pose=level;return true;
+                }
+                var point=ground+up*(Math.Max(1.75,(-bottom+.5)*.5)+rise+.22);
+                if(Blocked(point,Math.Max(9,radius+4)))continue;
+                pose=GalaxyFieldFlight.Orient(builder,MatrixD.CreateWorld(point,forward,up));return true;
+            }
+            return false;
+        }
+    }
+}

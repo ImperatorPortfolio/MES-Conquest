@@ -1,0 +1,293 @@
+using System;
+using System.Collections.Generic;
+using Sandbox.ModAPI;
+using Sandbox.ModAPI.Ingame;
+using VRage.Game.ModAPI;
+using VRage.ModAPI;
+using VRageMath;
+
+namespace Conquest
+{
+    internal sealed class GalaxyScoutField
+    {
+        private sealed class Sample
+        {
+            public int Near,LastTick,Ticks,Mode;
+            public long Grid;
+        }
+        private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
+        private readonly List<IMySlimBlock> blocks=new List<IMySlimBlock>();
+        private readonly GalaxyCampaignRuntime runtime;
+        internal GalaxyScoutField(GalaxyCampaignRuntime runtime){this.runtime=runtime;}
+        internal void Forget(long id){samples.Remove(id);}
+
+        internal bool CanObserve(IMyCubeGrid grid)
+        {
+            blocks.Clear();grid.GetBlocks(blocks);
+            bool camera=false,radio=false,controller=false,primaryFuel=false;
+            foreach(var b in blocks)
+            {
+                var f=b.FatBlock as Sandbox.ModAPI.IMyFunctionalBlock;if(f==null||!f.IsWorking)continue;
+                if(f.CustomName=="CQ Scout | Survey Camera")camera=true;
+                var antenna=f as Sandbox.ModAPI.IMyRadioAntenna;
+                if(f.CustomName=="CQ Scout | Uplink"&&antenna!=null&&antenna.EnableBroadcasting)radio=true;
+                if(f.CustomName=="CQ / Flight controller")controller=true;
+                var tank=f as Sandbox.ModAPI.Ingame.IMyGasTank;
+                if(tank!=null&&tank.FilledRatio>=.13)primaryFuel=true;
+            }
+            return camera&&radio&&controller&&primaryFuel;
+        }
+
+        internal static Sandbox.ModAPI.IMyShipConnector FindPad(Vector3D at,double range,long faction)
+        {
+            var grids=new HashSet<IMyEntity>();
+            var sphere=new BoundingSphereD(at,range);
+            MyAPIGateway.Entities.GetEntities(grids,e=>e is IMyCubeGrid&&!e.MarkedForClose&&e.WorldAABB.Intersects(sphere));
+            Sandbox.ModAPI.IMyShipConnector best=null;double near=range*range;
+            var parts=new List<IMySlimBlock>();
+            foreach(var e in grids)
+            {
+                var g=(IMyCubeGrid)e;if(!g.IsStatic)continue;
+                parts.Clear();g.GetBlocks(parts,b=>b.FatBlock is Sandbox.ModAPI.IMyShipConnector);
+                foreach(var b in parts)
+                {
+                    var c=b.FatBlock as Sandbox.ModAPI.IMyShipConnector;
+                    if(c==null||!c.IsWorking||c.CustomName!="CQ Scout Pad")continue;
+                    var owner=MyAPIGateway.Session.Factions.TryGetPlayerFaction(c.OwnerId);
+                    if(owner==null||owner.FactionId!=faction)continue;
+                    double d=Vector3D.DistanceSquared(at,c.GetPosition());
+                    if(d<near){best=c;near=d;}
+                }
+            }
+            return best;
+        }
+
+        internal string Follow(GalaxyCampaignSave s,GalaxyWorld world,GalaxyOperation op,IMyCubeGrid grid,
+            EarthPlanet planet,GalaxyFieldFlight flight,int ticks,int observer)
+        {
+            Sample sample;
+            if(!samples.TryGetValue(op.Id,out sample)||sample.Grid!=grid.EntityId)
+            {sample=new Sample{Grid=grid.EntityId,Mode=-1};samples[op.Id]=sample;}
+            if(sample.LastTick==ticks)return null;
+            sample.LastTick=ticks;
+            int phase=GalaxyScout.Phase(op);
+            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;}
+            sample.Ticks++;
+            blocks.Clear();grid.GetBlocks(blocks);
+            Sandbox.ModAPI.IMyCameraBlock camera=null;
+            Sandbox.ModAPI.IMyRadioAntenna antenna=null;
+            Sandbox.ModAPI.IMyShipConnector dock=null;
+            Sandbox.ModAPI.IMyRemoteControl remote=null;
+            Sandbox.ModAPI.Ingame.IMyLightingBlock light=null;
+            double fuel=0,charge=0,fuelCap=0,chargeCap=0;bool humanPilot=false;
+            foreach(var b in blocks)
+            {
+                var term=b.FatBlock as Sandbox.ModAPI.IMyTerminalBlock;if(term==null)continue;
+                                var pilot=term as Sandbox.ModAPI.IMyCockpit;
+                var occupant=pilot==null?null:pilot.Pilot as IMyCharacter;
+                if(term.CustomName=="CQ Scout | Pilot"&&occupant!=null&&occupant.IsPlayer)humanPilot=true;
+                if(term.CustomName=="CQ Scout | Survey Camera")camera=term as Sandbox.ModAPI.IMyCameraBlock;
+                if(term.CustomName=="CQ Scout | Uplink")antenna=term as Sandbox.ModAPI.IMyRadioAntenna;
+                if(term.CustomName=="CQ Scout | Dock")dock=term as Sandbox.ModAPI.IMyShipConnector;
+                if(term.CustomName=="CQ / Flight controller")remote=term as Sandbox.ModAPI.IMyRemoteControl;
+                if(term.CustomName=="CQ Scout | Status")light=term as Sandbox.ModAPI.Ingame.IMyLightingBlock;
+                var tank=term as Sandbox.ModAPI.Ingame.IMyGasTank;
+                if(tank!=null&&tank.IsFunctional){fuel+=tank.FilledRatio*tank.Capacity;fuelCap+=tank.Capacity;}
+                var bat=term as Sandbox.ModAPI.Ingame.IMyBatteryBlock;
+                if(bat!=null&&bat.IsFunctional){charge+=bat.CurrentStoredPower;chargeCap+=bat.MaxStoredPower;}
+            }
+            if(light!=null)
+            {
+                var color=phase==GalaxyScout.Observe?new Color(70,255,140):phase==GalaxyScout.Return?new Color(255,155,55):new Color(75,180,255);
+                if(light.Color!=color)light.Color=color;
+            }
+                                    if(humanPilot)
+            {
+                if(remote!=null&&remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+                return observer>0?"Manual pilot / NPC observer aboard":"Manual pilot";
+            }
+            if((phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)&&sample.Ticks>=5&&(remote==null||!remote.IsWorking))
+            {
+                var last=Vector3D.Normalize(grid.GetPosition()-world.Centre);
+                runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,last,
+                    "Controller offline; no report"));
+            }
+            if(remote==null||!remote.IsWorking||remote.IsUnderControl)
+                return "Flight controller unavailable; no observation";
+            remote.DampenersOverride=true;
+            var here=grid.GetPosition();
+            var direction=Vector3D.Normalize(here-world.Centre);
+            if(sample.Ticks==1||sample.Ticks==5)
+            {
+                var gravity=remote.GetNaturalGravity();
+                var up=gravity.LengthSquared()>.01?-Vector3D.Normalize(gravity):direction;
+                double available=0;
+                foreach(var b in blocks)
+                {
+                    var jet=b.FatBlock as Sandbox.ModAPI.Ingame.IMyThrust;
+                    if(jet!=null&&jet.IsWorking)
+                        available+=Math.Max(0,Vector3D.Dot(jet.WorldMatrix.Backward,up))*jet.MaxEffectiveThrust;
+                }
+                var invariant=System.Globalization.CultureInfo.InvariantCulture;
+                runtime.RecordScoutAttitude(op.Id,phase,sample.Ticks,
+                    Vector3D.Dot(grid.WorldMatrix.Up,up).ToString("F3",invariant),
+                    Vector3D.Dot(remote.WorldMatrix.Up,up).ToString("F3",invariant),
+                    available.ToString("F0",invariant),remote.GetShipSpeed().ToString("F1",invariant));
+            }
+            bool payload=camera!=null&&camera.IsWorking&&antenna!=null&&antenna.IsWorking&&antenna.EnableBroadcasting;
+            double reserves=fuelCap>0?fuel/fuelCap:0;
+            bool connected=dock!=null&&dock.Status==MyShipConnectorStatus.Connected;
+            if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
+            {
+                if(connected){SetServiceMode(false);dock.Disconnect();return "Undocking";}
+                if(observer<0)
+                {
+                    if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
+                        "Observer lost; no report"));
+                    return "No observer / returning";
+                }
+                if(observer==0)
+                {
+                    if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+                    return "Awaiting seated scout";
+                }
+                if(!payload||reserves<.13)
+                {
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
+                        !payload?"Survey equipment offline; no report":"Low fuel; no report"));
+                    return "Aborting sortie";
+                }
+                double height=Vector3D.Dot(here-planet.Surface(direction),direction);
+                if(phase==GalaxyScout.Outbound&&height<25)
+                {
+                    if(!remote.IsAutoPilotEnabled)
+                    {
+                        var gravity=remote.GetNaturalGravity().Length();
+                        double lift=0;
+                        foreach(var b in blocks)
+                        {
+                            var jet=b.FatBlock as Sandbox.ModAPI.Ingame.IMyThrust;
+                            if(jet!=null&&jet.IsWorking)lift+=Math.Max(0,Vector3D.Dot(jet.WorldMatrix.Backward,direction))*jet.MaxEffectiveThrust;
+                        }
+                        if(lift<remote.CalculateShipMass().PhysicalMass*gravity*1.12)
+                            return "Launch held: not enough verified lift";
+                        remote.ClearWaypoints();
+                        remote.Direction=Base6Directions.Direction.Forward;
+                        remote.SpeedLimit=5;remote.SetCollisionAvoidance(false);remote.FlightMode=FlightMode.OneWay;
+                        remote.AddWaypoint(here+direction*(30-height),"CQ rise clear of apron");
+                        remote.SetAutoPilotEnabled(true);
+                    }
+                    return "Climbing from boarding apron";
+                }
+                var aim=GalaxyScout.Objective(op);
+                double distance=ForecastFrontier.Distance(direction,aim,world.Radius);
+                                if(distance>20)
+                {
+                    var route=flight.Follow(op,grid,planet,ticks);
+                    if(route==GalaxyFieldFlight.RouteBlocked)
+                        runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
+                            "Outbound route blocked; no report"));
+                    return route;
+                }
+                if(phase==GalaxyScout.Outbound)
+                {
+                    remote.SetAutoPilotEnabled(false);
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>a.ScoutPhase=GalaxyScout.Observe);
+                    return "Over objective; preparing survey";
+                }
+                if(++sample.Near<4)return "Observing objective";
+                var target=planet.Surface(aim);
+                camera.EnableRaycast=true;
+                var sight=target-aim*4;
+                if(!camera.CanScan(sight))
+                {
+                    if(sample.Ticks>=30)
+                    {
+                        runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
+                            "Could not obtain a camera fix; no report"));
+                        return "Observation failed";
+                    }
+                    return "Acquiring camera fix";
+                }
+                var hit=camera.Raycast(sight);
+                string contact=hit.IsEmpty()||hit.Type==MyDetectedEntityType.Planet?null:hit.Name;
+                                if(hit.IsEmpty())
+                {
+                    if(sample.Ticks>=30)runtime.AssertScoutState(op.Id,phase,(state,w,a)=>
+                        GalaxyScout.Recall(a,w,state.Turn,direction,"No camera return; no report"));
+                    return "No surface return yet";
+                }
+                var fix=hit.HitPosition.HasValue?hit.HitPosition.Value:target;
+                runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Report(state,w,a,fix,true,contact));
+                return "Survey transmitted";
+            }
+                        if(phase==GalaxyScout.Ready&&!connected)
+            {
+                if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+                return observer>0?"Parked / NPC scout aboard / pilot seat available":"Parked / waiting for NPC scout";
+            }
+            bool player=s.Factions[op.Owner].Player;
+            var home=GalaxyScout.Home(op);
+            double separation=ForecastFrontier.Distance(direction,home,world.Radius);
+            if(phase==GalaxyScout.Return&&separation>95)return flight.Follow(op,grid,planet,ticks);
+            if(!player&&op.ScoutPad.LengthSquared()<1)
+            {
+                if(phase==GalaxyScout.Return)
+                {
+                    remote.SetAutoPilotEnabled(false);
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.ServiceAtHome(a,state.Turn));
+                }
+                else if(phase==GalaxyScout.Service&&s.Turn>=op.Arrival&&payload&&reserves>.30&&GalaxyScout.CanFund(s.Factions[op.Owner],op,GalaxyScout.ServiceCost))
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>{if(GalaxyScout.Fund(state.Factions[a.Owner],a,GalaxyScout.ServiceCost)){a.ScoutPhase=GalaxyScout.Ready;a.ScoutCondition=null;}});
+                return "At home holding point";
+            }
+            if(dock==null||!dock.IsWorking)return "Recovery connector offline; repair required";
+            var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId);
+            if(pad==null)return "Home pad unavailable";
+            if(connected)
+            {
+                var other=dock.OtherConnector;
+                if(other==null||other.EntityId!=pad.EntityId)return "Connected to another grid";
+                remote.SetAutoPilotEnabled(false);
+                SetServiceMode(true);
+                if(phase==GalaxyScout.Return)runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.ServiceAtHome(a,state.Turn));
+                else if(phase==GalaxyScout.Service&&reserves>=.85&&chargeCap>0&&charge/chargeCap>=.60&&payload&&
+                    GalaxyScout.CanFund(s.Factions[op.Owner],op,GalaxyScout.ServiceCost))
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>{if(GalaxyScout.Fund(state.Factions[a.Owner],a,GalaxyScout.ServiceCost)){a.ScoutPhase=GalaxyScout.Ready;a.ScoutCondition=null;}});
+                return payload?"Docked / recharging and refuelling":"Docked / repair required";
+            }
+            if(dock.Status==MyShipConnectorStatus.Connectable&&Vector3D.DistanceSquared(dock.GetPosition(),pad.GetPosition())<9)
+            {remote.SetAutoPilotEnabled(false);dock.Connect();return "Connecting to home pad";}
+            if(sample.Ticks%5==1||!remote.IsAutoPilotEnabled)
+            {
+                var padPos=pad.GetPosition();var normal=pad.WorldMatrix.Forward;
+                if(Vector3D.Dot(normal,home)<.90)return "Pad must face up";
+                var delta=padPos-dock.GetPosition();
+                var side=delta-normal*Vector3D.Dot(delta,normal);
+                var p=remote.GetPosition();
+                double height=Vector3D.Dot(dock.GetPosition()-padPos,normal);
+                var waypoint=side.LengthSquared()>4?p+side+normal*Math.Max(0,20-height):
+                    p+side+normal*(.8-height);
+                remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
+                remote.SetCollisionAvoidance(side.LengthSquared()>4);
+                remote.SpeedLimit=side.LengthSquared()>4?5:1;
+                remote.Direction=Base6Directions.Direction.Forward;
+                remote.FlightMode=FlightMode.OneWay;remote.AddWaypoint(waypoint,"CQ recovery");remote.SetAutoPilotEnabled(true);
+            }
+            return "Approaching home connector";
+        }
+
+        private void SetServiceMode(bool docked)
+        {
+            foreach(var b in blocks)
+            {
+                var tank=b.FatBlock as Sandbox.ModAPI.Ingame.IMyGasTank;
+                if(tank!=null&&tank.Stockpile!=docked)tank.Stockpile=docked;
+                var battery=b.FatBlock as Sandbox.ModAPI.Ingame.IMyBatteryBlock;
+                var mode=docked?ChargeMode.Recharge:ChargeMode.Auto;
+                if(battery!=null&&battery.ChargeMode!=mode)battery.ChargeMode=mode;
+            }
+        }
+    }
+}

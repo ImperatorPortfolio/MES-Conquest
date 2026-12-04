@@ -18,6 +18,7 @@ namespace Conquest
         public InstallationDefinition Definition {get{return AssetCatalogue.Get(Kind);}}
         public string Name {get{return Definition.Name+" "+Id;}}
         public bool Operational {get{return Level>0&&!Retiring;}}
+        public bool Serviceable {get{return Operational&&Integrity>0;}}
         public int ReservedLevel {get{return Math.Max(Level,TargetLevel);}}
         public Installation Progress()
         {
@@ -36,7 +37,7 @@ namespace Conquest
         public string AuditLine()
         {
             return "asset="+Id+" owner="+OwnerId+" kind="+Kind+" level="+Level+" targetLevel="+TargetLevel+
-                " integrity="+Integrity+" garrison="+Garrison+" remaining="+Remaining+" retiring="+Retiring+" paid="+PaidCost+" position="+CampaignRules.Number(Position.X)+","+CampaignRules.Number(Position.Y)+","+CampaignRules.Number(Position.Z);
+                " integrity="+Integrity+" garrison="+Garrison+" remaining="+Remaining+" retiring="+Retiring+" prefab="+AssetCatalogue.PrefabAt(Kind,ReservedLevel)+" paid="+PaidCost+" position="+CampaignRules.Number(Position.X)+","+CampaignRules.Number(Position.Y)+","+CampaignRules.Number(Position.Z);
         }
     }
 }

@@ -57,6 +57,13 @@ namespace Conquest
                 foreach(var p in loser.PendingHolding.Points)if((p-site.Direction).LengthSquared()<1e-14){loser.PendingHolding=null;break;}
             var transferred=site.Transfer(winner.Id,InfrastructureCapacity.SupplyDemand(winner,site.Direction,site.Definition,1));
             winner.Assets.Add(transferred);
+            MaterialStock stock;
+            if(loser.SiteStock.TryGetValue(site.Id,out stock))
+            {
+                loser.SiteStock.Remove(site.Id);winner.SiteStock.Add(site.Id,stock);
+            }
+            if(site.Kind==InstallationKind.Mine)
+                winner.SurveyedDeposits[ResourceEconomy.Cell(site.Direction)]=site.Direction;
             loser.Knowledge.Put(new Sighting(site.Id,winner.Id,winner.Slot,winner.Tag,site.Name,SightingKind.Installation,site.Level,site.Direction,s.Hour));
             winner.Knowledge.Put(new Sighting(site.Id,winner.Id,winner.Slot,winner.Tag,site.Name,SightingKind.Installation,site.Level,site.Direction,s.Hour));
             s.Record(CampaignEventKind.InstallationCaptured,winner,loser,asset:transferred,subject:battle.Id,location:site.Direction,detail:"Occupation verified; previous projects cancelled; damage retained");
@@ -66,6 +73,8 @@ namespace Conquest
                 var w=s.Wars[i];if(!w.Active||w.ObjectiveId!=site.Id)continue;
                 w.ObjectiveSecuredHour=w.Attacker==winner.Id?s.Hour:0;s.Wars[i]=w;
             }
+            TerritorialControl.Capture(s,winner,loser,site);
+            if(site.Id!=loser.CapitalId)StrategicFacilities.CapturePersonnel(s,winner,loser,Math.Max(0,battle.DefenseInfantryLost/3));
             var old=loser.Holding;
             if(site.Id==loser.CapitalId)Surrender(s,loser,winner,"Supreme command headquarters captured");
             else Revalidate(s,loser);
@@ -75,10 +84,13 @@ namespace Conquest
         public void Surrender(CampaignState s,CampaignColony c,CampaignColony victor,string reason)
         {
             if(c.Defeated)return;c.Defeated=true;c.Holding=ForecastFrontier.Empty(c.Centre,radius);c.PendingHolding=null;c.FrontierStatus="Surrendered";
+            TerritorialControl.Annex(s,c,victor);
+            StrategicFacilities.Release(s,c);
+            c.Prospect=new ProspectingOrder();c.Freight.Clear();c.SiteStock.Clear();
             // Mark formations rather than removing them during battle resolution.
             for(int i=0;i<c.Forces.Count;i++){var f=c.Forces[i];f.From=f.To=f.Position(s.Hour,radius);f.Order=FormationOrder.Destroyed;c.Forces[i]=f;}
             foreach(var scout in c.Scouts)s.Record(CampaignEventKind.ScoutLost,c,subject:scout.Id,location:scout.Position,detail:"Faction surrendered");c.Scouts.Clear();
-            for(int i=c.Assets.Count-1;i>=0;i--){var a=c.Assets[i];if(a.Garrison>0)s.Decisions.Add(c.Tag+" GARRISON surrendered asset="+a.Id+" infantry="+a.Garrison);if(a.Level==0)c.Assets.RemoveAt(i);else c.Assets[i]=a.StandDown();}
+            for(int i=c.Assets.Count-1;i>=0;i--){var a=c.Assets[i];if(a.Garrison>0)s.Decisions.Add(c.Tag+" GARRISON surrendered asset="+a.Id+" infantry="+a.Garrison);if(a.Level==0||a.Id!=c.CapitalId&&a.Kind!=InstallationKind.MilitaryBase)c.Assets.RemoveAt(i);else c.Assets[i]=a.StandDown();}
             int ci=DiplomacySystem.Index(s,c.Id);
             for(int j=0;j<s.Colonies.Count;j++)if(s.WarIds[ci,j]!=0)
             {
@@ -88,6 +100,28 @@ namespace Conquest
             }
             s.Record(CampaignEventKind.FactionSurrendered,c,victor,location:c.Centre,detail:reason);
         }
+        public void ResolveCommandCollapse(CampaignState s)
+        {
+            foreach(var c in s.Colonies)
+            {
+                if(c.Defeated)continue;
+                var capital=c.Assets.Find(a=>a.Id==c.CapitalId);
+                if(capital==null||capital.Integrity>0){c.CommandDisabledHours=0;c.CommandBreachBy=0;continue;}
+                if(c.CommandBreachBy==0)continue;
+                c.CommandDisabledHours++;
+                if(c.CommandDisabledHours<24||c.Credits>c.Doctrine.Reserve||c.Freight.Count>0)continue;
+                int victim=DiplomacySystem.Index(s,c.Id),enemy=DiplomacySystem.Index(s,c.CommandBreachBy);
+                if(enemy<0||s.Colonies[enemy].Defeated||s.WarIds[victim,enemy]==0)continue;
+                int relief=capital.Garrison;
+                foreach(var f in c.Forces)
+                    if(f.Strength>0&&f.Order!=FormationOrder.Destroyed&&f.Order!=FormationOrder.Training&&
+                        ForecastFrontier.Distance(f.Position(s.Hour,radius),capital.Direction,radius)<=18000)
+                        relief+=f.Strength;
+                if(relief>=16)continue;
+                Surrender(s,c,s.Colonies[enemy],"Capital breached for 24 hours with no funds, supply or relief force");
+            }
+        }
+
         public void Reconcile(CampaignState s,ForceSystem forces,DiplomacySystem diplomacy)
         {
             for(int actor=0;actor<s.Colonies.Count;actor++)

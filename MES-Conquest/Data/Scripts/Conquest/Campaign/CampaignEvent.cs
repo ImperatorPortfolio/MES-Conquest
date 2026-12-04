@@ -7,7 +7,8 @@ namespace Conquest
     internal enum CampaignEventKind
     {
         Initialized, Income, InstallationOrdered, InstallationCommissioned, InstallationUpgradeOrdered, InstallationUpgraded, InstallationRetired, FrontierOrdered, FrontierRelocationOrdered,
-        FrontierCommissioned, FrontierBlocked, TestHostility, TestPeace, TestFriendly, ScoutOrdered, ScoutCommissioned, ScoutDeparted, ScoutReturned, ContactDiscovered, ObjectDiscovered, FormationOrdered, FormationCommissioned, FormationDeployed, FormationArrived, FormationReturning, FormationReturned, BorderIncident, ScoutChallenged, ScoutIntercepted, AccessAgreed, WarDeclared, PeaceAgreed, PursuitOrdered, InvestigationArrived, ExpeditionOrdered, ExpeditionArrived, ExpeditionRecalled, PursuitRedirected, PursuitEnded, BattleStarted, BattleJoined, BattleProgress, OccupationStarted, BattleWon, BattleEnded, InstallationCaptured, FrontierLost, FormationLost, ScoutLost, CommandRelocated, FactionSurrendered, WarConcluded, ReinforcementOrdered, InstallationRepaired, FormationRebased, ReconEngaged, ScoutDestroyed, ScoutRecalled, ScoutRepaired
+        FrontierCommissioned, FrontierBlocked, TestHostility, TestPeace, TestFriendly, ScoutOrdered, ScoutCommissioned, ScoutDeparted, ScoutReturned, ContactDiscovered, ObjectDiscovered, FormationOrdered, FormationCommissioned, FormationDeployed, FormationArrived, FormationReturning, FormationReturned, BorderIncident, ScoutChallenged, ScoutIntercepted, AccessAgreed, WarDeclared, PeaceAgreed, PursuitOrdered, InvestigationArrived, ExpeditionOrdered, ExpeditionArrived, ExpeditionRecalled, PursuitRedirected, PursuitEnded, BattleStarted, BattleJoined, BattleProgress, OccupationStarted, BattleWon, BattleEnded, InstallationCaptured, FrontierLost, FormationLost, ScoutLost, CommandRelocated, FactionSurrendered, WarConcluded, ReinforcementOrdered, InstallationRepaired, FormationRebased, ReconEngaged, ScoutDestroyed, ScoutRecalled, ScoutRepaired,
+        ProspectorHired, ProspectorLost, DepositSurveyed, DepositDepleted, FreightDeparted, FreightDelivered, FreightLost, FormationDisbanded, TradeDelivered, RegionSettled, RegionTaken, RegionsAnnexed, PlanetUnited, AccessEnded, FacilityOperation
     }
     internal enum CampaignEventCategory { System, Economy, Construction, Territory, Diplomacy, Intelligence, Military, Battle }
     internal enum CampaignEventSeverity { Routine, Significant, Critical }
@@ -46,15 +47,18 @@ namespace Conquest
                     case CampaignEventKind.ScoutOrdered:case CampaignEventKind.ScoutCommissioned:case CampaignEventKind.ScoutDeparted:case CampaignEventKind.ScoutReturned:return CampaignEventCategory.Intelligence;
                     case CampaignEventKind.ContactDiscovered:case CampaignEventKind.ObjectDiscovered:return CampaignEventCategory.Intelligence;
                     case CampaignEventKind.FormationOrdered:case CampaignEventKind.FormationCommissioned:case CampaignEventKind.FormationDeployed:case CampaignEventKind.FormationArrived:case CampaignEventKind.FormationReturning:case CampaignEventKind.FormationReturned:return CampaignEventCategory.Military;
-                    case CampaignEventKind.BorderIncident:case CampaignEventKind.ScoutChallenged:case CampaignEventKind.ScoutIntercepted:case CampaignEventKind.AccessAgreed:case CampaignEventKind.WarDeclared:case CampaignEventKind.PeaceAgreed:return CampaignEventCategory.Diplomacy;
+                    case CampaignEventKind.BorderIncident:case CampaignEventKind.ScoutChallenged:case CampaignEventKind.ScoutIntercepted:case CampaignEventKind.AccessAgreed:case CampaignEventKind.AccessEnded:case CampaignEventKind.WarDeclared:case CampaignEventKind.PeaceAgreed:return CampaignEventCategory.Diplomacy;
                     case CampaignEventKind.PursuitRedirected:case CampaignEventKind.PursuitEnded:case CampaignEventKind.PursuitOrdered:case CampaignEventKind.InvestigationArrived:case CampaignEventKind.ExpeditionOrdered:case CampaignEventKind.ExpeditionArrived:case CampaignEventKind.ExpeditionRecalled:return CampaignEventCategory.Military;
                     case CampaignEventKind.BattleStarted:case CampaignEventKind.BattleJoined:case CampaignEventKind.BattleProgress:case CampaignEventKind.OccupationStarted:case CampaignEventKind.BattleWon:case CampaignEventKind.BattleEnded:case CampaignEventKind.InstallationCaptured:case CampaignEventKind.ReinforcementOrdered:return CampaignEventCategory.Battle;
-                    case CampaignEventKind.FormationLost:case CampaignEventKind.FormationRebased:return CampaignEventCategory.Military;
-                    case CampaignEventKind.ScoutLost:case CampaignEventKind.ScoutRecalled:case CampaignEventKind.ScoutRepaired:return CampaignEventCategory.Intelligence;
+                    case CampaignEventKind.FormationLost:case CampaignEventKind.FormationRebased:case CampaignEventKind.FormationDisbanded:return CampaignEventCategory.Military;
+                    case CampaignEventKind.ScoutLost:case CampaignEventKind.ScoutRecalled:case CampaignEventKind.ScoutRepaired:case CampaignEventKind.ProspectorHired:case CampaignEventKind.ProspectorLost:
+                    case CampaignEventKind.DepositSurveyed:return CampaignEventCategory.Intelligence;
                     case CampaignEventKind.ReconEngaged:case CampaignEventKind.ScoutDestroyed:return CampaignEventCategory.Military;
                     case CampaignEventKind.FactionSurrendered:case CampaignEventKind.WarConcluded:return CampaignEventCategory.Diplomacy;
                     case CampaignEventKind.InstallationRepaired:case CampaignEventKind.CommandRelocated:return CampaignEventCategory.Construction;
-                    case CampaignEventKind.Income:return CampaignEventCategory.Economy;
+                    case CampaignEventKind.FacilityOperation:return CampaignEventCategory.Military;
+                    case CampaignEventKind.Income:case CampaignEventKind.DepositDepleted:case CampaignEventKind.FreightDeparted:
+                    case CampaignEventKind.FreightDelivered:case CampaignEventKind.FreightLost:case CampaignEventKind.TradeDelivered:return CampaignEventCategory.Economy;
                     case CampaignEventKind.InstallationOrdered:case CampaignEventKind.InstallationCommissioned:case CampaignEventKind.InstallationUpgradeOrdered:case CampaignEventKind.InstallationUpgraded:case CampaignEventKind.InstallationRetired:return CampaignEventCategory.Construction;
                     case CampaignEventKind.TestHostility:case CampaignEventKind.TestPeace:case CampaignEventKind.TestFriendly:return CampaignEventCategory.Diplomacy;
                     default:return CampaignEventCategory.Territory;
@@ -69,11 +73,14 @@ namespace Conquest
             {
                 switch(Kind)
                 {
+                    case CampaignEventKind.PlanetUnited:case CampaignEventKind.RegionsAnnexed:case CampaignEventKind.RegionTaken:
                     case CampaignEventKind.ScoutDestroyed:case CampaignEventKind.BattleWon:case CampaignEventKind.InstallationCaptured:case CampaignEventKind.FactionSurrendered:case CampaignEventKind.WarConcluded:case CampaignEventKind.WarDeclared:case CampaignEventKind.PeaceAgreed:return CampaignEventSeverity.Critical;
+                    case CampaignEventKind.RegionSettled:
                     case CampaignEventKind.BattleStarted:case CampaignEventKind.OccupationStarted:case CampaignEventKind.BattleEnded:case CampaignEventKind.FrontierLost:case CampaignEventKind.FormationLost:case CampaignEventKind.CommandRelocated:case CampaignEventKind.ReinforcementOrdered:case CampaignEventKind.FormationRebased:
                     case CampaignEventKind.BorderIncident:case CampaignEventKind.ScoutIntercepted:case CampaignEventKind.AccessAgreed:case CampaignEventKind.ExpeditionOrdered:case CampaignEventKind.ExpeditionArrived:case CampaignEventKind.ExpeditionRecalled:case CampaignEventKind.PursuitOrdered:
                     case CampaignEventKind.ContactDiscovered:case CampaignEventKind.ObjectDiscovered:case CampaignEventKind.FormationCommissioned:case CampaignEventKind.FormationDeployed:
-                    case CampaignEventKind.ReconEngaged:case CampaignEventKind.ScoutRecalled:case CampaignEventKind.ScoutCommissioned:
+                    case CampaignEventKind.ReconEngaged:case CampaignEventKind.ScoutRecalled:case CampaignEventKind.ScoutCommissioned:case CampaignEventKind.ScoutLost:case CampaignEventKind.ProspectorLost:
+                    case CampaignEventKind.DepositSurveyed:case CampaignEventKind.DepositDepleted:case CampaignEventKind.FreightLost:
                     case CampaignEventKind.InstallationCommissioned:case CampaignEventKind.InstallationUpgraded:case CampaignEventKind.FrontierCommissioned:
                     case CampaignEventKind.TestHostility:case CampaignEventKind.TestPeace:case CampaignEventKind.TestFriendly:
                         return CampaignEventSeverity.Significant;
@@ -88,9 +95,24 @@ namespace Conquest
             {
                 switch(Kind)
                 {
+                    case CampaignEventKind.FormationDisbanded:return ActorTag+" disbanded an idle formation to reduce upkeep.";
+                    case CampaignEventKind.ProspectorHired:return ActorTag+" dispatched a paid prospector.";
+                    case CampaignEventKind.ProspectorLost:return ActorTag+" lost a prospector during a survey.";
+                    case CampaignEventKind.DepositSurveyed:return ActorTag+" surveyed a deposit with "+Count+" ore units remaining.";
+                    case CampaignEventKind.DepositDepleted:return ActorTag+" exhausted the deposit at "+Asset.Name+".";
+                    case CampaignEventKind.FreightDeparted:return ActorTag+" dispatched "+Count+" "+(Detail??"material")+" by convoy.";
+                    case CampaignEventKind.FreightDelivered:return ActorTag+" unloaded "+Count+" "+(Detail??"material")+".";
+                    case CampaignEventKind.RegionSettled:return ActorTag+" settled map region "+SubjectId+".";
+                    case CampaignEventKind.RegionTaken:return ActorTag+" captured map region "+SubjectId+" from "+TargetTag+".";
+                    case CampaignEventKind.RegionsAnnexed:return ActorTag+" annexed "+Count+" regions from "+TargetTag+".";
+                    case CampaignEventKind.PlanetUnited:return ActorTag+" now controls every region of the planet.";
+                    case CampaignEventKind.FacilityOperation:return ActorTag+" / "+Asset.Definition.Name+": "+Detail+".";
+                    case CampaignEventKind.TradeDelivered:return ActorTag+" sold "+Count+" "+Detail+" to "+TargetTag+" on delivery.";
+                    case CampaignEventKind.FreightLost:return ActorTag+" lost a convoy carrying "+Count+" "+(Detail??"material")+".";
                     case CampaignEventKind.BorderIncident:return ActorTag+" detected "+TargetTag+"'s scout inside its territory.";
                     case CampaignEventKind.ScoutChallenged:return ActorTag+" warned "+TargetTag+"'s scout to withdraw.";
                     case CampaignEventKind.ScoutIntercepted:return ActorTag+" intercepted "+TargetTag+"'s scout; withdrawal ordered.";
+                    case CampaignEventKind.AccessEnded:return ActorTag+" and "+TargetTag+" closed mutual military access over competing claims.";
                     case CampaignEventKind.AccessAgreed:return ActorTag+" and "+TargetTag+" agreed mutual access.";
                     case CampaignEventKind.WarDeclared:return ActorTag+" declared war on "+TargetTag+".";
                     case CampaignEventKind.PeaceAgreed:return ActorTag+" and "+TargetTag+" agreed peace.";
@@ -151,7 +173,7 @@ namespace Conquest
                 }
             }
         }
-        private static string Tier(int level){return level==1?"I":level==2?"II":level==3?"III":"IV";}
+        private static string Tier(int level){return level==1?"I":level==2?"II":level==3?"III":level==4?"IV":"V";}
         private static string Coordinates(Vector3D d){return CampaignRules.Number(d.X)+","+CampaignRules.Number(d.Y)+","+CampaignRules.Number(d.Z);}
         private string LedgerId(CampaignTransactionKind kind){return TreasuryLedger.TransactionId(Hour,ActorId,kind,Asset==null?0:Asset.Id);}
         public string AuditLine()
@@ -168,8 +190,12 @@ namespace Conquest
                 case CampaignEventKind.ScoutOrdered:ledger=TreasuryLedger.TransactionId(Hour,ActorId,CampaignTransactionKind.ScoutConstruction,SubjectId);break;
                 case CampaignEventKind.InstallationOrdered:ledger=LedgerId(CampaignTransactionKind.InstallationConstruction);break;
                 case CampaignEventKind.InstallationUpgradeOrdered:ledger=LedgerId(CampaignTransactionKind.InstallationUpgrade);break;
-                case CampaignEventKind.InstallationRepaired:ledger=LedgerId(CampaignTransactionKind.InstallationRepair);break;
-                case CampaignEventKind.InstallationRetired:ledger=LedgerId(CampaignTransactionKind.Salvage);break;
+                case CampaignEventKind.InstallationRepaired:if(Amount>0)ledger=LedgerId(CampaignTransactionKind.InstallationRepair);break;
+                case CampaignEventKind.InstallationRetired:if(Amount>0)ledger=LedgerId(CampaignTransactionKind.Salvage);break;
+                case CampaignEventKind.ProspectorHired:ledger=TreasuryLedger.TransactionId(Hour,ActorId,CampaignTransactionKind.Prospecting,SubjectId);break;
+                case CampaignEventKind.FreightDeparted:ledger=TreasuryLedger.TransactionId(Hour,ActorId,CampaignTransactionKind.Freight,SubjectId);break;
+                case CampaignEventKind.FacilityOperation:if(Amount>0)ledger=LedgerId(CampaignTransactionKind.FacilityService);break;
+                case CampaignEventKind.TradeDelivered:ledger=TreasuryLedger.TransactionId(Hour,ActorId,CampaignTransactionKind.TradeSale,SubjectId)+","+TreasuryLedger.TransactionId(Hour,TargetId,CampaignTransactionKind.TradePurchase,SubjectId);break;
             }
             return "id="+Id+" hour="+Hour+" kind="+Kind+" severity="+Severity+" actor="+ActorId+" target="+TargetId+
                 " count="+Count+" amount="+Amount+" areaKm2="+CampaignRules.Number(Area)+" subject="+SubjectId+" actorHqDirection="+focus+(Location.HasValue?" location="+Coordinates(Location.Value):"")+(Detail==null?"":" reason="+Detail)+

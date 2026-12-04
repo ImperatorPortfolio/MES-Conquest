@@ -1,10 +1,10 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <CubeBlocks>
     <Definition xsi:type="MyObjectBuilder_RemoteControlDefinition">
       <Id><TypeId>RemoteControl</TypeId><SubtypeId>CQ_LargeControlCore</SubtypeId></Id>
-      <DisplayName>Conquest Control Core</DisplayName>
-      <Description>HQ capture objective. Grind below the ownership line and reweld to claim.</Description>
+      <DisplayName>Conquest AI Core</DisplayName>
+      <Description>Power this Core on a stationary grid to establish your faction in an unclaimed sector. Open the Conquest map or use /cq core to check its status.</Description>
       <Icon>textures\darth_biomech\GUI\DarkMatterCoreL.dds</Icon>
       <CubeSize>Large</CubeSize>
       <BlockTopology>TriangleMesh</BlockTopology>
@@ -91,8 +91,8 @@
       <MaxStoredPower>3</MaxStoredPower>
       <InitialStoredPowerRatio>0.3</InitialStoredPowerRatio>
       <RechargeMultiplier>0.8</RechargeMultiplier>
-      <Public>true</Public>
-      <GuiVisible>true</GuiVisible>
+      <Public>false</Public>
+      <GuiVisible>false</GuiVisible>
       <PCU>25</PCU>
       <IsAirTight>true</IsAirTight>
     </Definition>
@@ -136,8 +136,8 @@
       <BuildTimeSeconds>20</BuildTimeSeconds>
       <ResourceSinkGroup>Utility</ResourceSinkGroup>
       
-      <Public>true</Public>
-      <GuiVisible>true</GuiVisible>
+      <Public>false</Public>
+      <GuiVisible>false</GuiVisible>
       <PCU>50</PCU>
       <IsAirTight>true</IsAirTight>
     </Definition>
@@ -181,8 +181,8 @@
       <BuildTimeSeconds>20</BuildTimeSeconds>
       <ResourceSinkGroup>Utility</ResourceSinkGroup>
       
-      <Public>true</Public>
-      <GuiVisible>true</GuiVisible>
+      <Public>false</Public>
+      <GuiVisible>false</GuiVisible>
       <PCU>25</PCU>
       <IsAirTight>true</IsAirTight>
     </Definition>
@@ -226,8 +226,8 @@
       <BuildTimeSeconds>20</BuildTimeSeconds>
       <ResourceSinkGroup>Utility</ResourceSinkGroup>
       <RequiredPowerInput>0.001</RequiredPowerInput>
-      <Public>true</Public>
-      <GuiVisible>true</GuiVisible>
+      <Public>false</Public>
+      <GuiVisible>false</GuiVisible>
       <PCU>25</PCU>
       <IsAirTight>true</IsAirTight>
     </Definition>
@@ -271,8 +271,8 @@
       <BuildTimeSeconds>20</BuildTimeSeconds>
       <ResourceSinkGroup>Utility</ResourceSinkGroup>
       <MaxRange>50</MaxRange>
-      <Public>true</Public>
-      <GuiVisible>true</GuiVisible>
+      <Public>false</Public>
+      <GuiVisible>false</GuiVisible>
       <PCU>100</PCU>
       <IsAirTight>true</IsAirTight>
     </Definition>

@@ -10,9 +10,9 @@ namespace Conquest
         private bool observed;
         private readonly List<Sighting> sightings=new List<Sighting>();
         private int page;
-        private const int PageSize=10;
+        private const int PageSize=9;
         private static readonly ConquestRect Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
-        private static ConquestRect Row(int i){return new ConquestRect(.70f,.255f+i*.052f,.25f,.050f);}
+        private static ConquestRect Row(int i){return new ConquestRect(.70f,.281f+i*.049f,.25f,.047f);}
         private int Count {get{return source==null?0:observed?sightings.Count:source.Forces.Count;}}
         private int LastPage {get{return Math.Max(0,(Count-1)/PageSize);}}
         private void Refresh(CampaignColony colony,bool intelligence)
@@ -43,9 +43,8 @@ namespace Conquest
         public void Draw(ConquestCanvas c,CampaignColony colony,bool intelligence,int hour,long selected)
         {
             Refresh(colony,intelligence);
-            c.Rect(new ConquestRect(.682f,.18f,.001f,.72f),ConquestCanvas.Hairline);
-            c.Text((observed?"INTELLIGENCE / ":"FORMATIONS / ")+colony.Tag,.70f,.18f,.25f,.85f,Color.White);
-            c.Text(observed?"Last recorded sightings: "+Count:"Strategic ground formations: "+Count,.70f,.22f,.25f,.62f,ConquestCanvas.Muted);
+            c.Text((observed?"INTELLIGENCE / ":"FORMATIONS / ")+colony.Tag,.70f,.213f,.25f,.84f,Color.White);
+            c.Text(observed?"Last recorded sightings: "+Count:"Strategic ground formations: "+Count,.70f,.249f,.25f,.64f,ConquestCanvas.Muted);
             for(int i=0;i<PageSize&&page*PageSize+i<Count;i++)
             {
                 int index=page*PageSize+i;var row=Row(i);

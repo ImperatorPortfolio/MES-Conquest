@@ -10,10 +10,10 @@ namespace Conquest
         private CampaignColony source;
         private int page;
         private bool projectsOnly;
-        private const int PageSize=10;
-        private static readonly ConquestRect Filter=new ConquestRect(.70f,.217f,.25f,.04f),
+        private const int PageSize=9;
+        private static readonly ConquestRect Filter=new ConquestRect(.70f,.248f,.25f,.035f),
             Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
-        private static ConquestRect Row(int i){return new ConquestRect(.70f,.276f+i*.049f,.25f,.048f);}
+        private static ConquestRect Row(int i){return new ConquestRect(.70f,.292f+i*.048f,.25f,.046f);}
         private int LastPage {get{return Math.Max(0,(rows.Count-1)/PageSize);}}
         private void Refresh(CampaignColony c)
         {
@@ -35,8 +35,7 @@ namespace Conquest
         public void Draw(ConquestCanvas c,CampaignColony colony,long selected)
         {
             Refresh(colony);
-            c.Rect(new ConquestRect(.682f,.18f,.001f,.72f),ConquestCanvas.Hairline);
-            c.Text("INSTALLATIONS / "+colony.Tag,.70f,.18f,.25f,.85f,Color.White);
+            c.Text("INSTALLATIONS / "+colony.Tag,.70f,.213f,.25f,.84f,Color.White);
             c.Button(Filter,projectsOnly?"Active projects ("+rows.Count+")":"All installations ("+rows.Count+")",projectsOnly);
             for(int i=0;i<PageSize&&page*PageSize+i<rows.Count;i++)
             {

@@ -20,8 +20,13 @@ namespace Conquest
         private static readonly MyStringId Material = MyStringId.GetOrCompute("Square");
         private readonly EarthPlanet planet;
         private readonly SphericalTerritories geometry;
+        private readonly List<BorderArc> arcs;
         private readonly List<TerritoryRecord> records;
         private readonly FactionRegistry factions;
+        private readonly Func<BorderArc,Vector3D,int> ahead;
+        private readonly Func<int,Sign> describe;
+        private readonly Dictionary<int,Sign> labels=new Dictionary<int,Sign>();
+        internal struct Sign {public string Name,Status,Location;public Color Colour;}
         private readonly Dictionary<long, Piece> cache = new Dictionary<long, Piece>();
         private readonly HashSet<long> wanted = new HashSet<long>();
         private readonly Queue<long> missing = new Queue<long>();
@@ -42,15 +47,34 @@ namespace Conquest
             public readonly List<MyQuadD> Quads = new List<MyQuadD>();
         }
 
-        public BorderRenderer(EarthPlanet planet, SphericalTerritories geometry, List<TerritoryRecord> records, FactionRegistry factions)
+        public BorderRenderer(EarthPlanet planet, SphericalTerritories geometry, List<TerritoryRecord> records, FactionRegistry factions,List<BorderArc> overrideArcs=null,
+            Func<BorderArc,Vector3D,int> ahead=null,Func<int,Sign> describe=null)
         {
             this.planet = planet; this.geometry = geometry; this.records = records; this.factions = factions;
-            segmentCounts = new int[geometry.Borders.Count];
+            this.ahead=ahead;this.describe=describe;
+            arcs=overrideArcs??geometry.Borders;
+            segmentCounts = new int[arcs.Count];
             for (int i = 0; i < segmentCounts.Length; i++)
             {
-                var a = geometry.Borders[i];
+                var a = arcs[i];
                 segmentCounts[i] = Math.Max(1, (int)Math.Ceiling((a.End - a.Start) * a.U.Length() * planet.Radius / SegmentLength));
             }
+        }
+
+        public Vector3D Nearest(Vector3D d)
+        {
+            double best=-2;Vector3D nearest=Vector3D.Zero;
+            foreach(var arc in arcs)
+            {
+                double angle=Math.Atan2(Vector3D.Dot(d,arc.V),Vector3D.Dot(d,arc.U));
+                for(int phase=-1;phase<=1;phase++)
+                {
+                    var p=arc.Direction(Math.Max(arc.Start,Math.Min(arc.End,angle+phase*Tau)));
+                    double score=Vector3D.Dot(d,p);
+                    if(score>best){best=score;nearest=p;}
+                }
+            }
+            return nearest;
         }
 
         public void Clear()
@@ -69,7 +93,7 @@ namespace Conquest
                 long key = missing.Dequeue();
                 if (!wanted.Contains(key) || cache.ContainsKey(key)) continue;
                 int a = (int)(key >> 32), s = (int)(key & 0xffffffffL);
-                BorderArc arc = geometry.Borders[a];
+                BorderArc arc = arcs[a];
                 double step = (arc.End - arc.Start) / segmentCounts[a];
                 double start = arc.Start + s * step, end = start + step;
                 Vector3D d0 = arc.Direction(start), d1 = arc.Direction(end);
@@ -88,9 +112,9 @@ namespace Conquest
             double cap = Math.Min(Math.PI, 2 * Math.Asin(Math.Min(1, (Range + 400) / (2 * Math.Sqrt(radius * planet.MinimumRadius)))));
             double threshold = Math.Cos(cap);
             Vector3D d = offset / radius;
-            for (int i = 0; i < geometry.Borders.Count; i++)
+            for (int i = 0; i < arcs.Count; i++)
             {
-                BorderArc arc = geometry.Borders[i];
+                BorderArc arc = arcs[i];
                 double x = Vector3D.Dot(d, arc.U), y = Vector3D.Dot(d, arc.V);
                 double amplitude = Math.Sqrt(x * x + y * y);
                 double required=threshold-Vector3D.Dot(d,arc.Offset);
@@ -163,7 +187,8 @@ namespace Conquest
             if (!Enabled || view == null || cache.Count == 0) return;
             Vector3D camera = view.Position;
             Vector3D fromCentre = camera - planet.Centre;
-            int signTarget = -1;
+            int signTarget=0;bool signFound=false;
+            labels.Clear();
             double signScore = double.MaxValue, signDistance = 0;
             Vector2 signPosition = Vector2.Zero;
             // Keep the existing hard geometry budget. Spend it on the nearest pieces first.
@@ -172,10 +197,10 @@ namespace Conquest
             drawOrder.Sort((a, b) => Vector3D.DistanceSquared(camera, a.Centre).CompareTo(Vector3D.DistanceSquared(camera, b.Centre)));
             foreach (var piece in drawOrder)
             {
-                var arc = geometry.Borders[piece.Arc];
-                int target = arc.B<0?arc.A:current == arc.A ? arc.B : current == arc.B ? arc.A :
+                var arc = arcs[piece.Arc];
+                int target = ahead!=null?ahead(arc,fromCentre):arc.B<0?arc.A:current == arc.A ? arc.B : current == arc.B ? arc.A :
                     Vector3D.Dot(fromCentre, geometry.Seed(arc.A) - geometry.Seed(arc.B)) >= 0 ? arc.B : arc.A;
-                Color c = FactionRegistry.PoliticalColor(factions.Relationship(records[target]));
+                Color c = Label(target).Colour;
                 // High-contrast edge color retains its faction hue while remaining legible in daylight.
                 Color edge = new Color((int)c.R + (255 - c.R) / 5,
                     (int)c.G + (255 - c.G) / 5, (int)c.B + (255 - c.B) / 5);
@@ -211,18 +236,15 @@ namespace Conquest
                     double dx = pos.X - .5, dy = pos.Y - .5;
                     double score = dx * dx + dy * dy + distance / 30000;
                     if (score >= signScore) continue;
-                    signScore = score; signPosition = pos; signTarget = target;
+                    signFound=true;signScore = score; signPosition = pos; signTarget = target;
                     signDistance = Vector3D.Distance(camera, anchor);
                 }
             }
-            if (signTarget >= 0)
+            if (signFound)
             {
-                var record = records[signTarget];
-                Relation relation = factions.Relationship(record);
-                Color color = FactionRegistry.PoliticalColor(relation);
-                string owner = factions.Label(record);
-                string status = relation == Relation.Unassigned ? "UNCLAIMED TERRITORY" :
-                    relation == Relation.Missing ? "OWNER UNKNOWN" : relation.ToString().ToUpperInvariant() + " TERRITORY";
+                var sign=Label(signTarget);
+                Color color=sign.Colour;
+                string owner=sign.Name,status=sign.Status;
                 const float width = .36f, height = .092f;
                 Vector2 top = signPosition - new Vector2(width * .5f, height);
                 var align = MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP;
@@ -231,11 +253,27 @@ namespace Conquest
                 MyScreenSpaceSprite.Draw(Material, top, new Vector2(.006f, height), color, align, 0, layer);
                 MyScreenSpaceText.Draw("White", status, top + new Vector2(.014f, .006f), .64f, color, align, width - .024f, layer);
                 MyScreenSpaceText.Draw("White", owner, top + new Vector2(.014f, .030f), .79f, Color.White, align, width - .024f, layer);
-                MyScreenSpaceText.Draw("White", "EARTH / REGION " + record.Id.ToString("00") + "  |  " +
+                MyScreenSpaceText.Draw("White", sign.Location + "  |  " +
                     signDistance.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + " m",
                     top + new Vector2(.014f, .061f), .60f, new Color(195, 211, 221), align, width - .024f, layer);
                 SignDrawn = true;
             }
+        }
+
+        private Sign Label(int target)
+        {
+            Sign result;
+            if(labels.TryGetValue(target,out result))return result;
+            if(describe!=null)result=describe(target);
+            else
+            {
+                var record=records[target];var relation=factions.Relationship(record);
+                result=new Sign{Name=factions.Label(record),Colour=FactionRegistry.PoliticalColor(relation),
+                    Status=relation==Relation.Unassigned?"UNCLAIMED TERRITORY":relation==Relation.Missing?"OWNER UNKNOWN":
+                        relation.ToString().ToUpperInvariant()+" TERRITORY",
+                    Location="EARTH / REGION "+record.Id.ToString("00")};
+            }
+            labels[target]=result;return result;
         }
 
         private readonly List<Piece> drawOrder = new List<Piece>();

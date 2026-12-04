@@ -5,91 +5,206 @@ using VRageMath;
 
 namespace Conquest
 {
-    // Shell owns screen focus, tabs and lifetime. Views own their respective scope.
+    // One workspace: chart navigation, the selected planet and settings.
     internal sealed class ConquestWindow : MyModScreen, IDisposable
     {
-        private enum Scope { Planetary,System,Controls,Simulation }
-        private Scope scope;
+        private enum Scope { System, Planet, Settings }
+        private Scope scope=Scope.System;
         private readonly CampaignData data;
         private readonly PlanetGeography geography;
-        private readonly PlanetaryConquestView planetary;
+        private readonly PlanetaryConquestView legacy;
         private readonly SystemConquestView system;
-        private readonly ConquestControlsView controls;
-        private readonly PoliticalSimulation simulation;
-        private readonly PoliticalSimulationView forecast;
-        private static readonly ConquestRect SimulationTab=new ConquestRect(.635f,.109f,.22f,.041f);
+        private readonly ConquestControlsView settings;
+        private readonly PoliticalSimulationView planetMap;
+        private readonly PoliticalSimulation campaign;
+        private readonly BodyTerrainView terrain;
+        private readonly SystemCampaign universe;
+        private readonly FactionRegistry factions;
+        private readonly string homeName;
+        private PoliticalSimulationView secondary;
+        private string secondaryName;
+        private bool earthSelected;
+        private static readonly ConquestRect SystemTab=new ConquestRect(.045f,.109f,.22f,.040f),
+            PlanetTab=new ConquestRect(.274f,.109f,.30f,.040f),
+            SettingsTab=new ConquestRect(.735f,.109f,.22f,.040f);
         private readonly ConquestCanvas canvas=new ConquestCanvas();
-        private static readonly ConquestRect PlanetTab=new ConquestRect(.045f,.109f,.205f,.041f),
-            SystemTab=new ConquestRect(.255f,.109f,.205f,.041f),
-            ControlsTab=new ConquestRect(.465f,.109f,.165f,.041f);
         public bool HasDrawn {get;private set;}
+
         public ConquestWindow(CampaignData data,SphericalTerritories geometry,FactionRegistry factions,
             PlanetGeography geography,CampaignVictory victory,HeadquartersStreamer headquarters,
             Func<Vector3D> playerDirection,Func<TerritoryRecord,bool> markHQ,Action showVictory,
-            ConquestControlsView controls,PoliticalSimulation simulation):base("Conquest.StrategicWorkspace",new Vector2(.5f,.5f),new Vector2(.95f,.91f),Vector4.One)
+            ConquestControlsView settings,PoliticalSimulation campaign,Func<Installation,bool> siteGps,
+            Action<string> log,SystemCampaign universe=null,string homeName="EarthLike"):base("Conquest.StrategicWorkspace",new Vector2(.5f,.5f),new Vector2(.95f,.91f),Vector4.One)
         {
-            this.data=data;this.geography=geography;this.controls=controls;
-            EnabledBackgroundFade=true;CloseOnEscape=true;CloseButtonEnabled=true;
-            DrawMouseCursor=true;PausesGameInSinglePlayer=true;
-            planetary=new PlanetaryConquestView(data,geometry,factions,geography,victory,headquarters,
-                playerDirection,markHQ,()=>{Close();showVictory();});
-            system=new SystemConquestView(data,victory,()=>Switch(Scope.Planetary));
-            this.simulation=simulation;
-            if(simulation!=null)forecast=new PoliticalSimulationView(data,geometry,factions,geography,simulation);
+            this.data=data;this.geography=geography;this.settings=settings;this.campaign=campaign;this.factions=factions;this.universe=universe;this.homeName=homeName;
+            EnabledBackgroundFade=true;CloseOnEscape=true;CloseButtonEnabled=true;DrawMouseCursor=true;
+            PausesGameInSinglePlayer=!data.Starter;
+            if(campaign==null)
+                legacy=new PlanetaryConquestView(data,geometry,factions,geography,victory,headquarters,
+                    playerDirection,markHQ,()=>{Close();showVictory();});
+            else planetMap=new PoliticalSimulationView(data,geometry,factions,geography,campaign,siteGps,homeName);
+            system=new SystemConquestView(data,factions,campaign,OpenBody,universe);
+            terrain=new BodyTerrainView(log);
         }
+
+        public void OpenEarth()
+        {
+            earthSelected=true;ClearSecondary();terrain.Clear();Switch(Scope.Planet);
+        }
+
+        private void OpenBody(SystemConquestCatalog.Body body)
+        {
+            if(body.Id==data.PlanetId){OpenEarth();return;}
+            earthSelected=false;ClearSecondary();terrain.Clear();
+            var front=universe==null?null:universe.Find(body.Id);
+            if(front==null)terrain.Open(body);
+            else
+            {
+                secondaryName=body.Name;
+                front.Simulation.ReturnToLive();
+                secondary=new PoliticalSimulationView(front.Data,front.Geometry,factions,null,front.Simulation,null,body.Name);
+                secondary.Open();
+            }
+            Switch(Scope.Planet);
+        }
+
+        private void ClearSecondary(){if(secondary!=null){secondary.Dispose();secondary=null;}secondaryName=null;}
+
         private void Switch(Scope next)
         {
-            if(next==Scope.Simulation&&(simulation==null||!simulation.Authorized))return;
-            if(scope==next)return;scope=next;
-            if(scope==Scope.Planetary)planetary.Open();else if(scope==Scope.System)system.Open();else if(scope==Scope.Simulation)forecast.Open();else controls.Open();
+            if(scope==next)return;
+            if(planetMap!=null)planetMap.StopAdvancing();
+            if(secondary!=null)secondary.StopAdvancing();
+            scope=next;
+            if(next==Scope.System)system.Open();
+            else if(next==Scope.Settings)settings.Open();
+            else if(earthSelected)
+            {
+                if(planetMap!=null)planetMap.Open();else legacy.Open();
+            }
+            else if(secondary!=null)secondary.Open();else terrain.Layout();
         }
+
         protected override void OnOpened()
         {
-            if(scope==Scope.Simulation&&(simulation==null||!simulation.Authorized))scope=Scope.Planetary;
-            HasDrawn=false;canvas.Prepare();
-            if(scope==Scope.Planetary)planetary.Open();else if(scope==Scope.System)system.Open();else if(scope==Scope.Simulation)forecast.Open();else controls.Open();
-            MyLog.Default.WriteLineAndConsole("[MES-Conquest] STRATEGIC WORKSPACE OPENED");
+            HasDrawn=false;canvas.Prepare();scope=Scope.System;earthSelected=false;ClearSecondary();terrain.Clear();
+            if(campaign!=null)campaign.ReturnToLive();if(planetMap!=null)planetMap.StopAdvancing();
+            system.Open();MyLog.Default.WriteLineAndConsole("[MES-Conquest] SYSTEM MAP OPENED");
         }
-        protected override void OnLayoutChanged(){planetary.Layout();if(forecast!=null)forecast.Layout();}
+
+        protected override void OnLayoutChanged()
+        {
+            if(legacy!=null)legacy.Layout();
+            if(planetMap!=null)planetMap.Layout();
+            if(secondary!=null)secondary.Layout();else terrain.Layout();
+        }
+
         protected override void OnUpdate(bool hasFocus)
         {
             if(!hasFocus)return;
-            if(scope==Scope.Simulation&&!simulation.Authorized)Switch(Scope.Planetary);
-            // While the native screen pauses simulation its update still runs; use one producer.
+
+            if(scope==Scope.System){system.Update();return;}
+            if(scope!=Scope.Planet)return;
+            if(!earthSelected){if(secondary!=null)secondary.Update();else terrain.Update();return;}
             geography.Step(128);
-            if(scope==Scope.Planetary)planetary.Update();else if(scope==Scope.Simulation)forecast.Update();
+            if(planetMap!=null)planetMap.Update();else legacy.Update();
         }
+
         protected override void OnHandleInput()
         {
             Vector2 cursor;
             if(MyAPIGateway.Input==null||!MyScreenSpace.TryGetCursorPosition(out cursor))return;
             if(MyAPIGateway.Input.IsNewLeftMousePressed())
             {
-                if(PlanetTab.Contains(cursor)){Switch(Scope.Planetary);return;}
                 if(SystemTab.Contains(cursor)){Switch(Scope.System);return;}
-                if(ControlsTab.Contains(cursor)){Switch(Scope.Controls);return;}
-                if(SimulationTab.Contains(cursor)&&simulation!=null&&simulation.Authorized){Switch(Scope.Simulation);return;}
+                if(PlanetTab.Contains(cursor)&&(earthSelected||secondary!=null||terrain.HasBody)){Switch(Scope.Planet);return;}
+                if(SettingsTab.Contains(cursor)){Switch(Scope.Settings);return;}
             }
-            if(scope==Scope.Planetary)planetary.Input(cursor);else if(scope==Scope.System)system.Input(cursor);else if(scope==Scope.Simulation)forecast.Input(cursor);else controls.Input(cursor);
+            if(scope==Scope.System)system.Input(cursor);
+            else if(scope==Scope.Settings)settings.Input(cursor);
+            else if(!earthSelected){if(secondary!=null)secondary.Input(cursor);else terrain.Input(cursor);}
+            else if(planetMap!=null)planetMap.Input(cursor);
+            else legacy.Input(cursor);
         }
+
         protected override void OnDraw(float transitionAlpha)
         {
             HasDrawn=true;canvas.Alpha=transitionAlpha;
             Vector2 cursor=Vector2.Zero;canvas.HasCursor=HasFocus&&MyScreenSpace.TryGetCursorPosition(out cursor);
-            // Definite assignment even if HasFocus is false.
             if(canvas.HasCursor)canvas.Cursor=cursor;
-            // MyModScreen draws the game's own background and close button.
-            canvas.Text("CONQUEST  /  STRATEGIC COMMAND",.045f,.062f,.65f,1.10f,Color.White);
-            canvas.Text(data.Starter?"STARTER CAMPAIGN":data.VictoryAchieved?"EARTHLIKE VICTORY":"CAMPAIGN ACTIVE",.70f,.073f,.20f,.68f,data.VictoryAchieved?ConquestCanvas.Gold:ConquestCanvas.Muted);
+            canvas.Rect(new ConquestRect(.045f,.061f,.004f,.035f),ConquestCanvas.Accent);
+            canvas.Text("CONQUEST",.058f,.059f,.31f,1.18f,Color.White);
+            canvas.Text(universe!=null&&universe.Turn>=0?"SYSTEM TURN "+universe.Turn+"  /  "+universe.FrontCount+" FRONTS":campaign!=null&&campaign.Available?homeName.ToUpperInvariant()+"  /  LIVE":data.VictoryAchieved?"EARTHLIKE  /  VICTORY":"STRATEGIC COMMAND",
+                .65f,.071f,.30f,.70f,ConquestCanvas.Muted);
             canvas.Rect(new ConquestRect(.045f,.151f,.91f,.001f),ConquestCanvas.Hairline);
-            canvas.Button(PlanetTab,"Planetary conquest",scope==Scope.Planetary);
-            canvas.Button(SystemTab,"System conquest",scope==Scope.System);
-            canvas.Button(ControlsTab,"Controls",scope==Scope.Controls);
-            if(simulation!=null&&simulation.Authorized)canvas.Button(SimulationTab,"Admin simulation",scope==Scope.Simulation);
-            if(scope==Scope.Planetary)planetary.Draw(canvas);else if(scope==Scope.System)system.Draw(canvas);else if(scope==Scope.Simulation){if(simulation.Authorized)forecast.Draw(canvas);}else controls.Draw(canvas);
+            canvas.Button(SystemTab,"System Map",scope==Scope.System);
+            if(earthSelected||secondary!=null||terrain.HasBody)
+                canvas.Button(PlanetTab,"Planet Map / "+(earthSelected?homeName:secondaryName??terrain.Name),scope==Scope.Planet);
+            canvas.Button(SettingsTab,"Settings",scope==Scope.Settings);
+            if(scope==Scope.System)system.Draw(canvas);
+            else if(scope==Scope.Settings)settings.Draw(canvas);
+            else if(!earthSelected){if(secondary!=null)secondary.Draw(canvas);else terrain.Draw(canvas);}
+            else if(planetMap!=null)planetMap.Draw(canvas);
+            else legacy.Draw(canvas);
             canvas.Rect(new ConquestRect(.045f,.918f,.91f,.001f),ConquestCanvas.Hairline);
-            canvas.Text("MES: CONQUEST   /   ESC to close",.045f,.925f,.9f,.59f,ConquestCanvas.Muted);
+            canvas.Text("MES: CONQUEST     |     Esc closes this window",.045f,.925f,.9f,.59f,ConquestCanvas.Muted);
         }
-        public void Dispose(){planetary.Dispose();if(forecast!=null)forecast.Dispose();}
+
+        public void Dispose()
+        {if(legacy!=null)legacy.Dispose();if(planetMap!=null)planetMap.Dispose();ClearSecondary();terrain.Clear();}
+    }
+
+    // Other planets show their own terrain. They do not inherit EarthLike's simulation.
+    internal sealed class BodyTerrainView
+    {
+        private readonly Action<string> log;
+        private readonly PlanetMapViewport viewport=new PlanetMapViewport();
+        private SystemConquestCatalog.Body body;
+        private PlanetGeography geography;
+        private ConquestRect map;
+        private bool dragging;
+        private Vector2 start,origin;
+        private static readonly ConquestRect Reset=new ConquestRect(.045f,.842f,.16f,.043f);
+        public BodyTerrainView(Action<string> log){this.log=log;}
+        public bool HasBody {get{return body!=null;}}
+        public string Name {get{return body==null?"":body.Name;}}
+        public void Open(SystemConquestCatalog.Body next)
+        {
+            if(body!=null&&body.Id==next.Id){dragging=false;return;}
+            Clear();body=next;viewport.Reset();
+            if(next.Entity!=null&&!next.Entity.MarkedForClose)
+                try{geography=new PlanetGeography(new EarthPlanet(next.Entity),log,false);}catch(Exception e){log("PLANET TERRAIN PREVIEW FAILED "+next.Name+" "+e.Message);}
+            Layout();
+        }
+        public void Clear()
+        {
+            if(geography!=null)geography.Dispose();
+            geography=null;body=null;dragging=false;
+        }
+        public void Layout()
+        {map=ConquestRect.FitMap(new ConquestRect(.045f,.225f,.91f,.59f),MyScreenSpace.NormalizedSizeToPixels(new Vector2(1,1)));}
+        public void Update(){if(geography!=null&&body!=null&&!body.Entity.MarkedForClose)geography.Step(768);}
+        private Vector2 Local(Vector2 point){return new Vector2((point.X-map.X)/map.W,(point.Y-map.Y)/map.H);}
+        public void Input(Vector2 cursor)
+        {
+            var input=MyAPIGateway.Input;if(input==null)return;
+            if(input.IsNewLeftMousePressed()&&Reset.Contains(cursor)){viewport.Reset();return;}
+            if(input.IsNewRightMousePressed()&&map.Contains(cursor)){dragging=true;start=Local(cursor);origin=viewport.Origin;}
+            if(!input.IsRightMousePressed())dragging=false;
+            if(dragging)viewport.Pan(origin,Local(cursor)-start);
+            int wheel=input.DeltaMouseScrollWheelValue();
+            if(wheel!=0&&map.Contains(cursor)&&!dragging)viewport.ChangeZoom(Math.Sign(wheel),Local(cursor));
+        }
+        public void Draw(ConquestCanvas c)
+        {
+            if(body==null)return;
+            c.Section(body.Name+" / TERRAIN MAP",.045f,.176f,.91f,Color.White);
+            c.Rect(map,ConquestCanvas.Ink);
+            if(geography!=null&&geography.Ready)
+            {var t=geography.Texture;c.Texture(t.MaterialId,map,viewport.Crop(t.Size.X,t.Size.Y));}
+            else c.Text(geography==null?"Terrain is unavailable.":geography.Status,map.X+.02f,map.Y+.025f,map.W-.04f,.72f,ConquestCanvas.Muted);
+            c.Button(Reset,"Reset map");
+            c.Text("Wheel zoom  /  RMB pan  /  No conquest campaign on this body",.225f,.853f,.70f,.68f,ConquestCanvas.Muted);
+        }
     }
 }

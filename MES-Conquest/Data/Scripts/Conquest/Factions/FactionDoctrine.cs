@@ -14,7 +14,7 @@ namespace Conquest
             var c=state.Colonies[index];int threats=0;
             foreach(var contact in c.Contacts)
                 for(int j=0;j<state.Colonies.Count;j++)
-                    if(state.Colonies[j].Id==contact.FactionId&&state.Relations[index,j]<0)threats++;
+                    if(!state.Colonies[j].Defeated&&state.Colonies[j].Id==contact.FactionId&&state.Relations[index,j]<0)threats++;
             return Reserve+Math.Min(threats,3)*(Name=="Security"?100000L:Name=="Commerce"?75000L:50000L);
         }
         public FactionDoctrine(string type,string tag,long id,long seed)

@@ -149,7 +149,7 @@ namespace Conquest
                         Wait(r, "Retained: not a static station wholly owned by its assigned NPC faction");
                         continue;
                     }
-                    string occupied = OccupancyReason(grid, player);
+                    string occupied = OccupancyReason(grid, player, HeadquartersSite.Clearance(r.HqPrefab));
                     if (occupied != null) { Wait(r, occupied); continue; }
                     int nextUnload;
                     if (retry.TryGetValue(r.Id, out nextUnload) && tick < nextUnload) continue;
@@ -221,11 +221,11 @@ namespace Conquest
             return true;
         }
 
-        private string OccupancyReason(IMyCubeGrid grid, Vector3D player)
+        private string OccupancyReason(IMyCubeGrid grid, Vector3D player, int radius)
         {
-            var exclusion = new BoundingSphereD(grid.GetPosition(), 150);
-            if (Vector3D.DistanceSquared(player, grid.GetPosition()) < 150 * 150)
-                return "Retained: physical player within 150 m";
+            var exclusion = new BoundingSphereD(grid.GetPosition(), radius);
+            if (Vector3D.DistanceSquared(player, grid.GetPosition()) < radius * radius)
+                return "Retained: physical player within " + radius + " m";
             if (MyAPIGateway.GridGroups == null) return "Retained: grid group API unavailable";
             group.Clear();
             MyAPIGateway.GridGroups.GetGroup(grid, GridLinkTypeEnum.Physical, group);
@@ -242,7 +242,7 @@ namespace Conquest
         private void TryRestore(TerritoryRecord r)
         {
             var nearby = new HashSet<IMyEntity>();
-            var exclusion = new BoundingSphereD(r.Headquarters(), 150);
+            var exclusion = new BoundingSphereD(r.Headquarters(), HeadquartersSite.Clearance(r.HqPrefab));
             MyAPIGateway.Entities.GetEntities(nearby, e => !e.MarkedForClose &&
                 (e is IMyCubeGrid || e is IMyCharacter) && e.WorldAABB.Intersects(exclusion));
             if (nearby.Count != 0) { Wait(r, "Restore deferred: site occupied"); return; }
@@ -278,7 +278,7 @@ namespace Conquest
             var faction = MyAPIGateway.Session.Factions.TryGetFactionById(r.FactionId);
             if (faction == null || faction.FounderId == 0 || !faction.IsEveryoneNpc())
             { Block(r, "assigned NPC faction unavailable"); return; }
-            HeadquartersSite.Prefab prefab = HeadquartersSite.Select(faction, r.HqPrefab);
+            HeadquartersSite.Prefab prefab = HeadquartersSite.Select(faction, r.HqPrefab, data.Starter);
             if (MyDefinitionManager.Static.GetPrefabDefinition(prefab.Name) == null)
             { Block(r, "native prefab missing: " + prefab.Name); return; }
             Vector3D site = r.Headquarters();
@@ -288,13 +288,16 @@ namespace Conquest
             if (max - min > HeadquartersSite.MaxVariation)
             { Block(r, "prefab terrain varies " + (max - min).ToString("F1", CultureInfo.InvariantCulture) + " m; site needs resurvey"); return; }
             var nearby = new HashSet<IMyEntity>();
-            var exclusion = new BoundingSphereD(site, 150);
+            var exclusion = new BoundingSphereD(site, HeadquartersSite.Clearance(prefab.Name));
             MyAPIGateway.Entities.GetEntities(nearby, e => !e.MarkedForClose &&
                 (e is IMyCubeGrid || e is IMyCharacter) && e.WorldAABB.Intersects(exclusion));
             if (nearby.Count != 0) { log("HQ " + r.Id + " spawn deferred: site occupied"); return; }
 
-            // Grid origin offset from the archive's minimum local Y block coordinate.
-            Vector3D origin = site + up * (max - prefab.MinY * 2.5 + 0.75);
+            // New HQs use the same native pivot as other planetary encounters.
+            var placement = SurfaceSiteSurvey.Placement(planet.ProjectSurface(site), planet.Entity.PositionComp.GetPosition(), prefab.Name);
+            Vector3D origin = placement.Translation;
+            up = placement.Up;
+            forward = placement.Forward;
             var result = new List<IMyCubeGrid>();
             r.HqPrefab = prefab.Name;
             r.HqSpawnPending = true; inFlight = r; deadline = tick + 60;
@@ -303,7 +306,7 @@ namespace Conquest
             try
             {
                 MyAPIGateway.PrefabManager.SpawnPrefab(result, prefab.Name, origin, (Vector3)forward, (Vector3)up,
-                    Vector3.Zero, Vector3.Zero, null, SpawningOptions.UseGridOrigin | SpawningOptions.UseOnlyWorldMatrix |
+                    Vector3.Zero, Vector3.Zero, null, SpawningOptions.UseOnlyWorldMatrix |
                     SpawningOptions.SetAuthorship, faction.FounderId, false, () => {
                         MyAPIGateway.Utilities.InvokeOnGameThread(() => Complete(r, result, faction.FounderId));
                     });

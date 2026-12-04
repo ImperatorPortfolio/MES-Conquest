@@ -36,6 +36,21 @@ namespace Conquest
                 }
                 foreach(var s in c.Scouts)if(s.Remaining==0)objects.Add(s.Position,new Target{Id=s.Id,Owner=c.Id,Level=s.Integrity,Name="Scout rover",Kind=SightingKind.Scout,Direction=s.Position});
             }
+            // Adjacent governments establish formal contact and know one another's capital
+            // location. This does not reveal armies, industrial sites or their strength.
+            foreach(var observer in state.Colonies)
+            {
+                if(observer.Defeated)continue;
+                foreach(var other in state.Colonies)
+                {
+                    if(other==observer||other.Defeated||!TerritorialControl.Touches(state,observer.Slot,other.Slot))continue;
+                    Discover(state,observer,other,other.Centre,null);
+                    var capital=other.Assets.Find(a=>a.Id==other.CapitalId);
+                    if(capital!=null)
+                        observer.Knowledge.Put(new Sighting(capital.Id,other.Id,other.Slot,other.Tag,capital.Name,
+                            SightingKind.Installation,1,capital.Direction,state.Hour,true));
+                }
+            }
         }
         public void Observe(CampaignState state,CampaignColony observer,Vector3D direction,long unit,bool scoutObserver=false)
         {
@@ -46,8 +61,7 @@ namespace Conquest
                 if(FactionKnowledge.Hour(observer.Knowledge.Cell(x,y))==state.Hour)continue;
                 if(truth[id]==-2)
                 {
-                    truth[id]=-1;
-                    foreach(var c in state.Colonies)if(c.Holding.Contains(centres[id])){truth[id]=c.Slot;break;}
+                    truth[id]=TerritorialControl.Owner(state,centres[id]);
                 }
                 observer.Knowledge.Mark(x,y,truth[id],state.Hour);
                 if(truth[id]>=0&&truth[id]!=observer.Slot)
@@ -62,9 +76,9 @@ namespace Conquest
             {
                 var other=owners[target.Owner];
                 ObserveObject(state,observer,other,target.Id,target.Name,target.Kind,target.Level,target.Direction,unit,target.Command);
-                if(!scoutObserver&&target.Kind==SightingKind.Scout&&observer.Holding.Contains(target.Direction))
+                if(!scoutObserver&&target.Kind==SightingKind.Scout&&TerritorialControl.Owner(state,target.Direction)==observer.Slot)
                     DiplomacySystem.ReportIncursion(state,observer,other,target.Id,target.Direction,true);
-                if(scoutObserver&&target.Kind!=SightingKind.Scout&&other.Holding.Contains(direction)&&DiplomacySystem.ReportIncursion(state,other,observer,unit,direction,target.Kind==SightingKind.Formation))
+                if(scoutObserver&&target.Kind!=SightingKind.Scout&&TerritorialControl.Owner(state,direction)==other.Slot&&DiplomacySystem.ReportIncursion(state,other,observer,unit,direction,target.Kind==SightingKind.Formation))
                 {
                     foreach(var scout in observer.Scouts)if(scout.Id==unit){ObserveObject(state,other,observer,unit,"Scout rover",SightingKind.Scout,scout.Integrity,direction,target.Id);break;}
                 }

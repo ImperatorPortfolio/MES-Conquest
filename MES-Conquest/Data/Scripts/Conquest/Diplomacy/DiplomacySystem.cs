@@ -27,7 +27,7 @@ namespace Conquest
     // are attitudes; only an active war authorizes offensive movement.
     internal sealed class DiplomacySystem
     {
-        public const long Mobilization=100000,SortieCost=15000;
+        public const long Mobilization=65000,SortieCost=15000;
         private readonly double radius;
         public DiplomacySystem(double radius){this.radius=radius;}
         public static int Index(CampaignState s,long id)
@@ -47,7 +47,7 @@ namespace Conquest
         public static bool ReportIncursion(CampaignState s,CampaignColony defender,CampaignColony intruder,long scoutId,Vector3D position,bool intercepted)
         {
             int a=Index(s,defender.Id),b=Index(s,intruder.Id);
-            if(a<0||b<0||a==b||s.Relations[a,b]>0||!defender.Holding.Contains(position))return false;
+            if(a<0||b<0||a==b||s.Relations[a,b]>0||TerritorialControl.Owner(s,position)!=defender.Slot)return false;
             foreach(var scout in intruder.Scouts)
             {
                 if(scout.Id!=scoutId)continue;
@@ -129,7 +129,7 @@ namespace Conquest
             public double Score;
             public int Strength,ReadyStrength;
             public long Net,Reserve;
-            public bool Funded,Sustainable;
+            public bool Funded,Sustainable,ResourceObjective,BorderObjective;
         }
         // One scan of known objects per actor; only fresh, registered-in-intel
         // installation locations are objectives. Never consult hidden asset lists.
@@ -140,19 +140,21 @@ namespace Conquest
             int strength=0,ready=0;var homes=new Dictionary<long,Vector3D>();var readyHomes=new Dictionary<long,Vector3D>();
             foreach(var f in c.Forces)if(f.Order!=FormationOrder.Training)
             {strength+=f.Strength;if(!homes.ContainsKey(f.HomeId))homes.Add(f.HomeId,f.Home);if(f.Order==FormationOrder.Ready){ready+=f.Strength;if(!readyHomes.ContainsKey(f.HomeId))readyHomes.Add(f.HomeId,f.Home);}}
-            bool funded=c.Credits>=reserve+Mobilization+SortieCost+6*Math.Max(0L,cap.Upkeep),sustainable=c.Credits>=reserve+SortieCost&&cap.Income>cap.Upkeep;
-            var relevant=new bool[n];bool any=false;
+            bool funded=c.Credits>=reserve+Mobilization+SortieCost+Math.Max(0L,cap.Upkeep),sustainable=c.Credits>=reserve+SortieCost&&cap.OperatingIncome>cap.Upkeep;
+            var relevant=new bool[n];var border=new bool[n];bool any=false;
+            bool scarcity=ResourceEconomy.NeedsMaterial(c)&&c.SurveyedDeposits.Count>=2;
             for(int j=0;j<n;j++)
             {
-                results[j]=new Assessment{Strength=strength,ReadyStrength=ready,Net=cap.Income-cap.Upkeep,Reserve=reserve,Funded=funded,Sustainable=sustainable};
+                results[j]=new Assessment{Strength=strength,ReadyStrength=ready,Net=cap.OperatingIncome-cap.Upkeep,Reserve=reserve,Funded=funded,Sustainable=sustainable};
                 if(c.Defeated||s.Colonies[j].Defeated||j==actor||!Knows(c,s.Colonies[j].Id)||!Knows(s.Colonies[j],c.Id))continue;
                 long id=War(s,actor,j);
+                border[j]=s.Hour>=24&&c.GovernedRegions>=3&&TerritorialControl.Touches(s,c.Slot,s.Colonies[j].Slot);
                 if(id!=0)
                 {
                     var war=s.Wars[(int)id-1];
                     relevant[j]=sustainable&&s.Hour-Math.Max(war.LastOperationHour,Math.Max(s.Grievances[actor,j].LastHour,s.Grievances[j,actor].LastHour))>=24;
                 }
-                else relevant[j]=funded&&ready>0&&s.Hour>=s.TruceUntil[actor,j]&&s.Relations[actor,j]<=0&&(s.Grievances[actor,j].At(s.Hour)>=24||c.Doctrine.Name=="Raider"&&s.Relations[actor,j]<0);
+                else relevant[j]=funded&&ready>0&&s.Hour>=s.TruceUntil[actor,j]&&s.Relations[actor,j]<=0&&(s.Grievances[actor,j].At(s.Hour)>=24||s.Relations[actor,j]<0&&c.Doctrine.Name=="Raider"||scarcity||border[j]);
                 any|=relevant[j];
             }
             if(!any||strength==0)return results;
@@ -169,9 +171,14 @@ namespace Conquest
                     if(distance<bestDistance&&RouteAllowed(s,actor,j,home.Value,sight.Direction))bestDistance=distance;
                 }
                 if(double.IsInfinity(bestDistance))continue;
-                double value=ObjectiveValue(sight)+5*sight.Level-bestDistance/3000;
+                bool resource=scarcity&&s.Relations[actor,j]<=0&&(s.Relations[actor,j]<0||bestDistance<=32000)&&
+                    (sight.Name.StartsWith("Mining Outpost",StringComparison.Ordinal)||sight.Name.StartsWith("Refinery",StringComparison.Ordinal));
+                bool needsCause=War(s,actor,j)==0&&c.Doctrine.Name!="Raider"&&s.Grievances[actor,j].At(s.Hour)<24;
+                if(needsCause&&!resource&&!border[j])continue;
+                double value=ObjectiveValue(sight)+5*sight.Level-bestDistance/3000+(resource?90:0)+(border[j]?30:0);
                 var a=results[j];
-                if(a.Objective==null||value>a.Score||value==a.Score&&sight.Id<a.Objective.Id){a.Objective=sight;a.Score=value;}
+                if(a.Objective==null||value>a.Score||value==a.Score&&sight.Id<a.Objective.Id)
+                {a.Objective=sight;a.Score=value;a.ResourceObjective=resource;a.BorderObjective=border[j];}
             }
             return results;
         }
@@ -181,7 +188,7 @@ namespace Conquest
             var assessments=new Assessment[n][];
             for(int i=0;i<n;i++)assessments[i]=Assess(s,i);
             var fronts=new int[n];var declared=new bool[n];
-            var proposals=new List<Proposal>();
+            var proposals=new bool[n,n];
             foreach(var w in s.Wars)if(w.Active)
             {int a=Index(s,w.Attacker),b=Index(s,w.Defender);fronts[a]++;fronts[b]++;}
             for(int i=0;i<n;i++)for(int j=i+1;j<n;j++)
@@ -201,37 +208,61 @@ namespace Conquest
                     bool deployed=false;
                     foreach(var f in a.Forces)if(f.MissionWar==id&&IsSortie(f)){deployed=true;break;}
                     foreach(var f in b.Forces)if(f.MissionWar==id&&IsSortie(f)){deployed=true;break;}
-                    if(quiet&&wantsA&&wantsB&&!deployed)
+                    bool stalled=s.Hour-w.LastOperationHour>=96;
+                    if(!deployed&&(quiet&&wantsA&&wantsB||stalled))
                     {
-                        w.EndHour=s.Hour;w.Outcome=secured?"Objective settlement":"Negotiated peace";w.Winner=secured?w.Attacker:0;s.Wars[(int)id-1]=w;s.WarIds[i,j]=s.WarIds[j,i]=0;
-                        s.Relations[i,j]=s.Relations[j,i]=0;s.TruceUntil[i,j]=s.TruceUntil[j,i]=s.Hour+72;fronts[i]--;fronts[j]--;
+                        w.EndHour=s.Hour;w.Outcome=secured?"Objective settlement":stalled?"Front exhausted":"Negotiated peace";w.Winner=secured?w.Attacker:0;s.Wars[(int)id-1]=w;s.WarIds[i,j]=s.WarIds[j,i]=0;
+                        s.Relations[i,j]=s.Relations[j,i]=0;s.TruceUntil[i,j]=s.TruceUntil[j,i]=s.Hour+24;fronts[i]--;fronts[j]--;
                         s.Record(CampaignEventKind.PeaceAgreed,a,b,subject:id,location:w.Objective,detail:secured?"Declared objective secured; opponent consents to settlement":"Mutual lack of sustainable objectives");
                         s.Decisions.Add(a.Tag+"/"+b.Tag+" PEACE war="+id+" mutual consent; outcome="+w.Outcome);
                     }
                     continue;
                 }
                 if(s.Hour<s.TruceUntil[i,j])continue;
-                // Existing friendly access is honored; treaty revocation is not yet modeled.
-                if(s.Relations[i,j]>0)continue;
+                if(s.Relations[i,j]>0)
+                {
+                    // Border accommodation ends when a regional power runs
+                    // out of neutral neighbors. Give time to evacuate freight.
+                    int free=0;foreach(int owner in s.Control)if(owner<0)free++;
+                    if(free<=TerritorialControl.Count/5&&TerritorialControl.Touches(s,a.Slot,b.Slot)&&
+                        Math.Max(a.GovernedRegions,b.GovernedRegions)>=8)
+                    {
+                        s.Relations[i,j]=s.Relations[j,i]=0;s.TruceUntil[i,j]=s.TruceUntil[j,i]=s.Hour+10;
+                        s.Record(CampaignEventKind.AccessEnded,a,b,location:a.Centre);
+                    }
+                    continue;
+                }
                 double ux=Utility(s,i,j,x,p,fronts[i],false),uy=Utility(s,j,i,y,q,fronts[j],false);
-                if(ux>0)proposals.Add(new Proposal{Actor=i,Target=j,Score=ux});
-                if(uy>0)proposals.Add(new Proposal{Actor=j,Target=i,Score=uy});
-                if(ux<=0&&uy<=0&&s.Relations[i,j]==0&&p==0&&q==0&&a.Doctrine.Name!="Raider"&&b.Doctrine.Name!="Raider"&&(a.Doctrine.Name=="Commerce"||b.Doctrine.Name=="Commerce")&&ab.Count==0&&ba.Count==0)
+                proposals[i,j]=ux>0;
+                proposals[j,i]=uy>0;
+                if(ux<=0&&uy<=0&&s.Relations[i,j]==0&&p==0&&q==0&&
+                    !(s.Hour>=24&&TerritorialControl.Touches(s,a.Slot,b.Slot))&&a.Doctrine.Name!="Raider"&&b.Doctrine.Name!="Raider"&&(a.Doctrine.Name=="Commerce"||b.Doctrine.Name=="Commerce")&&ab.Count==0&&ba.Count==0)
                 {
                     s.Relations[i,j]=s.Relations[j,i]=1;
                     s.Record(CampaignEventKind.AccessAgreed,a,b,detail:"Mutual commercial access");
                 }
             }
-            proposals.Sort((x,y)=>x.Score!=y.Score?y.Score.CompareTo(x.Score):x.Actor!=y.Actor?x.Actor.CompareTo(y.Actor):x.Target.CompareTo(y.Target));
-            foreach(var proposal in proposals)
+            for(int offset=0;offset<n;offset++)
             {
-                int actor=proposal.Actor,target=proposal.Target;
-                if(declared[actor]||War(s,actor,target)!=0||s.Relations[actor,target]>0||s.Hour<s.TruceUntil[actor,target])continue;
-                var offer=assessments[actor][target];var c=s.Colonies[actor];var other=s.Colonies[target];
-                double score=Utility(s,actor,target,offer,s.Grievances[actor,target].At(s.Hour),fronts[actor],declared[actor]);
-                if(score<=0||c.Credits<c.Doctrine.StrategicReserve(s,actor)+Mobilization+SortieCost)continue;
+                int actor=(s.Hour+offset)%n,target=-1;
+                var c=s.Colonies[actor];
+                if(c.Credits<c.Doctrine.StrategicReserve(s,actor)+Mobilization+SortieCost)continue;
+                var choice=new StrategicChoice(s,StrategicChoiceKind.War,c.Id,0,25);
+                choice.Consider(0,35); // Defer this round rather than forcing an eligible war.
+                for(int j=0;j<n;j++)
+                {
+                    if(!proposals[actor,j]||War(s,actor,j)!=0||s.Relations[actor,j]>0||s.Hour<s.TruceUntil[actor,j])continue;
+                    double utility=Utility(s,actor,j,assessments[actor][j],s.Grievances[actor,j].At(s.Hour),fronts[actor],declared[actor],false);
+                    if(utility>0&&choice.Consider(j+1,utility))target=j;
+                }
+                choice.Audit(s,c,0,target<0?"defer":s.Colonies[target].Tag);
+                if(target<0)continue;
+                var offer=assessments[actor][target];var other=s.Colonies[target];
+                double score=choice.Score;
                 long warId=s.Wars.Count+1;
-                string cause=s.Grievances[actor,target].At(s.Hour)>=24?"Repeated border violations":"Raider expansion toward observed installation";
+                string cause=s.Grievances[actor,target].At(s.Hour)>=24?"Repeated border violations":
+                    offer.ResourceObjective?"Material shortage and contested production":
+                    offer.BorderObjective?"Rival territorial expansion":"Raider expansion toward observed installation";
                 var w=new CampaignWar{Id=warId,Attacker=c.Id,Defender=other.Id,StartHour=s.Hour,LastOperationHour=s.Hour,ObjectiveId=offer.Objective.Id,Objective=offer.Objective.Direction,ObjectiveName=offer.Objective.Name,Cause=cause};
                 TreasuryLedger.Post(s,c,CampaignTransactionKind.WarMobilization,-Mobilization,warId);
                 s.Wars.Add(w);s.WarIds[actor,target]=s.WarIds[target,actor]=warId;s.Relations[actor,target]=s.Relations[target,actor]=-1;
@@ -240,17 +271,16 @@ namespace Conquest
                 s.Decisions.Add(c.Tag+" WAR declare="+warId+" target="+other.Tag+" objective="+w.ObjectiveId+" score="+CampaignRules.Number(score)+" strength="+offer.Strength+" cost="+Mobilization+" cause="+cause);
             }
         }
-        private struct Proposal {public int Actor,Target;public double Score;}
-        private double Utility(CampaignState s,int i,int j,Assessment a,int pressure,int fronts,bool declared)
+        private double Utility(CampaignState s,int i,int j,Assessment a,int pressure,int fronts,bool declared,bool audit=true)
         {
             var c=s.Colonies[i];var other=s.Colonies[j];
             if(c.Defeated||other.Defeated||declared||a.Objective==null||!a.Funded||a.Net<=0||a.ReadyStrength<=0)return 0;
             bool raider=c.Doctrine.Name=="Raider"&&s.Relations[i,j]<0;
-            if(pressure<24&&!raider)return 0;
+            if(pressure<24&&!raider&&!a.ResourceObjective&&!a.BorderObjective)return 0;
             // Do not open an additional front without proportionate available force.
             if(fronts>0&&a.Strength<(fronts+1)*(Military(c)?72:48))return 0;
             double score=pressure+(raider?30:0)+a.Score-25*fronts;
-            s.Decisions.Add(c.Tag+" WAR candidate="+other.Tag+" objective="+a.Objective.Id+" pressure="+pressure+" strength="+a.Strength+" score="+CampaignRules.Number(score));
+            if(audit)s.Decisions.Add(c.Tag+" WAR candidate="+other.Tag+" objective="+a.Objective.Id+" pressure="+pressure+" strength="+a.Strength+" score="+CampaignRules.Number(score));
             return score>35?score:0;
         }
         public void Validate(CampaignState s)

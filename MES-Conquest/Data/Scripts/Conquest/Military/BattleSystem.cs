@@ -20,7 +20,7 @@ namespace Conquest
     // first engagement is the following hour. This resolver owns all losses.
     internal sealed class BattleSystem
     {
-        public const int MinimumEngagement=2,OccupationHours=2;
+        public const int MinimumEngagement=2,OccupationHours=2,MinimumGarrison=2;
         private readonly double radius;
         private readonly ConquestSystem conquest;
         public BattleSystem(double radius){this.radius=radius;conquest=new ConquestSystem(radius);reconIndex=new SphericalIndex<ReconTarget>(radius,ReconEngagementRange);}
@@ -104,6 +104,8 @@ namespace Conquest
             changed.Clear();EngageRecon(s,diplomacy);
             bool arrivals=false,losses=false,changedOwnership=false;
             foreach(var c in s.Colonies)foreach(var f in c.Forces){arrivals|=f.Order==FormationOrder.ExpeditionGuard;losses|=f.Order==FormationOrder.Destroyed||f.Strength<=0;}
+            conquest.ResolveCommandCollapse(s);
+            foreach(var c in s.Colonies)if(c.Defeated&&c.Forces.Count>0){losses=true;break;}
             if(s.ActiveBattles.Count==0&&!arrivals&&!losses)return;
             sites.Clear();
             for(int i=0;i<s.Colonies.Count;i++)foreach(var a in s.Colonies[i].Assets)sites.Add(a.Id,new AssetRef{Owner=i,Asset=a});
@@ -160,22 +162,27 @@ namespace Conquest
                 if(s.Hour==b.Started){s.Battles[bi]=b;continue;}
                 int incoming=Math.Max(0,b.DefenseStrength),attackLoss=incoming==0?0:Math.Max(1,incoming/Math.Max(1,attack.Count*4));
                 int defenseLoss=Math.Max(1,ap/Math.Max(1,defend.Count*4));
-                foreach(int i in attack){var f=a.Forces[i];int il,rl;Loss(ref f,attackLoss,out il,out rl);f.Supply--;a.Forces[i]=f;b.AttackInfantryLost+=il;b.AttackRoversLost+=rl;}
-                foreach(int i in defend){var f=d.Forces[i];int il,rl;Loss(ref f,defenseLoss,out il,out rl);f.Supply--;d.Forces[i]=f;b.DefenseInfantryLost+=il;b.DefenseRoversLost+=rl;}
+                foreach(int i in attack){var f=a.Forces[i];int il,rl;Loss(ref f,attackLoss,out il,out rl);f.Supply--;a.Forces[i]=f;b.AttackInfantryLost+=il;b.AttackRoversLost+=rl;a.Wounded=Math.Min(24,a.Wounded+il/2);}
+                foreach(int i in defend){var f=d.Forces[i];int il,rl;Loss(ref f,defenseLoss,out il,out rl);f.Supply--;d.Forces[i]=f;b.DefenseInfantryLost+=il;b.DefenseRoversLost+=rl;d.Wounded=Math.Min(24,d.Wounded+il/2);}
                 int garrisonLoss=Math.Min(site.Garrison,Math.Max(1,ap/4));
                 if(garrisonLoss>0){site=site.WithGarrison(site.Garrison-garrisonLoss);d.Assets[d.Assets.FindIndex(x=>x.Id==site.Id)]=site;b.DefenseInfantryLost+=garrisonLoss;}
-                int surviving=0,defenders=site.Garrison;
-                foreach(int i in attack)surviving+=a.Forces[i].Strength;foreach(int i in defend)defenders+=d.Forces[i].Strength;
+                int surviving=0,defenders=site.Garrison,occupationDetachment=0;
+                foreach(int i in attack)
+                {
+                    var f=a.Forces[i];
+                    surviving+=f.Strength;occupationDetachment+=f.Infantry/2;
+                }foreach(int i in defend)defenders+=d.Forces[i].Strength;
                 if(b.Phase==BattlePhase.Engaged)
                 {
                     b.EngagementHours++;
                     int damage=Math.Max(1,Math.Min(50,ap*65/Math.Max(1,ap+incoming)));
                     site=site.WithIntegrity(Math.Max(0,site.Integrity-damage));d.Assets[d.Assets.FindIndex(x=>x.Id==site.Id)]=site;
                     b.Integrity=site.Integrity;
-                    if(site.Integrity==0&&defenders==0&&surviving>0&&b.EngagementHours>=MinimumEngagement)
+                    if(site.Id==d.CapitalId&&site.Integrity==0&&d.CommandBreachBy==0)d.CommandBreachBy=a.Id;
+                    if(site.Integrity==0&&defenders==0&&occupationDetachment>=MinimumGarrison&&b.EngagementHours>=MinimumEngagement)
                     {b.Phase=BattlePhase.Occupying;b.OccupationHours=0;s.Record(CampaignEventKind.OccupationStarted,a,d,asset:site,subject:b.Id,location:b.Direction,detail:"Defenses disabled; secure site");}
                 }
-                else if(dp>0||garrisonLoss>0){b.Phase=BattlePhase.Engaged;b.OccupationHours=0;}
+                else if(dp>0||garrisonLoss>0||occupationDetachment<MinimumGarrison){b.Phase=BattlePhase.Engaged;b.OccupationHours=0;}
                 else if(surviving>0)b.OccupationHours++;
                 DiplomacySystem.NoteOperation(s,b.WarId);
                 b.AttackStrength=surviving;b.DefenseStrength=defenders+Defense(site.Kind,site.Level)*site.Integrity/100;

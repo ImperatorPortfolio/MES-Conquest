@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Conquest
 {
-    internal enum CampaignTransactionKind { OpeningGrant, Income, Upkeep, InstallationConstruction, InstallationUpgrade, Salvage, ScoutConstruction, FormationRecruitment, WarMobilization, ExpeditionSupply, InstallationRepair, ScoutRepair }
+    internal enum CampaignTransactionKind { OpeningGrant, Income, Upkeep, InstallationConstruction, InstallationUpgrade, Salvage, ScoutConstruction, FormationRecruitment, WarMobilization, ExpeditionSupply, InstallationRepair, ScoutRepair, Prospecting, Freight, TradePurchase, TradeSale, FormationRefit, FacilityService }
     internal sealed class CampaignTransaction
     {
         public readonly string Id;

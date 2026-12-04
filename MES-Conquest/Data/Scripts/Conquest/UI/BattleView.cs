@@ -12,8 +12,8 @@ namespace Conquest
         private bool fog,activeOnly;
         private static readonly Color Red=new Color(244,111,100);
         private const int PageSize=8;
-        private static readonly ConquestRect Filter=new ConquestRect(.70f,.217f,.25f,.04f),Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
-        private static ConquestRect Row(int i){return new ConquestRect(.70f,.264f+i*.064f,.25f,.062f);}
+        private static readonly ConquestRect Filter=new ConquestRect(.70f,.248f,.25f,.035f),Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
+        private static ConquestRect Row(int i){return new ConquestRect(.70f,.289f+i*.062f,.25f,.060f);}
         private int LastPage {get{return Math.Max(0,(rows.Count-1)/PageSize);}}
         private static bool Visible(InstallationBattle b,long faction,bool perspective)
         {return !perspective||b.Attacker==faction||b.Defender==faction;}
@@ -38,8 +38,7 @@ namespace Conquest
         {
             Refresh(s,selected,perspective);
             int active=0;foreach(int i in rows)if(s.Battles[i].Active)active++;
-            c.Rect(new ConquestRect(.682f,.18f,.001f,.72f),ConquestCanvas.Hairline);
-            c.Text("BATTLES / "+active+" ACTIVE",.70f,.18f,.25f,.85f,Color.White);
+            c.Text("BATTLES / "+active+" ACTIVE",.70f,.213f,.25f,.84f,Color.White);
             c.Button(Filter,activeOnly?"Active engagements":"All battles and captures",activeOnly);
             for(int i=0;i<PageSize&&page*PageSize+i<rows.Count;i++)
             {

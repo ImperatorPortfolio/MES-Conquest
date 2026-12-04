@@ -20,10 +20,10 @@ namespace Conquest
         private int perspective=-1;
         public void SetPerspective(int slot){if(slot==perspective)return;perspective=slot;audit=false;revision=-1;exportFeedback="";}
         private string exportFeedback="";
-        private const int PageSize=10;
-        private static readonly ConquestRect AuditToggle=new ConquestRect(.70f,.217f,.12f,.032f),
-            Export=new ConquestRect(.83f,.217f,.12f,.032f),
-            FilterButton=new ConquestRect(.70f,.252f,.25f,.032f),
+        private const int PageSize=8;
+        private static readonly ConquestRect AuditToggle=new ConquestRect(.70f,.247f,.12f,.034f),
+            Export=new ConquestRect(.83f,.247f,.12f,.034f),
+            FilterButton=new ConquestRect(.70f,.284f,.25f,.032f),
             Previous=new ConquestRect(.70f,.79f,.12f,.04f),Next=new ConquestRect(.83f,.79f,.12f,.04f);
         private static readonly Color CriticalColor=new Color(244,111,100);
         public CampaignNewsView(PoliticalSimulation simulation,CampaignData data,FactionRegistry factions,Action<CampaignEvent> focusEvent)
@@ -61,7 +61,7 @@ namespace Conquest
         }
         private int Count {get{return audit?simulation.Current.Decisions.Count:news.Count;}}
         private int LastPage {get{return Math.Max(0,(Count-1)/PageSize);}}
-        private static ConquestRect Row(int i){return new ConquestRect(.70f,.292f+i*.049f,.25f,.048f);}
+        private static ConquestRect Row(int i){return new ConquestRect(.70f,.321f+i*.058f,.25f,.056f);}
         public bool Input(Vector2 cursor)
         {
             if(!simulation.Authorized||!simulation.Started)return false;
@@ -97,24 +97,23 @@ namespace Conquest
                 }
             }
             if(best==null)return;
-            string message="Forecast: "+best.Message+(significant>1?" (+"+(significant-1)+" updates)":"");
+            string message=(simulation.IsLive?"Live campaign: ":"Forecast: ")+best.Message+(significant>1?" (+"+(significant-1)+" updates)":"");
             MyAPIGateway.Utilities.ShowNotification(message,3500,best.Severity==CampaignEventSeverity.Critical?"Red":"White");
         }
         public void Draw(ConquestCanvas c)
         {
             if(!simulation.Authorized||!simulation.Started)return;
             Refresh();
-            c.Rect(new ConquestRect(.682f,.18f,.001f,.72f),ConquestCanvas.Hairline);
-            c.Text((audit?"AI DECISIONS":"CAMPAIGN NEWS")+" / "+Count,.70f,.18f,.25f,.85f,Color.White);
+            c.Text((audit?"AI DECISIONS":"CAMPAIGN NEWS")+" / "+Count,.70f,.213f,.25f,.84f,Color.White);
             c.Button(AuditToggle,audit?"Show news":"AI choices",audit,perspective<0);
             c.Button(Export,"Export log",false,perspective<0);
-            if(audit)c.Text("Decision audit / round "+simulation.Round,.70f,.259f,.25f,.63f,ConquestCanvas.Muted);
+            if(audit)c.Text("Decision audit / round "+simulation.Round,.70f,.292f,.25f,.64f,ConquestCanvas.Muted);
             else c.Button(FilterButton,"Filter: "+filter);
-            if(Count==0)c.Text("No matching events yet.",.70f,.31f,.25f,.66f,ConquestCanvas.Muted);
+            if(Count==0)c.Text("No matching events yet.",.70f,.334f,.25f,.66f,ConquestCanvas.Muted);
             for(int i=0;i<PageSize&&page*PageSize+i<Count;i++)
             {
                 var row=Row(i);
-                if(audit)c.Text(simulation.Current.Decisions[page*PageSize+i],row.X,row.Y+.009f,row.W,.65f,Color.White);
+                if(audit)c.Wrapped(simulation.Current.Decisions[page*PageSize+i],row.Inset(.006f,.006f),.63f,.017f,3,Color.White);
                 else
                 {
                     var e=news[page*PageSize+i];
@@ -122,14 +121,14 @@ namespace Conquest
                         ?factions.StarterColor(data.Territories[e.ActorSlot]):ConquestCanvas.Muted;
                     Color severity=e.Severity==CampaignEventSeverity.Critical?CriticalColor:
                         e.Severity==CampaignEventSeverity.Significant?ConquestCanvas.Gold:ConquestCanvas.Muted;
-                    if(c.HasCursor&&row.Contains(c.Cursor)&&e.ActorSlot>=0)c.Rect(row,new Color(28,48,62,70));
-                    c.Rect(new ConquestRect(row.X,row.Y+.004f,.003f,.036f),actor);
-                    c.Text(e.TimeLabel+" / "+e.Category+" / "+e.Severity,row.X+.009f,row.Y+.002f,row.W-.009f,.54f,severity);
-                    c.Text(e.Message,row.X+.009f,row.Y+.021f,row.W-.009f,.69f,Color.White);
+                    c.Rect(row,c.HasCursor&&row.Contains(c.Cursor)&&e.ActorSlot>=0?ConquestCanvas.Hover:ConquestCanvas.Surface*.75f);
+                    c.Rect(new ConquestRect(row.X,row.Y+.004f,.003f,.045f),actor);
+                    c.Text(e.TimeLabel+" / "+e.Category+" / "+e.Severity,row.X+.010f,row.Y+.003f,row.W-.017f,.58f,severity);
+                    c.Wrapped(e.Message,new ConquestRect(row.X+.010f,row.Y+.022f,row.W-.017f,.034f),.68f,.016f,2,Color.White);
                 }
                 c.Rect(new ConquestRect(row.X,row.Y+row.H-.002f,row.W,.0006f),ConquestCanvas.Hairline);
             }
-            c.Button(Previous,"< Newer page",false,page>0);c.Button(Next,"Older >",false,page<LastPage);
+            c.Button(Previous,"< Newer",false,page>0);c.Button(Next,"Older >",false,page<LastPage);
             c.Text("Page "+(page+1)+"/"+(LastPage+1),.70f,.84f,.25f,.62f,ConquestCanvas.Muted);
             c.Text(string.IsNullOrEmpty(exportFeedback)?(audit?"Complete decisions in export.":"Select news to focus site, force or sighting."):exportFeedback,
                 .70f,.877f,.25f,.58f,ConquestCanvas.Gold);
