@@ -71,9 +71,19 @@ namespace Conquest
 
         protected override void OnOpened()
         {
-            canvas.Prepare();mode=Mode.System;page=0;rosterOpen=false;dragging=false;lastBody=0;fitBodies=-1;productionSite=0;voyageSite=0;voyageCell=-1;
-            if(Body()==null)body=runtime.PreferredBody;
-            Reset();OnLayoutChanged();
+            canvas.Prepare();
+            // The runtime reuses this screen. Keep the tab, planet and cameras;
+            // clear only transient interactions so reopening cannot resume an order.
+            page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;
+            productionSite=0;voyageSite=0;voyageCell=-1;
+            if(Body()==null)
+            {
+                body=runtime.PreferredBody;
+                viewport.Reset();
+            }
+            if(mode==Mode.Settings&&!runtime.CanAdmin)mode=Mode.System;
+            if(!fitted||fitBodies!=runtime.Bodies.Count)Reset();
+            OnLayoutChanged();
         }
 
         protected override void OnLayoutChanged()
