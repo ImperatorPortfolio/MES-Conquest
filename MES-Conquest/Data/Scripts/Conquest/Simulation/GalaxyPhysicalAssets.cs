@@ -20,7 +20,7 @@ namespace Conquest
 
     public sealed class GalaxyPhysicalAssetRecord
     {
-        public long Operation,Grid,Faction,ScoutObserver;
+        public long Operation,Grid,Faction,ScoutObserver,PendingPatrolCrew;
         public int SurveyAttempt,CrewLost,OriginalBlocks;
         public bool Surveyed,Closing,ScoutObserverLost;
         public string Snapshot;
@@ -42,12 +42,15 @@ namespace Conquest
         private readonly Dictionary<long,int> retry=new Dictionary<long,int>(),crewRetry=new Dictionary<long,int>();
         private readonly HashSet<IMyEntity> nearby=new HashSet<IMyEntity>();
         private readonly List<IMyCubeGrid> linked=new List<IMyCubeGrid>();
+        private readonly List<IMyPlayer> onlinePatrolPlayers=new List<IMyPlayer>();
+        private readonly Dictionary<long,int> patrolCrewDeadline=new Dictionary<long,int>();
         private readonly List<IMySlimBlock> facilityBlocks=new List<IMySlimBlock>();
         private GalaxyPhysicalAssetArchive archive;
         private int ticks;
         private readonly GalaxyFieldFlight flight=new GalaxyFieldFlight();
         private readonly GalaxyScoutField scoutField;
         private readonly Dictionary<long,string> notices=new Dictionary<long,string>();
+        private readonly Dictionary<long,int> apronReportTick=new Dictionary<long,int>();
         private bool missingBotServiceLogged;
 
         internal GalaxyPhysicalAssets(GalaxyCampaignRuntime runtime,Action<string> log)
@@ -62,7 +65,24 @@ namespace Conquest
         }
 
         internal static bool Eligible(GalaxyCampaignSave s,GalaxyOperation a)
-        {return a.Paid>0&&!a.OrePending&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout));}
+        {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)));}
+
+        private static bool PlayerTroopOrder(GalaxyCampaignSave s,GalaxyOperation a)
+        {return s.GroundRules&&a.PlayerCommissioned&&a.Kind==GalaxyOperations.Troops&&s.Factions[a.Owner].Player;}
+
+        internal static string PlayerTroopDeploymentBlocker(long nativeFaction)
+        {
+            var session=MyAPIGateway.Session;
+            var faction=session==null||session.Factions==null?null:session.Factions.TryGetFactionById(nativeFaction);
+            if(faction==null||faction.IsEveryoneNpc()||faction.FounderId==0)return "This requires your player faction.";
+            IMyNPCSpawnerSessionComponent service;
+            if(!session.TryGetComponentByInterfaceType<IMyNPCSpawnerSessionComponent>(out service)||service==null)
+                return "Native squad deployment is unavailable.";
+            var template=MyDefinitionManager.Static.GetPrefabDefinition(Prefab(GalaxyOperations.Troops));
+            return template!=null&&template.CubeGrids!=null&&template.CubeGrids.Length==1&&
+                template.CubeGrids[0].CubeBlocks!=null&&template.CubeGrids[0].CubeBlocks.Count>0?
+                null:"Line infantry deployment prefab is not available.";
+        }
 
         internal static Vector3D LogicalDirection(GalaxyOperation a,GalaxyWorld w,int turn,double fraction)
         {
@@ -88,7 +108,8 @@ namespace Conquest
             string details;
             if(byId.TryGetValue(a.Id,out r)&&r.Grid!=0)
             {
-                if(a.Kind==GalaxyOperations.Troops)return "Physical patrol / "+r.Crew.Count+" deployed / "+a.Strength+" surviving";
+                if(a.Kind==GalaxyOperations.Troops)
+                    return (notices.TryGetValue(a.Id,out details)?details:"Physical patrol")+" / "+r.Crew.Count+" deployed / "+a.Strength+" surviving";
                 return notices.TryGetValue(a.Id,out details)?details:"Physical asset nearby";
             }
             if(notices.TryGetValue(a.Id,out details))return details;
@@ -152,6 +173,8 @@ namespace Conquest
                 if(r==null||r.Operation<=0||r.Crew==null||r.CrewLost<0||byId.ContainsKey(r.Operation)||
                     r.Grid!=0&&!gridIds.Add(r.Grid))
                     throw new InvalidOperationException("Duplicate or corrupt physical campaign asset.");
+                if(r.PendingPatrolCrew<0||r.PendingPatrolCrew!=0&&!crewIds.Add(r.PendingPatrolCrew))
+                    throw new InvalidOperationException("Duplicate pending campaign crew.");
                 foreach(long id in r.Crew)if(id<=0||!crewIds.Add(id))throw new InvalidOperationException("Duplicate campaign crew.");
                 byId.Add(r.Operation,r);
             }
@@ -172,7 +195,7 @@ namespace Conquest
         private void Forget(GalaxyPhysicalAssetRecord r)
         {
             byId.Remove(r.Operation);archive.Assets.Remove(r);retry.Remove(r.Operation);crewRetry.Remove(r.Operation);
-            notices.Remove(r.Operation);flight.Forget(r.Operation);scoutField.Forget(r.Operation);Save();
+            notices.Remove(r.Operation);patrolCrewDeadline.Remove(r.Operation);apronReportTick.Remove(r.Operation);scoutApronSearch.Remove(r.Operation);flight.Forget(r.Operation);scoutField.Forget(r.Operation);Save();
         }
 
         private bool SafeOwner(IMyCubeGrid grid,long faction,bool playerScout=false,bool allowDock=false)
@@ -241,6 +264,29 @@ namespace Conquest
             r.Faction=owner;Save();
         }
 
+        private bool HumanNearPatrol(GalaxyPhysicalAssetRecord r,IMyCubeGrid grid)
+        {
+            if(MyAPIGateway.Players==null)return true;
+            if(MyAPIGateway.Players.GetPlayerControllingEntity(grid)!=null)return true;
+            facilityBlocks.Clear();
+            grid.GetBlocks(facilityBlocks,b=>b.FatBlock is Sandbox.ModAPI.IMyShipController);
+            foreach(var seat in facilityBlocks)
+            {
+                var control=(Sandbox.ModAPI.IMyShipController)seat.FatBlock;
+                if(control.IsUnderControl)return true;
+            }
+            onlinePatrolPlayers.Clear();
+            MyAPIGateway.Players.GetPlayers(onlinePatrolPlayers,p=>!p.IsBot);
+            double distance=grid.WorldAABB.HalfExtents.Length()+Around;
+            foreach(var p in onlinePatrolPlayers)
+            {
+                if(p.Character==null)continue;
+                var position=p.Character.GetPosition();
+                if(Vector3D.DistanceSquared(position,grid.GetPosition())<=distance*distance||CrewNear(r,position))return true;
+            }
+            return false;
+        }
+
         private bool CrewNear(GalaxyPhysicalAssetRecord r,Vector3D player)
         {
             foreach(long id in r.Crew)
@@ -277,6 +323,7 @@ namespace Conquest
 
         private bool Pack(GalaxyPhysicalAssetRecord r,IMyCubeGrid grid,GalaxyOperation op)
         {
+            if(r.PendingPatrolCrew!=0)return false;
                         if(op.Kind==GalaxyOperations.Scout&&!ReleaseScoutObserverForArchive(r,grid))return false;
             if(Blocked(grid.GetPosition(),15,grid.EntityId)&&r.Crew.Count==0)return false;
             var builder=grid.GetObjectBuilder() as MyObjectBuilder_CubeGrid;
@@ -302,6 +349,7 @@ namespace Conquest
             {
                 var r=archive.Assets[i];var grid=Grid(r);
                 GalaxyOperation op;operations.TryGetValue(r.Operation,out op);
+                if(r.PendingPatrolCrew!=0&&!ResolvePatrolCrew(r)&&grid==null)continue;
                 if(r.Grid!=0&&grid==null)
                 {
                     if(ticks<10)continue;
@@ -333,6 +381,7 @@ namespace Conquest
                 if(grid==null)continue;
                 r.Position=grid.GetPosition();
                 ApplyCapture(s,op,r,grid,player);
+                bool commissionedPatrol=PlayerTroopOrder(s,op);
                 if(GalaxyOperations.Facility(op)&&(ticks+i)%5==0&&CheckFacilityCondition(op,r,grid))return;
                 CheckCrew(r);
                 if(op.Kind==(int)InstallationKind.Mine&&(ticks+i)%5==0)UpdateMineDisplay(op,grid,s.Turn);
@@ -343,11 +392,12 @@ namespace Conquest
                         runtime.Surface(op.World),flight,ticks,TryScoutObserver(r,op,grid)):flight.Follow(op,grid,runtime.Surface(op.World),ticks);if(detail!=null)notices[op.Id]=detail;}
                     catch(Exception e){notices[op.Id]="Flight route unavailable";log("GALAXY ASSET "+op.Id+" route failed: "+e.Message);}
                 }
-                if(CanStreamOut(Vector3D.DistanceSquared(view,r.Position),Vector3D.DistanceSquared(player,r.Position),SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout))
-                    &&!CrewNear(r,player)&&Pack(r,grid,op))return;
+                if(CanStreamOut(Vector3D.DistanceSquared(view,r.Position),Vector3D.DistanceSquared(player,r.Position),SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout||commissionedPatrol))
+                    &&(!commissionedPatrol||!HumanNearPatrol(r,grid))&&!CrewNear(r,player)&&Pack(r,grid,op))return;
                 if(op.Kind==GalaxyOperations.Troops&&infantryBudget>0&&
-                    Vector3D.DistanceSquared(view,r.Position)<Start*Start&&SafeOwner(grid,r.Faction))
-                    try{infantryBudget-=TryCrew(r,op,grid,infantryBudget);}
+                    Vector3D.DistanceSquared(commissionedPatrol?player:view,r.Position)<Start*Start&&
+                    SafeOwner(grid,r.Faction,commissionedPatrol))
+                    try{infantryBudget-=TryCrew(r,op,grid,infantryBudget,commissionedPatrol);}
                     catch(Exception e){crewRetry[op.Id]=ticks+120;log("GALAXY ASSET "+op.Id+" infantry could not deploy: "+e.Message);}
             }
             if(ticks<3)return;
@@ -435,7 +485,14 @@ namespace Conquest
         {
             var w=GalaxyCampaignRules.Find(s,op.World);var planet=runtime.Surface(op.World);
             var f=MyAPIGateway.Session.Factions.TryGetFactionById(s.Factions[op.Owner].NativeId);
-            if(w==null||planet==null||f==null||f.FounderId==0||!f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout)return;
+            bool commissionedPatrol=PlayerTroopOrder(s,op);
+            if(w==null||planet==null||f==null||f.FounderId==0||
+                !f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout&&!commissionedPatrol)return;
+            if(commissionedPatrol)
+            {
+                string blocked=PlayerTroopDeploymentBlocker(f.FactionId);
+                if(blocked!=null){notices[op.Id]=blocked;retry[op.Id]=ticks+120;return;}
+            }
             var r=Register(op,f.FactionId);
             bool fixedSite=GalaxyOperations.Facility(op),restore=!string.IsNullOrEmpty(r.Snapshot);
             string prefab=Prefab(op.Kind);
@@ -461,14 +518,23 @@ namespace Conquest
                 if(!TrySite(s,op,r,w,planet,source,prefab,out pose)){notices[op.Id]="Placement waiting: no clear, supported footprint";return;}
                 r.Position=pose.Translation;
             }
-            else if(!TryMobile(w,planet,op,builder,planned,s.Turn,fraction,out pose))
-                        {
-                const string reason="Deployment waiting: no clear boarding site";
-                string old;
-                if(op.Kind==GalaxyOperations.Scout&&(!notices.TryGetValue(op.Id,out old)||old!=reason))
-                    log("GALAXY ASSET "+op.Id+" "+reason);
-                notices[op.Id]=reason;
-                retry[op.Id]=ticks+12;return;
+            else
+            {
+                string reason;int ticksAtLastApronReport;
+                if(!TryMobile(w,planet,op,builder,planned,observer,s.Turn,fraction,out pose,out reason))
+                {
+                    string old;
+                    bool pending=reason.StartsWith("Surveying boarding sites",StringComparison.Ordinal);
+                    if(op.Kind==GalaxyOperations.Scout&&!pending&&(!notices.TryGetValue(op.Id,out old)||old!=reason)&&
+                        (!apronReportTick.TryGetValue(op.Id,out ticksAtLastApronReport)||ticks-ticksAtLastApronReport>=60))
+                    {
+                        log("GALAXY ASSET "+op.Id+" "+reason);
+                        apronReportTick[op.Id]=ticks;
+                    }
+                    notices[op.Id]=reason;
+                    retry[op.Id]=ticks+(pending?2:12);return;
+                }
+                apronReportTick.Remove(op.Id);
             }
 
                         if(op.Kind==GalaxyOperations.Scout&&restore&&builder.CubeBlocks.Exists(x=>x.SubtypeName=="SmallFlightMovement"))
@@ -479,6 +545,8 @@ namespace Conquest
                 (!fixedSite||Vector3D.DistanceSquared(pose.Translation,runtime.PlayerPosition)>Stop*Stop);
             bool commissionOffscreen=far&&fixedSite&&!restore&&runtime.WantsFixedSiteSurvey(op.Id);
             if(far&&!commissionOffscreen){notices[op.Id]=fixedSite?"Approach within 4.5 km of the site":"Approach within 3.5 km of contact";return;}
+            if(commissionedPatrol&&op.Target<0&&TerritorialControl.Region(Vector3D.Normalize(pose.Translation-w.Centre))!=op.Home)
+            {notices[op.Id]="Deployment blocked: no space in the producing facility's sector";return;}
             if(Blocked(pose.Translation,clearance)){notices[op.Id]="Placement obstructed by a grid or character";return;}
             if(!restore||!fixedSite)builder.PositionAndOrientation=new VRage.MyPositionAndOrientation(pose.Translation,(Vector3)pose.Forward,(Vector3)pose.Up);
             builder.IsStatic=fixedSite;
@@ -550,14 +618,14 @@ namespace Conquest
         }
 
         private bool TryMobile(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,MyObjectBuilder_CubeGrid built,
-            Vector3D planned,int turn,double fraction,out MatrixD pose)
+            Vector3D planned,Vector3D observer,int turn,double fraction,out MatrixD pose,out string detail)
         {
-            pose=MatrixD.Identity;
+            pose=MatrixD.Identity;detail="Deployment waiting: no clear site";
             var d=Vector3D.Normalize(planned-w.Centre);
             if(GalaxyFieldFlight.IsAircraft(op))
             {
-                                if(op.Kind==GalaxyOperations.Scout&&GalaxyScout.Phase(op)==GalaxyScout.Ready)
-                    return ScoutApron(w,planet,op,built,d,out pose);
+                if(op.Kind==GalaxyOperations.Scout&&GalaxyScout.Phase(op)==GalaxyScout.Ready)
+                    return ScoutApron(w,planet,op,built,observer,out pose,out detail);
                 var p=planet.Surface(d)+d*65;
                 if(Blocked(p,24))return false;
                 var heading=op.Target<0?SurfaceSiteSurvey.Forward(d):op.Kind==GalaxyOperations.Scout?(op.Returning?GalaxyScout.Home(op):GalaxyScout.Objective(op)):TerritorialControl.Centre(op.Returning?op.Home:op.Target);
@@ -587,8 +655,34 @@ namespace Conquest
             return false;
         }
 
-        private int TryCrew(GalaxyPhysicalAssetRecord r,GalaxyOperation op,IMyCubeGrid grid,int budget)
+        private bool ResolvePatrolCrew(GalaxyPhysicalAssetRecord r)
         {
+            long id=r.PendingPatrolCrew;
+            var bot=Crew(r,id);
+            var controller=bot==null?null:bot.ControllerInfo;
+            var faction=controller==null||controller.ControllingIdentityId==0?null:
+                MyAPIGateway.Session.Factions.TryGetPlayerFaction(controller.ControllingIdentityId);
+            if(bot!=null&&!bot.IsDead&&faction!=null&&faction.FactionId==r.Faction)
+            {
+                if(!r.Crew.Contains(id))r.Crew.Add(id);
+                r.PendingPatrolCrew=0;patrolCrewDeadline.Remove(r.Operation);notices.Remove(r.Operation);Save();
+                return true;
+            }
+            int until;
+            if(!patrolCrewDeadline.TryGetValue(r.Operation,out until))
+            {patrolCrewDeadline[r.Operation]=ticks+24;return false;}
+            if(ticks<until)return false;
+            // Crew() recognizes only a bot carrying this operation's exact token.
+            if(bot!=null&&!bot.IsDead)bot.Close();
+            r.PendingPatrolCrew=0;patrolCrewDeadline.Remove(r.Operation);
+            notices[r.Operation]="Native squad membership could not be verified";
+            crewRetry[r.Operation]=ticks+120;Save();log("GALAXY ASSET "+r.Operation+" "+notices[r.Operation]);
+            return true;
+        }
+
+        private int TryCrew(GalaxyPhysicalAssetRecord r,GalaxyOperation op,IMyCubeGrid grid,int budget,bool commissionedPatrol)
+        {
+            if(commissionedPatrol&&r.PendingPatrolCrew!=0)return 0;
             int need=Math.Max(0,op.Strength-Math.Max(0,r.CrewLost-op.PhysicalLosses))-r.Crew.Count;
             if(need<=0)return 0;
             int after;if(crewRetry.TryGetValue(op.Id,out after)&&ticks<after)return 0;
@@ -609,11 +703,25 @@ namespace Conquest
                 int slot=(i+r.CrewLost+r.Crew.Count+ticks)%32;
                 double angle=slot*Math.PI/16,ring=grid.WorldAABB.HalfExtents.Length()+10+6*(slot%3);
                 var d=Vector3D.Normalize(up+(fwd*Math.Cos(angle)+right*Math.Sin(angle))*ring/p.Radius);
-                var point=p.ProjectSurface(p.Centre+d*p.Radius)+d*1.5;
+                var ground=p.ProjectSurface(p.Centre+d*p.Radius);
+                if(commissionedPatrol)
+                {
+                    var hit=Voxel(p,ground,d);
+                    if(!hit.HasValue||Math.Abs(Vector3D.Dot(hit.Value-ground,d))>4.5)continue;
+                    ground=hit.Value;
+                }
+                var point=ground+d*1.5;
                 if(Blocked(point,2.1,grid.EntityId))continue;
                 long id=service.SpawnBot(MyDefinitionId.Parse("MyObjectBuilder_HumanoidBot/CombatAstronaut"),point,SurfaceSiteSurvey.Forward(d),d,
                     "CQ "+f.Tag+" infantry "+op.Id+" "+Token(op.Id),f.Tag,null,null,null,grid.EntityId);
-                if(id>0&&!r.Crew.Contains(id)){r.Crew.Add(id);count++;}
+                if(id<=0||r.Crew.Contains(id))continue;
+                if(commissionedPatrol)
+                {
+                    r.PendingPatrolCrew=id;patrolCrewDeadline[r.Operation]=ticks+24;
+                    notices[op.Id]="Waiting for native squad registration";Save();
+                    return 1;
+                }
+                r.Crew.Add(id);count++;
             }
             if(count>0){Save();log("GALAXY ASSET "+op.Id+" deployed "+count+" infantry");}
             return count;

@@ -25,7 +25,7 @@ namespace Conquest
         private List<GalaxyBorderMap.Pin> paintedSites=new List<GalaxyBorderMap.Pin>();
         private GalaxyCampaignSave painted;
         private long body,paintedBody,lastBody,lastClick;
-        private int page,fitBodies;private long dispatchScout;
+        private int page,fitBodies;private long dispatchScout,productionSite;
         private List<int> localSlots=new List<int>();
         private bool dragging,fitted,rosterOpen;
         private Vector2 press,pan,lastPickPixel;
@@ -40,6 +40,8 @@ namespace Conquest
             Toggle=new ConquestRect(.059f,.296f,.31f,.043f),Step=new ConquestRect(.059f,.353f,.31f,.043f);
                 private static readonly ConquestRect Dispatch=new ConquestRect(.482f,.104f,.069f,.041f),
             Recall=new ConquestRect(.555f,.104f,.053f,.041f),ReconGPS=new ConquestRect(.612f,.104f,.051f,.041f);
+        private static readonly ConquestRect ProductionPopup=new ConquestRect(.635f,.200f,.304f,.526f),
+            ProductionClose=new ConquestRect(.892f,.214f,.034f,.036f);
         private ConquestRect map=AtlasChart;
         private static ConquestRect Row(int i){return new ConquestRect(.677f,.220f+i*.048f,.257f,.043f);}
         private struct Run{public int X,Y,Len,Owner;public bool Edge;}
@@ -65,7 +67,7 @@ namespace Conquest
 
         protected override void OnOpened()
         {
-            canvas.Prepare();mode=Mode.System;page=0;rosterOpen=false;dragging=false;lastBody=0;fitBodies=-1;
+            canvas.Prepare();mode=Mode.System;page=0;rosterOpen=false;dragging=false;lastBody=0;fitBodies=-1;productionSite=0;
             if(Body()==null)body=runtime.PreferredBody;
             Reset();OnLayoutChanged();
         }
@@ -162,7 +164,7 @@ namespace Conquest
         private static Vector2D Coordinates(SystemConquestCatalog.Body b){return new Vector2D(b.Centre.X,b.Centre.Z);}
         private static Vector2 CentreOf(Rectangle r){return new Vector2(r.X+r.Width*.5f,r.Y+r.Height*.5f);}
         private static Vector2 Local(ConquestRect r,Vector2 p){return new Vector2((p.X-r.X)/r.W,(p.Y-r.Y)/r.H);}
-        private void Switch(Mode m){mode=m;page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;}
+        private void Switch(Mode m){mode=m;page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;productionSite=0;}
 
         private void Pick(long id,Vector2 pixel)
         {
@@ -191,6 +193,7 @@ namespace Conquest
                     if(scout!=0&&Recall.Contains(cursor)){dispatchScout=0;runtime.RecallScout(scout);return;}
                     if(scout!=0&&ReconGPS.Contains(cursor)){runtime.ScoutReportWaypoint(scout);return;}
                 }
+                if(mode==Mode.Planet&&productionSite!=0&&ProductionInput(cursor))return;
                 if(FitButton.Contains(cursor)){Reset();return;}
                 if(Centre.Contains(cursor)){FindMe();return;}
                 if(mode==Mode.Planet&&RosterButton.Contains(cursor)){rosterOpen=!rosterOpen;dragging=false;return;}
@@ -243,7 +246,14 @@ namespace Conquest
                 {
                     if(marker.Headquarters!=null)runtime.Waypoint(marker.Headquarters);
                     else if(marker.Market!=null)runtime.MarketWaypoint(marker.Market);
-                    else if(marker.Operation!=null)runtime.OperationWaypoint(marker.Operation);
+                    else if(marker.Operation!=null)
+                    {
+                        runtime.OperationWaypoint(marker.Operation);
+                        var op=marker.Operation;
+                        if(GalaxyOperations.Facility(op)&&op.Owner==runtime.ReconOwner()&&
+                            GalaxyProduction.Producer((InstallationKind)op.Kind))
+                        {productionSite=op.Id;rosterOpen=false;}
+                    }
                 }
             }
             if(click&&mode==Mode.System)
@@ -288,6 +298,7 @@ namespace Conquest
                 DrawPlanet(s);
                 RosterIcon();
                 if(rosterOpen)DrawFactionPopup(s);
+                else DrawProduction(s);
             }
             if(s==null)canvas.Text(runtime.Status+"  /  "+runtime.Surveyed+" HQs",.600f,.898f,.343f,.60f,Muted);
             DrawHover(s);
@@ -348,9 +359,63 @@ namespace Conquest
         }
 
 
+        private GalaxyOperation SelectedProducer(GalaxyCampaignSave state)
+        {
+            if(state==null||productionSite==0)return null;
+            int owner=runtime.ReconOwner();
+            return state.Operations.Find(x=>x.Id==productionSite&&x.World==body&&x.Owner==owner&&GalaxyOperations.Facility(x));
+        }
+
+        private static ConquestRect ProductionRow(int index){return new ConquestRect(.649f,.310f+index*.047f,.276f,.040f);}
+        private bool ProductionInput(Vector2 cursor)
+        {
+            var site=SelectedProducer(runtime.State);
+            if(site==null){productionSite=0;return false;}
+            if(ProductionClose.Contains(cursor)){productionSite=0;return true;}
+            if(!ProductionPopup.Contains(cursor)){productionSite=0;return false;}
+            var choices=GalaxyProduction.Options((InstallationKind)site.Kind);
+            for(int i=0;i<choices.Length;i++)
+                if(ProductionRow(i).Contains(cursor))
+                {runtime.RecruitAt(site.Id,choices[i].Code);return true;}
+            return true;
+        }
+
+        private void DrawProduction(GalaxyCampaignSave state)
+        {
+            var site=SelectedProducer(state);
+            if(site==null)return;
+            var kind=(InstallationKind)site.Kind;
+            int level=GalaxyFacilityBalance.Level(site);
+            var choices=GalaxyProduction.Options(kind);
+            int jobs=GalaxyProduction.Jobs(state,site.Id,site.World,site.Owner,site.Home);
+            canvas.Rect(ProductionPopup,new Color(19,31,43,251));
+            canvas.Text(AssetCatalogue.Get(kind).Name+" #"+site.Id,.649f,.218f,.236f,.76f,Color.White);
+            canvas.Button(ProductionClose,"X");
+            var world=GalaxyCampaignRules.Find(state,site.World);
+            bool active=GalaxyProduction.Active(state,world,site);
+            canvas.Text("TIER "+level+"  /  "+jobs+" QUEUED  /  "+(active?GalaxyProduction.Slots(kind,level)+" WORK SLOTS":"PAUSED"),
+                .649f,.264f,.275f,.53f,Muted);
+            for(int i=0;i<choices.Length;i++)
+            {
+                var recipe=choices[i];bool enabled=recipe.Kind<0&&recipe.Player&&recipe.Level<=level;
+                string detail=recipe.Level>level?" [T"+recipe.Level+"]":
+                    recipe.Kind>=0||!recipe.Player?" [unavailable]":"  "+recipe.Cost/1000+"k / "+recipe.Rounds+"h";
+                canvas.Button(ProductionRow(i),recipe.Name+detail,false,enabled);
+            }
+            int row=0;
+            foreach(var job in state.Operations)
+            {
+                if(!GalaxyProduction.Pending(job)||job.ProductionSite!=site.Id||job.Owner!=site.Owner)continue;
+                if(row>=3)break;
+                canvas.Text("#"+job.Id+" "+GalaxyOperations.Name(job)+"  /  "+job.ProductionWork+"h work",
+                    .649f,.558f+row*.026f,.275f,.49f,Muted);
+                row++;
+            }
+        }
+
         private void DrawHover(GalaxyCampaignSave state)
         {
-            if(!canvas.HasCursor||dragging)return;
+            if(!canvas.HasCursor||dragging||productionSite!=0&&ProductionPopup.Contains(canvas.Cursor))return;
             var cursor=canvas.Cursor;
             if(FitButton.Contains(cursor)){Tooltip(mode==Mode.System?"Fit system":"Fit planet","Restore the full view",null);return;}
             if(Centre.Contains(cursor)){Tooltip("Find me","Centre on your character",runtime.LocationText);return;}
@@ -410,8 +475,14 @@ namespace Conquest
                         var op=marker.Operation;
                         string detail=GalaxyOperations.Status(op,state.Turn);
                         if(op.Kind==GalaxyOperations.Scout&&op.Completed>0&&op.Stock>0)detail+="  /  Last surveyed "+op.Stock.ToString("000");
+                        string next=runtime.PhysicalStatus(op,state.Turn);
+                        if(GalaxyOperations.Facility(op)&&op.Owner==runtime.ReconOwner()&&GalaxyProduction.Producer((InstallationKind)op.Kind))
+                        {
+                            int jobs=GalaxyProduction.Jobs(state,op.Id,op.World,op.Owner,op.Home);
+                            next="Build queue: "+jobs+" jobs / use /cq recruit "+op.Id;
+                        }
                         Tooltip(state.Factions[op.Owner].Tag+"  /  "+GalaxyOperations.Name(op)+
-                            (" #"+op.Id),detail,runtime.PhysicalStatus(op,state.Turn));return;
+                            (" #"+op.Id),detail,next);return;
                     }
                     if(marker.Anchor!=null)
                     {
@@ -713,4 +784,3 @@ namespace Conquest
         }
     }
 }
-

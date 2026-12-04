@@ -15,6 +15,7 @@ namespace Conquest
         public int ClockTicks;
         public long NextOperation=1;
         public List<GalaxyOperation> Operations=new List<GalaxyOperation>();
+        public List<GalaxyExpedition> Expeditions=new List<GalaxyExpedition>();
         public List<GalaxyReconReport> Recon=new List<GalaxyReconReport>();
         public List<GalaxyMarket> Markets=new List<GalaxyMarket>();
         public List<GalaxyAnchor> Anchors=new List<GalaxyAnchor>();
@@ -210,6 +211,7 @@ namespace Conquest
                     r.Facilities<0||r.Units<0||!surveyKeys.Add(r.World+"/"+r.Owner+"/"+r.Cell))
                     throw new InvalidOperationException("Invalid scout observation.");
             GalaxyOperations.Validate(s);
+            GalaxyExpeditions.Validate(s);
             if(s.GroundRules)foreach(var w in s.Worlds)
             {
                 if(w.Influence==null||w.Influence.Length!=w.Control.Length)throw new InvalidOperationException("Missing influence layer.");
@@ -268,6 +270,7 @@ namespace Conquest
             foreach(var a in before.Anchors)next.Anchors.Add(a.Copy());
             foreach(var z in before.Sieges)next.Sieges.Add(z.Copy());
             foreach(var a in before.Operations)next.Operations.Add(a.Copy());
+            GalaxyExpeditions.Copy(before,next);
             if(before.Recon!=null)foreach(var a in before.Recon)next.Recon.Add(a.Copy());
             foreach(var m in before.Markets)next.Markets.Add(m.Copy());
             foreach(var f in before.Factions)next.Factions.Add(new GalaxyFaction{Tag=f.Tag,Name=f.Name,Type=f.Type,
@@ -279,7 +282,7 @@ namespace Conquest
 
         // Opening expansion only: land and economics are global, but sieges,
         // orbital movement and faction elimination belong to the next stages.
-        internal static GalaxyCampaignSave Advance(GalaxyCampaignSave before,Func<long,int,int,bool> physical=null,Func<long,int,int,bool> localSite=null,Func<long,bool> liveScout=null)
+        internal static GalaxyCampaignSave Advance(GalaxyCampaignSave before,Func<long,int,int,bool> physical=null,Func<long,int,int,bool> localSite=null,Func<long,bool> liveScout=null,Action<string> audit=null)
         {
             var next=Copy(before);if(next.Winner>=0)return next;
             next.Turn=checked(before.Turn+1);
@@ -316,7 +319,7 @@ namespace Conquest
                 if(next.GroundRules)GalaxyGroundControl.BuildOutpost(next,target,best,slot);
                 else {target.Control[best]=slot;f.Credits-=20000;}
             }
-            if(next.PlayEnabled){GalaxyFronts.Advance(next,physical,localSite);GalaxyOperations.Advance(next,liveScout);}
+            if(next.PlayEnabled){GalaxyFronts.Advance(next,physical,localSite,audit);GalaxyOperations.Advance(next,liveScout);GalaxyExpeditions.Advance(next);}
             if(next.SpawnPolicyMigrated)GalaxyProcurement.Authorize(next,false);
             if(next.GroundRules)GalaxyGroundControl.Reconcile(next);
             next.Space=GalaxySpaceControl.Update(next,true);

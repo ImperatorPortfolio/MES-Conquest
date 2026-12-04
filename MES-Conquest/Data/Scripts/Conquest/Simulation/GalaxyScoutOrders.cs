@@ -158,12 +158,12 @@ namespace Conquest
                 var copy=GalaxyCampaignRules.Copy(State);
                 var existing=copy.Operations.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Kind==GalaxyOperations.Scout);
                 if(existing!=null)
-                {say("Scout #"+existing.Id+" already assigned: "+GalaxyScout.Status(existing,copy.Turn)+".");return;}
+                {say("Scout #"+existing.Id+" already assigned: "+GalaxyOperations.Status(existing,copy.Turn)+".");return;}
                 var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition());
-                if(a==null){say("Scout costs 75,000 campaign credits. Your faction has "+copy.Factions[owner].Credits.ToString("N0",CultureInfo.InvariantCulture)+".");return;}
+                if(a==null){say("Scout order unavailable: check HQ supply, its build queue, and 75,000 credits above the reserve.");return;}
                                 CommitRecon(copy);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
-                say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" issued at your pad. ":" ordered; ready next round. ")+
+                say("Scout Mk II #"+a.Id+(a.Ready==copy.Turn?" issued at your pad. ":" ordered; ready next round. ")+
                     "Use the Planet Map or /cq scout drop "+a.Id+" GPS name.");
                 return;
             }

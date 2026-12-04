@@ -142,7 +142,8 @@ namespace Conquest
                 kind==InstallationKind.IndustrialComplex||kind==InstallationKind.TradingStation||
                 kind==InstallationKind.FrontierFort||kind==InstallationKind.MilitaryBase||
                 kind==InstallationKind.Barracks||kind==InstallationKind.LogisticsDepot||kind==InstallationKind.IntelligenceCenter||
-                kind==InstallationKind.ScienceCenter||kind==InstallationKind.Relay;
+                kind==InstallationKind.ScienceCenter||kind==InstallationKind.Relay||
+                kind!=InstallationKind.Headquarters&&GalaxyProduction.Producer(kind);
         }
         internal static int SourceDistance(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell,InstallationKind kind)
         {
@@ -290,4 +291,3 @@ namespace Conquest
         }
     }
 }
-

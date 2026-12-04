@@ -225,7 +225,42 @@ namespace Conquest
             }
         }
 
-        internal static void Advance(GalaxyCampaignSave s,Func<long,int,int,bool> physical,Func<long,int,int,bool> localSite)
+        private struct FrontChoice
+        {
+            public GalaxyWorld World;
+            public string Target;
+            public int Cell,Defender,Cost,Turns,Progress,Neighbours;
+            public long Commitment;
+            public bool StartsWar,Recon,Responding,Productive;
+            public double Score;
+        }
+
+        private static bool WarOpportunity(GalaxyCampaignSave s,GalaxyFaction team,GalaxyWorld w,int defender,
+            int neighbours,bool recon,long commitment)
+        {
+            // Different factions can act differently in the same position. An
+            // optional neutral front needs spare cash beyond the funded attack.
+            if(team.Credits<commitment+60000)return false;
+            int pressure=team.Profile==1?4:team.Profile==3||team.Profile==4?1:2;
+            if(neighbours>=2)pressure++;
+            if(recon)pressure++;
+            if(s.Factions[defender].Power>team.Power)pressure=Math.Max(1,pressure-2);
+            uint roll=GalaxyCampaignRules.RandomKey(s.Seed,w.Id,s.Turn,unchecked(team.NativeId*397L)^s.Factions[defender].NativeId^4813L);
+            return roll%193<pressure;
+        }
+
+        private static int FrontUtility(int profile,FrontChoice choice,int defence)
+        {
+            int value=24*choice.Neighbours+(choice.Turns>=5?100:choice.Turns==4?75:15)
+                -defence/250-(choice.StartsWar?30:0)+(choice.Recon?18:0)+(choice.Progress>0?170:0);
+            if(choice.Productive)value+=profile==2?42:profile==3?27:13;
+            if(choice.Responding)value+=profile==4?75:22;
+            if(profile==1)value+=choice.Neighbours>=2?17:0;
+            if(profile==5&&choice.Recon)value+=22;
+            return value;
+        }
+
+        internal static void Advance(GalaxyCampaignSave s,Func<long,int,int,bool> physical,Func<long,int,int,bool> localSite,Action<string> audit=null)
         {
             int n=s.Factions.Count;
             s.Sieges.RemoveAll(x=>x.Updated<s.Turn-2);
@@ -254,19 +289,18 @@ namespace Conquest
                 int a=(j+s.Turn)%n;
                 var team=s.Factions[a];
                 if(team.Player||team.Defeated||s.Turn<12)continue;
-                int best=-1,bestScore=int.MinValue;GalaxyWorld target=null;
+                FrontChoice best=new FrontChoice();
+                int eligible=0;
                 foreach(var w in s.Worlds)
                 for(int i=0;i<w.Control.Length;i++)
                 {
                     int d=w.Control[i];
                     if(d<0||d==a||s.Factions[d].Defeated)continue;
+                    int relation=s.Diplomacy[a*n+d];
+                    if(relation>0||relation==0&&(s.Turn<=28||s.Factions[d].Player))continue;
                     int neighbours=0;
                     foreach(int edge in GalaxyCampaignRules.Neighbours(i))if(edge>=0&&w.Control[edge]==a)neighbours++;
                     if(neighbours==0||!Supplied(s,a,w,i))continue;
-                    int k=a*n+d,l=d*n+a;
-                    if(s.Diplomacy[k]==0&&!s.Factions[d].Player&&s.Turn>28&&GalaxyCampaignRules.RandomKey(s.Seed,w.Id,s.Turn,a*397L+d)%83==0)
-                        s.Diplomacy[k]=s.Diplomacy[l]=-1;
-                    if(s.Diplomacy[k]>=0)continue;
                     var site=Site(s,w.Id,i);
                     if(site!=null)
                     {
@@ -279,15 +313,48 @@ namespace Conquest
                         else if(neighbours<2&&s.Turn<35)continue;
                     }
                     var active=Conflict(s,w.Id,i);
-                    if(active!=null&&active.Attacker!=a)continue;
-                    int score=neighbours*24+(site==null?15:site.Primary?100:75)+(active==null?0:170)+GalaxyOperations.ReconBonus(s,w,a,i)-GalaxyOperations.DefencePremium(s,w,d,i)/500+
-                        (int)(GalaxyCampaignRules.RandomKey(s.Seed,w.Id,i,a+s.Turn*37L)%45);
-                    if(score>bestScore){bestScore=score;best=i;target=w;}
+                    if(active!=null&&(active.Attacker!=a||active.Defender!=d||active.Updated>=s.Turn))continue;
+                    int progress=active!=null&&active.Updated==s.Turn-1?active.Progress:0;
+                    var defence=GalaxyOperations.DefencePremium(s,w,d,i);
+                    int cost=8000+defence;
+                    int turns=Math.Max(1,Hold+(site==null?0:site.Primary?2:1)-progress);
+                    long commitment=(long)cost*turns;
+                    if(team.Credits<commitment)continue;
+                    var facility=s.GroundRules?GalaxyGroundControl.Site(s,w.Id,i,d):null;
+                    bool needsPost=s.GroundRules&&site==null&&facility==null&&!GalaxyGroundControl.Building(s,w,i,a);
+                    if(needsPost&&!GalaxyGroundControl.CanBuild(s,w,i,a,GalaxyGroundControl.OutpostCost+commitment))continue;
+                    bool recon=GalaxyOperations.ReconBonus(s,w,a,i)>0;
+                    bool responding=s.Sieges.Exists(z=>z.World==w.Id&&z.Attacker==d&&z.Defender==a&&z.Updated>=s.Turn-1);
+                    bool productive=facility!=null&&GalaxyFacilityBalance.Active(s,w,facility)&&
+                        (facility.Kind==(int)InstallationKind.Refinery||facility.Kind==(int)InstallationKind.Mine);
+                    if(relation==0&&!WarOpportunity(s,team,w,d,neighbours,recon,commitment))continue;
+                    eligible++;
+                    var candidate=new FrontChoice
+                    {
+                        World=w,Cell=i,Defender=d,Cost=cost,Turns=turns,Progress=progress,
+                        Commitment=commitment+(needsPost?GalaxyGroundControl.OutpostCost:0),StartsWar=relation==0,
+                        Target=site!=null?(site.Primary?"primary HQ":"regional HQ"):facility!=null?GalaxyOperations.Name(facility):"frontier sector",
+                        Neighbours=neighbours,Recon=recon,Responding=responding,Productive=productive
+                    };
+                    // Among legal targets use a keyed weighted draw. Last-turn
+                    // progress outranks new fronts so funding isn't wasted thrashing.
+                    uint bits=GalaxyCampaignRules.RandomKey(s.Seed,w.Id,i,team.NativeId^(s.Turn*37L));
+                    double u=(bits+.5)/4294967296.0;
+                    candidate.Score=FrontUtility(team.Profile,candidate,defence)-12*Math.Log(-Math.Log(u));
+                    if(best.World==null||candidate.Progress>0&&best.Progress==0||
+                        (candidate.Progress>0)==(best.Progress>0)&&candidate.Score>best.Score)best=candidate;
                 }
-                if(target!=null)
+                if(best.World!=null)
                 {
-                    int defender=target.Control[best];
-                    Push(s,target,best,a,defender,8000+GalaxyOperations.DefencePremium(s,target,defender,best));
+                    if(best.StartsWar)s.Diplomacy[a*n+best.Defender]=s.Diplomacy[best.Defender*n+a]=-1;
+                    Push(s,best.World,best.Cell,a,best.Defender,best.Cost);
+                    if(audit!=null&&best.Progress==0)
+                        audit("GALAXY FRONT "+team.Tag+" "+(best.StartsWar?"declared war on ":"opened siege against ")+
+                            s.Factions[best.Defender].Tag+" at "+best.World.Name+" sector="+(best.Cell+1)+
+                            " target="+best.Target+" profile="+GalaxyCampaignRules.Profiles[team.Profile]+
+                            " candidates="+eligible+" supply-edges="+best.Neighbours+" fresh-intel="+best.Recon+
+                            " counter-pressure="+best.Responding+" productive-target="+best.Productive+
+                            " funded-plan="+best.Commitment+" rounds="+best.Turns);
                 }
             }
             int standing=0,winner=-1;

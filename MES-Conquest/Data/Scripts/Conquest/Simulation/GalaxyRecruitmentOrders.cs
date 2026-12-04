@@ -1,0 +1,71 @@
+using System;
+using Sandbox.Definitions;
+using VRageMath;
+
+namespace Conquest
+{
+    internal sealed partial class GalaxyCampaignRuntime
+    {
+        internal void RecruitAt(long site,string code)
+        {RecruitmentChat(new[]{"/cq","recruit",site.ToString(),code});}
+        private void RecruitmentChat(string[] args)
+        {
+            long id;
+            if(args.Length<3||args.Length>4||!long.TryParse(args[2],out id))
+            {say("Use /cq recruit SITE-ID to see its build queue, or /cq recruit SITE-ID ROLE to place an order.");return;}
+            int owner=ReconOwner();
+            if(!ReconCanOrder(owner)){say("Production orders require your player faction and the campaign host.");return;}
+            var site=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&GalaxyOperations.Facility(x));
+            if(site==null){say("That production site is not owned by your faction.");return;}
+            var world=GalaxyCampaignRules.Find(State,site.World);
+            if(world==null){say("The facility world is unavailable.");return;}
+            var kind=(InstallationKind)site.Kind;
+            int level=GalaxyFacilityBalance.Level(site);
+            if(args.Length==3)
+            {
+                say(AssetCatalogue.Get(kind).Name+" #"+site.Id+" | "+GalaxyProduction.Jobs(State,site.Id,site.World,owner,site.Home)+
+                    " queued, "+GalaxyProduction.Slots(kind,level)+" concurrent slots | "+GalaxyProduction.Roster(kind,level,true));
+                foreach(var job in State.Operations)
+                    if(GalaxyProduction.Pending(job)&&job.ProductionSite==site.Id&&job.Owner==owner)
+                        say("#"+job.Id+" "+GalaxyOperations.Name(job)+" | "+job.ProductionWork+" work rounds remaining");
+                return;
+            }
+            var recipe=GalaxyProduction.Find(args[3]);
+            if(recipe==null||!recipe.At(kind)){say("This facility cannot produce that role. Use /cq recruit "+site.Id+" to see its roster.");return;}
+            if(recipe.Kind>=0||!recipe.Player){say(recipe.Name+" is not deployable by players yet. No credits charged.");return;}
+            if(recipe.Kind==GalaxyOperations.Troops)
+            {
+                string blocked=GalaxyPhysicalAssets.PlayerTroopDeploymentBlocker(State.Factions[owner].NativeId);
+                if(blocked!=null){say(blocked+" No credits charged.");return;}
+            }
+            Vector3D position;
+            if(!physicalAssets.TryFixedPosition(site.Id,out position)||Vector3D.DistanceSquared(position,PlayerPosition)>4500*4500)
+            {say("Visit the verified facility before placing a production order.");return;}
+            var prefab=MyDefinitionManager.Static.GetPrefabDefinition(recipe.Prefab);
+            if(prefab==null||prefab.CubeGrids==null||prefab.CubeGrids.Length!=1)
+            {say("No compatible "+recipe.Name+" prefab is installed. No credits charged.");return;}
+            if(!GalaxyOperations.PlayerUnitRoom(State,world,owner,recipe.Kind))
+            {say("Your faction has reached field capacity for this unit on this planet.");return;}
+            Vector3D pad=Vector3D.Zero;
+            if(recipe.Kind==GalaxyOperations.Scout)
+            {
+                var connector=GalaxyScoutField.FindPad(PlayerPosition,250,State.Factions[owner].NativeId);
+                if(connector==null){say("Build a powered upward-facing connector named CQ Scout Pad within 250 m of you.");return;}
+                pad=connector.GetPosition();
+                var delta=pad-world.Centre;
+                if(delta.LengthSquared()<1||Vector3D.Dot(connector.WorldMatrix.Forward,Vector3D.Normalize(delta))<.90||
+                    TerritorialControl.Region(Vector3D.Normalize(delta))!=site.Home)
+                {say("The upward-facing scout pad must be in this facility's sector.");return;}
+                position=pad;
+            }
+            var copy=GalaxyCampaignRules.Copy(State);
+            var target=copy.Operations.Find(x=>x.Id==id);
+            GalaxyOperation unit;
+            string failure=GalaxyProduction.Queue(copy,GalaxyCampaignRules.Find(copy,site.World),owner,site.Home,target,recipe,true,position,out unit);
+            if(failure!=null){say(failure);return;}
+            unit.ScoutPad=pad;
+            CommitRecon(copy);
+            say(recipe.Name+" #"+unit.Id+" added to "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
+        }
+    }
+}

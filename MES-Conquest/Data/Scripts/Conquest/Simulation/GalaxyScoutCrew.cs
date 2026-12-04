@@ -136,15 +136,24 @@ namespace Conquest
                 builder.CubeBlocks.Exists(b=>b.SubtypeName=="SmallBlockArmorBlock"&&b.Min.X==2&&b.Min.Y==-4&&b.Min.Z==3);
         }
 
+        private sealed class ScoutApronSearch
+        {
+            public int Next, Outside, Occupied, NoSurface, Uneven, Hull, TooFar;
+        }
+
+        private static readonly double[] ScoutApronRings={28,45,68,100,145,205,290,400,540,710,920,1200};
+        private const int ApronSpokes=12, ApronBudget=24, ApronVoxelBudget=3;
+        private readonly Dictionary<long,ScoutApronSearch> scoutApronSearch=new Dictionary<long,ScoutApronSearch>();
+
         private bool ScoutApron(GalaxyWorld w,EarthPlanet planet,GalaxyOperation op,
-            MyObjectBuilder_CubeGrid builder,Vector3D near,out MatrixD pose)
+            MyObjectBuilder_CubeGrid builder,Vector3D observer,out MatrixD pose,out string detail)
         {
             pose=MatrixD.Identity;
+            detail="Deployment unavailable: invalid scout hull";
+            if(builder.GridSizeEnum!=MyCubeSize.Small||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return false;
+
             var root=GalaxyScout.Home(op);
             var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
-            // Facilities use a large-grid-only survey. This vehicle is a
-            // small grid: derive a conservative half-metre hull envelope.
-            if(builder.GridSizeEnum!=MyCubeSize.Small||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return false;
             bool crewed=CrewedScoutDefinition(builder);
             const double cell=.5;
             int xMax=1,zMax=1,bottom=0;
@@ -156,55 +165,83 @@ namespace Conquest
             }
             double halfX=(xMax+.5)*cell,halfZ=(zMax+.5)*cell;
             double radius=Math.Max(4,Math.Sqrt(halfX*halfX+halfZ*halfZ));
-            for(int i=0;i<64;i++)
+            double avoid=Math.Max(9,radius+4);
+            ScoutApronSearch search;
+            if(!scoutApronSearch.TryGetValue(op.Id,out search))
+            {search=new ScoutApronSearch();scoutApronSearch[op.Id]=search;}
+            int count=ScoutApronRings.Length*ApronSpokes,voxelChecks=0;
+            for(int i=0;i<ApronBudget&&search.Next<count&&voxelChecks<ApronVoxelBudget;i++)
             {
-                double az=(i+op.Id%8)*Math.PI/4,distance=28+24*(i/8);
+                int candidate=search.Next++,ring=candidate/ApronSpokes;
+                double az=(candidate%ApronSpokes+op.Id%ApronSpokes+ring*.5)*2*Math.PI/ApronSpokes;
                 var offset=east*Math.Cos(az)+north*Math.Sin(az);
-                var up=Vector3D.Normalize(root+offset*distance/w.Radius);
-                if(TerritorialControl.Region(up)!=op.Home)continue;
-                Vector3D ground;
-                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,radius,radius,out ground))continue;
+                double arc=ScoutApronRings[ring]/w.Radius;
+                var up=Vector3D.Normalize(root*Math.Cos(arc)+offset*Math.Sin(arc));
+                if(TerritorialControl.Region(up)!=op.Home){search.Outside++;continue;}
                 var forward=Vector3D.Normalize(offset-up*Vector3D.Dot(offset,up));
-                var right=Vector3D.Cross(forward,up);
-                double rise=0;
-                for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
-                {
-                    var d=Vector3D.Normalize(up+(right*x*radius+forward*z*radius)/w.Radius);
-                    rise=Math.Max(rise,Vector3D.Dot(planet.Surface(d)-ground,up));
-                }
-                if(rise>1.3)continue;
                 if(crewed)
                 {
+                    // The procedural height is only a ray origin, not physical support.
+                    // Do not reject a valid edited or locally flat apron because the
+                    // wider, factory-height preview does not match the real voxels.
+                    var ground=planet.ProjectSurface(w.Centre+up*w.Radius);
+                    if(Vector3D.DistanceSquared(ground,observer)>Start*Start){search.TooFar++;continue;}
                     var level=GalaxyFieldFlight.Orient(builder,MatrixD.CreateWorld(ground,forward,up));
-                    if(Blocked(ground+up*2.5,Math.Max(9,radius+4)))continue;
+                    if(Blocked(ground+up*2.5,avoid)){search.Occupied++;continue;}
+                    voxelChecks++;
                     double lo=double.MaxValue,hi=double.MinValue;
                     bool supported=true;
-                    // Sample actual terrain under the four skis and their ends, not just the generator surface.
-                    for(int sx=-1;sx<=1;sx+=2)for(int z=-2;z<=4;z++)
+                    // Sample the twelve authored Mk II skid tiles individually.
+                    for(int sx=-1;sx<=1&&supported;sx+=2)for(int z=-2;z<=4;z++)
                     {
                         if(z==1)continue;
                         var hit=Voxel(planet,ground+level.Right*sx-level.Forward*(z*.5),up);
-                        if(!hit.HasValue){supported=false;continue;}
+                        if(!hit.HasValue){supported=false;break;}
                         double h=Vector3D.Dot(hit.Value-ground,up);
+                        if(double.IsNaN(h)||Math.Abs(h)>4.5){supported=false;break;}
                         lo=Math.Min(lo,h);hi=Math.Max(hi,h);
                     }
-                    if(!supported||hi-lo>.40)continue;
+                    if(!supported){search.NoSurface++;continue;}
+                    if(hi-lo>.40){search.Uneven++;continue;}
                     double above=hi;
                     for(int x=-2;x<=2&&supported;x++)for(int z=-2;z<=2;z++)
                     {
                         var hit=Voxel(planet,ground+level.Right*(x*halfX*.5)-level.Forward*(z*halfZ*.5),up);
                         if(!hit.HasValue){supported=false;break;}
-                        above=Math.Max(above,Vector3D.Dot(hit.Value-ground,up));
+                        double h=Vector3D.Dot(hit.Value-ground,up);
+                        if(double.IsNaN(h)||Math.Abs(h)>4.5){supported=false;break;}
+                        above=Math.Max(above,h);
                     }
-                    if(!supported||above-hi>.37)continue;
+                    if(!supported){search.NoSurface++;continue;}
+                    if(above-hi>.37){search.Hull++;continue;}
                     level.Translation=ground+up*(2.25+hi+.14);
-                    pose=level;return true;
+                    if(Blocked(level.Translation,avoid)){search.Occupied++;continue;}
+                    pose=level;detail=null;scoutApronSearch.Remove(op.Id);return true;
                 }
-                var point=ground+up*(Math.Max(1.75,(-bottom+.5)*.5)+rise+.22);
-                if(Blocked(point,Math.Max(9,radius+4)))continue;
-                pose=GalaxyFieldFlight.Orient(builder,MatrixD.CreateWorld(point,forward,up));return true;
+                // Compatibility path for deliberately retained legacy snapshots.
+                Vector3D oldGround;
+                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,radius,radius,out oldGround))
+                {search.Uneven++;continue;}
+                if(Vector3D.DistanceSquared(oldGround,observer)>Start*Start){search.TooFar++;continue;}
+                var right=Vector3D.Cross(forward,up);
+                double rise=0;
+                for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
+                {
+                    var d=Vector3D.Normalize(up+(right*x*radius+forward*z*radius)/w.Radius);
+                    rise=Math.Max(rise,Vector3D.Dot(planet.Surface(d)-oldGround,up));
+                }
+                if(rise>1.3){search.Hull++;continue;}
+                var point=oldGround+up*(Math.Max(1.75,(-bottom+.5)*.5)+rise+.22);
+                if(Blocked(point,avoid)){search.Occupied++;continue;}
+                pose=GalaxyFieldFlight.Orient(builder,MatrixD.CreateWorld(point,forward,up));
+                detail=null;scoutApronSearch.Remove(op.Id);return true;
             }
-            return false;
+            if(search.Next<count)
+            {detail="Surveying boarding sites ("+search.Next+"/"+count+")";return false;}
+            detail="No clear boarding site: "+search.NoSurface+" unverified terrain, "+search.Uneven+" uneven, "+
+                search.Hull+" hull clearance, "+search.Occupied+" blocked, "+search.Outside+" outside home sector, "+
+                search.TooFar+" beyond streaming range";
+            scoutApronSearch.Remove(op.Id);return false;
         }
     }
 }

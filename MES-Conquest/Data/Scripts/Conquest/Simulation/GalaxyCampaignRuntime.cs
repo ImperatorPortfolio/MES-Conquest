@@ -160,7 +160,7 @@ namespace Conquest
                 if(State==null||draft!=null||session==null||session.Player==null||MyAPIGateway.Multiplayer!=null&&!MyAPIGateway.Multiplayer.IsServer)
                 {say("Facility orders require the active campaign host.");return;}
                 var def=args.Length==3?Array.Find(AssetCatalogue.Entries,x=>GalaxyFacilityBalance.Managed(x.Kind)&&x.Symbol.Equals(args[2],StringComparison.OrdinalIgnoreCase)):null;
-                if(def==null||def.Kind==InstallationKind.FrontierFort){say("Stand in your sector. Use /cq build M|R|I|T|B|BR|L|IC|SC|CR.");return;}
+                if(def==null||def.Kind==InstallationKind.FrontierFort){say("Stand in your sector. Use /cq build M|R|I|T|B|BR|L|IC|SC|CR|VF|DF|SO|RG|SP|Y|OP.");return;}
                 var faction=session.Factions.TryGetPlayerFaction(session.Player.IdentityId);
                 int owner=faction==null?-1:GalaxyFronts.Slot(State,faction.FactionId);
                 if(owner<0||!State.Factions[owner].Player||State.Winner>=0){say("You need an active player faction.");return;}
@@ -207,6 +207,7 @@ namespace Conquest
                 say(GalaxyOperations.Name(target)+" upgrade ordered. Ready in "+(target.UpgradeReady-copy.Turn)+" rounds.");
                 return;
             }
+            if(cmd=="recruit"){RecruitmentChat(args);return;}
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")
             {
@@ -517,7 +518,7 @@ namespace Conquest
         {
             if(failed||State==null||draft!=null||State.Winner>=0)return;
             SynchronizePlayerRelations();
-            var next=GalaxyCampaignRules.Advance(State,HoldsObjective,(world,cell,slot)=>streamer.Near(world,cell),physicalAssets.IsMaterialized);
+            var next=GalaxyCampaignRules.Advance(State,HoldsObjective,(world,cell,slot)=>streamer.Near(world,cell),physicalAssets.IsMaterialized,log);
             GalaxyCampaignRules.Validate(next);
             foreach(var w in next.Worlds)
             {
@@ -665,7 +666,7 @@ namespace Conquest
             changed.Disabled=disabled;changed.Distress=distress;if(!disabled)changed.Standby=false;
             GalaxyOperation guard=null;
             if(distress&&!site.Distress&&radio)
-                guard=GalaxyOperations.RequestMineGuard(copy,GalaxyCampaignRules.Find(copy,changed.World),changed,physicalAssets.IsMaterialized);
+                guard=GalaxyOperations.RequestMineGuard(copy,GalaxyCampaignRules.Find(copy,changed.World),changed,physicalAssets.IsMaterialized,log);
             GalaxyCampaignRules.Validate(copy);Persist(copy);State=copy;
             if(guard!=null)log("GALAXY ASSET "+guard.Id+" assigned to distress at "+id+" eta turn "+guard.Arrival);
             if(site.Disabled!=disabled)log("GALAXY ASSET "+id+(disabled?" disabled by damage":" restored to service"));

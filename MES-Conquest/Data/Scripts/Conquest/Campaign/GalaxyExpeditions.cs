@@ -1,0 +1,286 @@
+using System;
+using System.Collections.Generic;
+using VRageMath;
+
+namespace Conquest
+{
+    // One saved mission records a single paid carrier and the IDs of existing
+    // cargo. Physical commissioning, boarding and unloading must be confirmed
+    // by the native layer; an advance in simulation time is not proof of landing.
+    public sealed class GalaxyExpedition
+    {
+        public long Id,LaunchSite,Origin,Destination,Paid,Carrier;
+        public int Owner,DestinationCell,Kind,Stage,Work,Depart,Eta,Finished;
+        public bool ColonyKit;
+        public List<long> Cargo=new List<long>();
+        internal GalaxyExpedition Copy()
+        {
+            var next=(GalaxyExpedition)MemberwiseClone();
+            next.Cargo=new List<long>(Cargo);
+            return next;
+        }
+    }
+
+    internal static class GalaxyExpeditions
+    {
+        internal const int Lander=1,Dropship=2,GridCarrier=3;
+        private const int Building=0,Assembled=1,Ready=2,InFlight=3,Approach=4,Landed=5,Finished=6,Lost=7;
+        private const double StrategicTravelPerRound=900000;
+        private const long ColonyKitCost=220000;
+        internal static string Prefab(int kind)
+        {
+            switch(kind)
+            {
+                case Lander:return "CQ_ColonyLander";
+                case Dropship:return "CQ_TroopDropship";
+                case GridCarrier:return "CQ_HeavyGridCarrier";
+                default:return null;
+            }
+        }
+        private static long Cost(int kind)
+        {return kind==Lander?260000+ColonyKitCost:kind==Dropship?180000:330000;}
+        private static bool Carried(GalaxyExpedition route)
+        {return route.Stage==InFlight||route.Stage==Approach||route.Stage==Landed;}
+        internal static bool HoldsCargo(GalaxyCampaignSave s,long id)
+        {return s.Expeditions!=null&&s.Expeditions.Exists(r=>Carried(r)&&r.Cargo.Contains(id));}
+        internal static string Status(GalaxyExpedition route)
+        {
+            switch(route.Stage)
+            {
+                case Building:return "Building / "+route.Work+" work rounds remaining";
+                case Assembled:return "Awaiting native carrier commissioning";
+                case Ready:return "Carrier ready at launch complex";
+                case InFlight:return "En route / approach ETA round "+route.Eta;
+                case Approach:return "Awaiting confirmed landing";
+                case Landed:return route.Kind==Lander?"Landed / establish a powered HQ":"Landed / awaiting cargo release";
+                case Finished:return "Expedition complete";
+                default:return "Carrier lost or order cancelled";
+            }
+        }
+        internal static void Copy(GalaxyCampaignSave from,GalaxyCampaignSave to)
+        {
+            if(from.Expeditions==null)return;
+            foreach(var r in from.Expeditions)to.Expeditions.Add(r.Copy());
+        }
+        internal static void Validate(GalaxyCampaignSave s)
+        {
+            if(s.Expeditions==null)throw new InvalidOperationException("Missing expedition records.");
+            var ids=new HashSet<long>();var carriers=new HashSet<long>();var held=new HashSet<long>();
+            foreach(var op in s.Operations)ids.Add(op.Id);
+            foreach(var r in s.Expeditions)
+            {
+                var destination=r==null?null:GalaxyCampaignRules.Find(s,r.Destination);
+                if(r==null||r.Id<=0||r.Id>=s.NextOperation||!ids.Add(r.Id)||r.Owner<0||
+                    r.Owner>=s.Factions.Count||r.LaunchSite<=0||r.LaunchSite>=s.NextOperation||
+                    r.Origin==r.Destination||GalaxyCampaignRules.Find(s,r.Origin)==null||
+                    destination==null||r.DestinationCell<0||r.DestinationCell>=destination.Control.Length||
+                    Prefab(r.Kind)==null||r.Paid<=0||r.Stage<Building||r.Stage>Lost||r.Work<0||r.Work>3||
+                    r.Stage==Building&&r.Work==0||r.Stage>Building&&r.Stage<Lost&&r.Work!=0||
+                    r.Stage>=Ready&&r.Stage<Finished&&r.Carrier==0||
+                    r.Carrier!=0&&r.Stage<Finished&&!carriers.Add(r.Carrier)||r.Cargo==null||r.Cargo.Count>1||
+                    r.Kind==Lander&&r.Cargo.Count!=0||
+                    Carried(r)&&(r.Depart<0||r.Depart>s.Turn||r.Eta<=r.Depart))
+                    throw new InvalidOperationException("Invalid expedition route.");
+                foreach(long id in r.Cargo)
+                {
+                    if(id<=0||id>=s.NextOperation)throw new InvalidOperationException("Invalid expedition cargo ID.");
+                    if(!Carried(r))continue;
+                    var asset=s.Operations.Find(x=>x.Id==id);
+                    if(!held.Add(id)||asset==null||asset.World!=r.Origin||asset.Owner!=r.Owner||!Compatible(r.Kind,asset))
+                        throw new InvalidOperationException("Expedition cargo is missing or assigned twice.");
+                }
+            }
+        }
+
+        private static bool Owner(GalaxyCampaignSave s,int owner)
+        {return s.PlayEnabled&&s.Winner<0&&owner>=0&&owner<s.Factions.Count&&!s.Factions[owner].Defeated;}
+
+        private static bool SuppliedPort(GalaxyCampaignSave s,GalaxyOperation port)
+        {
+            if(port==null||port.Kind!=(int)InstallationKind.OrbitalPort||!Owner(s,port.Owner))return false;
+            var world=GalaxyCampaignRules.Find(s,port.World);
+            if(world==null||!GalaxyProduction.Active(s,world,port))return false;
+            foreach(var h in s.Sites)
+            {
+                if(h.Owner!=port.Owner||h.World!=port.World||world.Control[h.Cell]!=h.Owner)continue;
+                if(!s.Factions[h.Owner].Player)return true;
+                var core=GalaxyFronts.Anchor(s,h.Owner,world.Id,h.Cell);
+                if(core!=null&&core.Core!=0&&core.Online)return true;
+            }
+            return false;
+        }
+        private static GalaxyOperation Port(GalaxyCampaignSave s,GalaxyExpedition r)
+        {
+            return s.Operations.Find(x=>x.Id==r.LaunchSite&&x.Owner==r.Owner&&
+                x.World==r.Origin&&x.Kind==(int)InstallationKind.OrbitalPort);
+        }
+        private static bool DestinationAllowed(GalaxyCampaignSave s,GalaxyExpedition r)
+        {
+            var w=GalaxyCampaignRules.Find(s,r.Destination);
+            if(w==null)return false;
+            int local=w.Control[r.DestinationCell];
+            if(r.Kind==Lander)return local<0&&!GalaxyGroundControl.Grounded(s,w,r.Owner)&&
+                LandingSite(s,w,r.DestinationCell);
+            return local==r.Owner&&GalaxyGroundControl.Building(s,w,r.DestinationCell,r.Owner,true)&&
+                GalaxyFronts.Supplied(s,r.Owner,w,r.DestinationCell);
+        }
+        // Keep C# 6 compatibility and do not share the discarded direction as mutable state.
+        private static bool LandingSite(GalaxyCampaignSave s,GalaxyWorld w,int cell)
+        {
+            Vector3D chosen;
+            return GalaxyOperations.TryFacilityDirection(s,w,cell,out chosen);
+        }
+
+        // nativeAvailable must assert that the prefab AND the carrier backend are
+        // ready to commission, fly, land and persist. Catalog presence alone
+        // must never expose an order that would take credits and do nothing.
+        internal static string Queue(GalaxyCampaignSave s,int owner,long portId,long destination,int cell,int kind,
+            Func<string,bool> nativeAvailable,out GalaxyExpedition route)
+        {
+            route=null;
+            string prefab=Prefab(kind);
+            if(prefab==null)return "Choose a colony lander, troop dropship, or heavy grid carrier.";
+            if(!Owner(s,owner))return "No active faction can order this expedition.";
+            if(nativeAvailable==null||!nativeAvailable(prefab))
+                return "This carrier has no active native deployment path.";
+            var port=s.Operations.Find(x=>x.Id==portId&&x.Owner==owner&&x.Kind==(int)InstallationKind.OrbitalPort);
+            if(!SuppliedPort(s,port))return "A powered ground HQ and supplied launch complex are required.";
+            var world=GalaxyCampaignRules.Find(s,destination);
+            if(world==null||destination==port.World||cell<0||cell>=world.Control.Length)
+                return "Choose a sector on another world.";
+            if(kind==GridCarrier&&GalaxyFacilityBalance.Level(port)<2)return "Upgrade the launch complex to Tier II.";
+            int queued=s.Expeditions.FindAll(x=>x.LaunchSite==portId&&x.Stage<InFlight).Count;
+            int slots=GalaxyProduction.Slots(InstallationKind.OrbitalPort,GalaxyFacilityBalance.Level(port));
+            if(queued+GalaxyProduction.Jobs(s,portId,port.World,owner,port.Home)>=slots*2)
+                return "The launch complex queue is full.";
+            var order=new GalaxyExpedition{Owner=owner,LaunchSite=portId,Origin=port.World,Destination=destination,
+                DestinationCell=cell,Kind=kind,Paid=Cost(kind),Work=kind==Dropship?2:3,ColonyKit=kind==Lander};
+            if(!DestinationAllowed(s,order))
+                return kind==Lander?"Choose an unclaimed, buildable first landing sector.":"Choose a supplied destination installation your faction owns.";
+            if(!GalaxyOperations.CanPay(s.Factions[owner],order.Paid))return "Insufficient credits above the protected reserve.";
+            order.Id=s.NextOperation++;
+            s.Factions[owner].Credits-=order.Paid;s.Expeditions.Add(order);
+            route=order;return null;
+        }
+        internal static void Advance(GalaxyCampaignSave s)
+        {
+            if(s.Expeditions==null||s.Expeditions.Count==0)return;
+            var lines=new Dictionary<long,int>();
+            foreach(var r in s.Expeditions)
+            {
+                if(r.Stage==InFlight&&s.Turn>=r.Eta){r.Stage=Approach;continue;}
+                if(r.Stage!=Building&&r.Stage!=Assembled&&r.Stage!=Ready)continue;
+                var port=Port(s,r);
+                if(port==null||s.Factions[r.Owner].Defeated)
+                {
+                    // Once commissioned, only a physical event can mark a carrier lost.
+                    if(r.Stage<Ready){r.Stage=Lost;r.Finished=s.Turn;}
+                    continue;
+                }
+                if(r.Stage!=Building||!SuppliedPort(s,port))continue;
+                int used;
+                lines.TryGetValue(r.LaunchSite,out used);
+                int capacity=GalaxyProduction.Slots(InstallationKind.OrbitalPort,GalaxyFacilityBalance.Level(port));
+                if(used>=capacity)continue;
+                lines[r.LaunchSite]=used+1;
+                if(--r.Work==0)r.Stage=Assembled;
+            }
+            s.Expeditions.RemoveAll(x=>x.Stage>=Finished&&s.Turn-x.Finished>48);
+        }
+
+        internal static bool Commission(GalaxyCampaignSave s,long id,long carrier,Func<string,long,bool> verifiedCarrier)
+        {
+            var r=s.Expeditions.Find(x=>x.Id==id&&x.Stage==Assembled);
+            if(r==null||carrier==0||verifiedCarrier==null||!SuppliedPort(s,Port(s,r))||
+                s.Expeditions.Exists(x=>x.Stage<Finished&&x.Carrier==carrier)||!verifiedCarrier(Prefab(r.Kind),carrier))return false;
+            r.Carrier=carrier;r.Stage=Ready;return true;
+        }
+        private static bool Compatible(int kind,GalaxyOperation a)
+        {
+            if(kind==Dropship)return a.Kind==GalaxyOperations.Troops&&a.Strength>0;
+            return kind==GridCarrier&&(a.Kind==GalaxyOperations.Scout||a.Kind==GalaxyOperations.Prospector);
+        }
+        internal static string Launch(GalaxyCampaignSave s,int owner,long id,long cargoId,
+            Func<long,long,bool> loadedAndReleased)
+        {
+            var r=s.Expeditions.Find(x=>x.Id==id&&x.Owner==owner&&x.Stage==Ready);
+            if(r==null||!Owner(s,owner)||!SuppliedPort(s,Port(s,r)))return "The carrier is not ready at an active launch complex.";
+            if(!DestinationAllowed(s,r))return "The destination is no longer available.";
+            if(r.Kind==Lander)
+            {
+                if(cargoId!=0||!r.ColonyKit)return "A colony lander needs its paid colony kit, not a troop or grid cargo.";
+            }
+            else
+            {
+                var a=s.Operations.Find(x=>x.Id==cargoId&&x.Owner==owner&&x.World==r.Origin);
+                if(a==null||!Compatible(r.Kind,a)||a.Ready>s.Turn||a.Target>=0||a.Returning||
+                    a.Kind==GalaxyOperations.Scout&&GalaxyScout.Phase(a)!=GalaxyScout.Ready||HoldsCargo(s,cargoId))
+                    return "Load an idle compatible unit from the origin planet.";
+            }
+            if(loadedAndReleased==null||!loadedAndReleased(r.Carrier,cargoId))
+                return "The carrier has not physically embarked the cargo and cleared its launch pad.";
+            if(cargoId!=0)r.Cargo.Add(cargoId);
+            var origin=GalaxyCampaignRules.Find(s,r.Origin);
+            var destination=GalaxyCampaignRules.Find(s,r.Destination);
+            double distance=Math.Max(0,Vector3D.Distance(origin.Centre,destination.Centre)-origin.Radius-destination.Radius);
+            r.Depart=s.Turn;r.Eta=s.Turn+Math.Max(1,(int)Math.Min(72,Math.Ceiling(distance/StrategicTravelPerRound)));
+            r.Stage=InFlight;return null;
+        }
+        internal static bool RecordLanding(GalaxyCampaignSave s,long id,Func<long,long,int,bool> physicallyLanded)
+        {
+            var r=s.Expeditions.Find(x=>x.Id==id&&x.Stage==Approach);
+            if(r==null||physicallyLanded==null||!physicallyLanded(r.Carrier,r.Destination,r.DestinationCell))return false;
+            r.Stage=Landed;return true;
+        }
+        // Never infer that archived cargo was destroyed merely because its carrier
+        // is not loaded. The native bridge should submit definitive loss evidence.
+        internal static bool RecordLoss(GalaxyCampaignSave s,long id,Func<long,long,bool> verifiedTotalLoss)
+        {
+            var r=s.Expeditions.Find(x=>x.Id==id&&x.Stage>=Ready&&x.Stage<Finished);
+            if(r==null||verifiedTotalLoss==null)return false;
+            long cargo=r.Cargo.Count==0?0:r.Cargo[0];
+            if(!verifiedTotalLoss(r.Carrier,cargo))return false;
+            if(cargo!=0)s.Operations.RemoveAll(x=>x.Id==cargo&&x.Owner==r.Owner&&x.World==r.Origin);
+            r.Stage=Lost;r.Finished=s.Turn;r.ColonyKit=false;return true;
+        }
+        internal static bool Complete(GalaxyCampaignSave s,long id,Vector3D landingPosition,
+            Func<long,long,long,int,bool> unloaded)
+        {
+            var r=s.Expeditions.Find(x=>x.Id==id&&x.Stage==Landed);
+            if(r==null)return false;
+            var w=GalaxyCampaignRules.Find(s,r.Destination);
+            var landingOffset=landingPosition-w.Centre;
+            double radius=landingOffset.Length();
+            if(double.IsNaN(radius)||double.IsInfinity(radius)||radius<w.Radius*.8||radius>w.Radius*1.2||
+                TerritorialControl.Region(Vector3D.Normalize(landingOffset))!=r.DestinationCell)return false;
+            if(r.Kind==Lander)
+            {
+                // Deployment never flips control here. Native ground commissioning
+                // must first register the powered HQ in the normal claim system.
+                var head=GalaxyFronts.Site(s,w.Id,r.DestinationCell);
+                var core=GalaxyFronts.Anchor(s,r.Owner,w.Id,r.DestinationCell);
+                if(!r.ColonyKit||head==null||head.Owner!=r.Owner||w.Control[r.DestinationCell]!=r.Owner||
+                    !GalaxyFronts.Supplied(s,r.Owner,w,r.DestinationCell)||
+                    s.Factions[r.Owner].Player&&(core==null||core.Core==0||!core.Online)||
+                    unloaded==null||!unloaded(r.Carrier,0,w.Id,r.DestinationCell))return false;
+                r.ColonyKit=false;
+            }
+            else
+            {
+                if(!DestinationAllowed(s,r)||r.Cargo.Count!=1)return false;
+                long cargo=r.Cargo[0];
+                var a=s.Operations.Find(x=>x.Id==cargo&&x.World==r.Origin&&x.Owner==r.Owner);
+                if(a==null||unloaded==null||!unloaded(r.Carrier,cargo,w.Id,r.DestinationCell))return false;
+                a.World=w.Id;a.Home=r.DestinationCell;a.Target=-1;
+                a.MobileHome=Vector3D.Normalize(landingOffset);
+                a.Returning=false;a.ResponseSite=0;a.ResponseDirection=Vector3D.Zero;
+                if(a.Kind==GalaxyOperations.Scout)
+                {
+                    a.ScoutHome=landingOffset;
+                    a.ScoutPad=Vector3D.Zero;
+                }
+            }
+            r.Stage=Finished;r.Finished=s.Turn;return true;
+        }
+    }
+}

@@ -1,0 +1,139 @@
+using System;
+using System.Collections.Generic;
+using VRageMath;
+
+namespace Conquest
+{
+    // One recipe catalogue and one round-based queue for every production site.
+    // Operation IDs also identify paid jobs; completion never creates a second record.
+    internal static class GalaxyProduction
+    {
+        internal sealed class Recipe
+        {
+            internal readonly string Code,Name,Prefab;
+            internal readonly int Kind,Level,Rounds;
+            internal readonly long Cost;
+            internal readonly bool Player;
+            internal readonly InstallationKind[] Producers;
+            internal Recipe(string code,string name,string prefab,int kind,int level,int rounds,long cost,bool player,params InstallationKind[] producers)
+            {Code=code;Name=name;Prefab=prefab;Kind=kind;Level=level;Rounds=rounds;Cost=cost;Player=player;Producers=producers;}
+            internal bool At(InstallationKind site){return Array.IndexOf(Producers,site)>=0;}
+        }
+
+        // Kind == 0 is a reserved role, not a recruitable unit. A future prefab
+        // alone cannot enable it until movement, persistence and play are supported.
+        private static readonly Recipe[] Catalogue={
+            new Recipe("SCOUT","Crewed recon scout","CQ_ScoutMkII_Crewed",GalaxyOperations.Scout,1,1,75000,true,InstallationKind.Headquarters,InstallationKind.IntelligenceCenter,InstallationKind.Airfield),
+            new Recipe("PROSPECTOR","Prospecting drone","DS_Miner_DrifterDrone",GalaxyOperations.Prospector,1,2,65000,false,InstallationKind.Headquarters,InstallationKind.IntelligenceCenter,InstallationKind.DroneFactory),
+            new Recipe("LINE","Line infantry patrol","Salvage_Planetary_PatrolCraft",GalaxyOperations.Troops,1,1,72000,true,InstallationKind.Headquarters,InstallationKind.Barracks,InstallationKind.MilitaryBase),
+            new Recipe("GARRISON","Garrison squad","CQ_GarrisonSquad",0,1,1,55000,false,InstallationKind.Barracks),
+            new Recipe("ENGINEERS","Combat engineers","CQ_CombatEngineerSquad",0,2,2,90000,false,InstallationKind.Barracks),
+            new Recipe("HEAVYINF","Heavy infantry","CQ_HeavyInfantrySquad",0,3,2,120000,false,InstallationKind.Barracks),
+            new Recipe("SPECOPS","Special operations squad","CQ_SpecialOperationsTransport",0,1,2,165000,false,InstallationKind.SpecialOperations),
+            new Recipe("INFIL","Infiltration squad","CQ_InfiltrationTransport",0,2,2,145000,false,InstallationKind.SpecialOperations),
+            new Recipe("ATTACK","Light attack craft","CQ_LightAttackCraft",0,1,2,155000,false,InstallationKind.VehicleFactory,InstallationKind.Airfield),
+            new Recipe("HEAVY","Heavy assault craft","CQ_HeavyAssaultCraft",0,3,3,290000,false,InstallationKind.VehicleFactory),
+            new Recipe("RECOVERY","Recovery craft","CQ_RecoveryCraft",0,1,2,130000,false,InstallationKind.VehicleFactory,InstallationKind.RepairYard,InstallationKind.LogisticsDepot),
+            new Recipe("INTERCEPTOR","Interceptor drone","CQ_InterceptorDrone",0,1,1,105000,false,InstallationKind.DroneFactory),
+            new Recipe("ESCORT","Escort drone","CQ_EscortDrone",0,2,2,125000,false,InstallationKind.DroneFactory),
+            new Recipe("BOMBER","Siege bomber","CQ_SiegeBomber",0,3,3,260000,false,InstallationKind.VehicleFactory,InstallationKind.Airfield),
+            new Recipe("ORBITAL","Orbital escort","CQ_OrbitalEscort",0,1,3,320000,false,InstallationKind.Shipyard),
+            new Recipe("TENDER","Fleet tender","CQ_FleetTender",0,2,3,420000,false,InstallationKind.Shipyard),
+            new Recipe("LANDER","Colony lander","CQ_ColonyLander",0,1,3,260000,false,InstallationKind.OrbitalPort),
+            new Recipe("DROPSHIP","Troop dropship","CQ_TroopDropship",0,1,2,180000,false,InstallationKind.OrbitalPort,InstallationKind.Airfield),
+            new Recipe("CARRIER","Heavy grid carrier","CQ_HeavyGridCarrier",0,2,3,330000,false,InstallationKind.OrbitalPort,InstallationKind.Shipyard)
+        };
+        internal static Recipe[] Options(InstallationKind kind){return Array.FindAll(Catalogue,x=>x.At(kind));}
+        internal static Recipe Find(string code){return Array.Find(Catalogue,x=>x.Code.Equals(code,StringComparison.OrdinalIgnoreCase));}
+        internal static Recipe Find(int kind){return Array.Find(Catalogue,x=>x.Kind==kind);}
+        internal static bool Producer(InstallationKind kind){return Array.Exists(Catalogue,x=>x.At(kind));}
+        internal static bool OperationalRecipe(InstallationKind kind){return Array.Exists(Catalogue,x=>x.At(kind)&&x.Kind<0);}
+        internal static int Slots(InstallationKind kind,int level)
+        {
+            if(kind==InstallationKind.Headquarters||!Producer(kind))return kind==InstallationKind.Headquarters?1:0;
+            int extra=kind==InstallationKind.VehicleFactory||kind==InstallationKind.DroneFactory||kind==InstallationKind.Shipyard?1:0;
+            return 1+extra+(Math.Max(1,Math.Min(5,level))-1)/2;
+        }
+        internal static bool Pending(GalaxyOperation a){return a.ProductionWork>0;}
+        private static bool SameLine(GalaxyOperation a,long site,long world,int owner,int home)
+        {return Pending(a)&&a.ProductionSite==site&&a.World==world&&a.Owner==owner&&a.Home==home;}
+        internal static int Jobs(GalaxyCampaignSave s,long site,long world,int owner,int home)
+        {return s.Operations.FindAll(x=>SameLine(x,site,world,owner,home)).Count;}
+        internal static string Roster(InstallationKind kind,int level,bool player)
+        {
+            var list=new List<string>();
+            foreach(var r in Catalogue)if(r.At(kind))
+                list.Add(r.Code+" "+r.Name+(r.Level>level?" (Tier "+r.Level+")":
+                    r.Kind==0?" (unavailable: prefab/gameplay pending)":player&&!r.Player?" (NPC only)": " ("+r.Cost/1000+"k / "+r.Rounds+"h)"));
+            return list.Count==0?"No unit production at this site.":string.Join("; ",list);
+        }
+        private static bool Supplied(GalaxyCampaignSave s,GalaxyWorld w,int owner,int cell)
+        {return w!=null&&w.Control[cell]==owner&&GalaxyFronts.Supplied(s,owner,w,cell);}
+        internal static bool Active(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation site)
+        {return site!=null&&w!=null&&GalaxyFacilityBalance.Active(s,w,site)&&Supplied(s,w,site.Owner,site.Home);}
+
+        internal static GalaxyOperation BestSite(GalaxyCampaignSave s,GalaxyWorld w,int owner,Recipe recipe)
+        {
+            GalaxyOperation best=null;int load=int.MaxValue;
+            foreach(var site in s.Operations)
+            {
+                if(site.World!=w.Id||site.Owner!=owner||!GalaxyOperations.Facility(site)||
+                    !recipe.At((InstallationKind)site.Kind)||GalaxyFacilityBalance.Level(site)<recipe.Level||!Active(s,w,site))continue;
+                int count=Jobs(s,site.Id,w.Id,owner,site.Home);
+                if(count>=Slots((InstallationKind)site.Kind,GalaxyFacilityBalance.Level(site))*2)continue;
+                if(count<load||count==load&&(best==null||site.Id<best.Id)){best=site;load=count;}
+            }
+            return best;
+        }
+        internal static string Queue(GalaxyCampaignSave s,GalaxyWorld w,int owner,int home,GalaxyOperation site,Recipe recipe,
+            bool player,Vector3D point,out GalaxyOperation unit)
+        {
+            unit=null;
+            if(recipe==null||recipe.Kind>=0||player&&!recipe.Player)return "This role has no supported deployable prefab or player orders yet.";
+            var kind=site==null?InstallationKind.Headquarters:(InstallationKind)site.Kind;
+            int level=site==null?1:GalaxyFacilityBalance.Level(site);
+            if(!recipe.At(kind)||level<recipe.Level)return "That role is not unlocked at this facility.";
+            if(!Supplied(s,w,owner,home)||site!=null&&(site.Owner!=owner||site.World!=w.Id||site.Home!=home||!Active(s,w,site)))
+                return "This production site must be operational and supplied.";
+            long siteId=site==null?0:site.Id;
+            if(Jobs(s,siteId,w.Id,owner,home)>=Slots(kind,level)*2)return "This site's build queue is full.";
+            long price=recipe.Kind==GalaxyOperations.Troops&&site==null?90000:recipe.Cost;
+            int hours=recipe.Kind==GalaxyOperations.Troops&&site==null?2:recipe.Rounds;
+            unit=GalaxyOperations.Order(s,w,owner,home,recipe.Kind,price,hours,0,player);
+            if(unit==null)return "Not enough credits above the protected reserve.";
+            unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.Ready=int.MaxValue;unit.PlayerCommissioned=player;
+            if((point-w.Centre).LengthSquared()>1)unit.MobileHome=Vector3D.Normalize(point-w.Centre);
+            if(recipe.Kind==GalaxyOperations.Scout)unit.ScoutHome=point-w.Centre;
+            return null;
+        }
+        internal static void Advance(GalaxyCampaignSave s)
+        {
+            // Charge and reserve on acceptance. A captured/destroyed producer
+            // loses the paid work in progress, rather than producing for its captor.
+            var sites=new Dictionary<long,GalaxyOperation>();
+            foreach(var a in s.Operations)if(GalaxyOperations.Facility(a))sites[a.Id]=a;
+            var occupied=new Dictionary<string,int>();
+            var removed=new List<GalaxyOperation>();
+            foreach(var a in s.Operations)
+            {
+                if(!Pending(a))continue;
+                var w=GalaxyCampaignRules.Find(s,a.World);
+                GalaxyOperation site=null;
+                if(a.ProductionSite!=0&&(!sites.TryGetValue(a.ProductionSite,out site)||site.Owner!=a.Owner||site.World!=a.World||site.Home!=a.Home))
+                {removed.Add(a);continue;}
+                bool ready=site==null?Supplied(s,w,a.Owner,a.Home):Active(s,w,site);
+                if(!ready)continue;
+                var key=a.World+":"+a.Owner+":"+a.Home+":"+a.ProductionSite;
+                int used;
+                occupied.TryGetValue(key,out used);
+                int capacity=site==null?1:Slots((InstallationKind)site.Kind,GalaxyFacilityBalance.Level(site));
+                if(used>=capacity)continue;
+                occupied[key]=used+1;
+                if(--a.ProductionWork>0)continue;
+                a.Ready=s.Turn;
+                a.ProductionSite=0;
+            }
+            foreach(var a in removed)s.Operations.Remove(a);
+        }
+    }
+}
