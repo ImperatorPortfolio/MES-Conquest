@@ -64,6 +64,7 @@ namespace Conquest
             if(kind==GalaxyOperations.Escort)return "CQ_EscortDrone";
             if(kind==GalaxyOperations.LightAttack)return "CQ_LightAttackCraft";
             if(kind==GalaxyOperations.OrbitalEscort)return "CQ_OrbitalEscort";
+            if(kind==GalaxyOperations.RecoveryCraft)return "CQ_RecoveryCraft";
             if(kind==GalaxyOperations.FleetTender)return "CQ_FleetTender";
             if(kind==GalaxyOperations.Interceptor)return "CQ_InterceptorDrone";
             if(kind==GalaxyOperations.HeavyAssault)return "CQ_HeavyAssaultCraft";
@@ -84,7 +85,7 @@ namespace Conquest
         }
 
         internal static bool Eligible(GalaxyCampaignSave s,GalaxyOperation a)
-        {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)||PlayerEscortOrder(s,a)||PlayerOrbitalOrder(s,a)));}
+        {return a.Paid>0&&!a.OrePending&&!GalaxyExpeditions.HoldsCargo(s,a.Id)&&a.Ready<=s.Turn&&a.Owner>=0&&a.Owner<s.Factions.Count&&!s.Factions[a.Owner].Defeated&&(!s.Factions[a.Owner].Player||s.GroundRules&&(GalaxyOperations.Facility(a)||a.Kind==GalaxyOperations.Scout||PlayerTroopOrder(s,a)||PlayerEscortOrder(s,a)||PlayerOrbitalOrder(s,a)||PlayerRecoveryOrder(s,a)));}
 
         private static bool PlayerTroopOrder(GalaxyCampaignSave s,GalaxyOperation a)
         {return s.GroundRules&&a.PlayerCommissioned&&a.Kind==GalaxyOperations.Troops&&s.Factions[a.Owner].Player;}
@@ -409,6 +410,7 @@ namespace Conquest
                     if(ticks%5==(op.Id%5))ObserveOrbitalEscort(s,r,op,grid);
                     continue;
                 }
+                if(PlayerRecoveryOrder(s,op))continue;
                 ApplyCapture(s,op,r,grid,player);
                 bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op);
                 if(GalaxyOperations.Facility(op)&&(ticks+i)%5==0&&CheckFacilityCondition(op,r,grid))return;
@@ -518,7 +520,7 @@ namespace Conquest
         {
             var w=GalaxyCampaignRules.Find(s,op.World);var planet=runtime.Surface(op.World);
             var f=MyAPIGateway.Session.Factions.TryGetFactionById(s.Factions[op.Owner].NativeId);
-            bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op),commissionedOrbital=PlayerOrbitalOrder(s,op);
+            bool commissionedPatrol=PlayerTroopOrder(s,op),commissionedEscort=PlayerEscortOrder(s,op),commissionedOrbital=PlayerOrbitalOrder(s,op)||PlayerRecoveryOrder(s,op);
             if(w==null||planet==null||f==null||f.FounderId==0||
                 !f.IsEveryoneNpc()&&!GalaxyOperations.Facility(op)&&op.Kind!=GalaxyOperations.Scout&&!commissionedPatrol&&!commissionedEscort&&!commissionedOrbital)return;
             if(commissionedPatrol)
@@ -526,7 +528,7 @@ namespace Conquest
                 string blocked=PlayerTroopDeploymentBlocker(f.FactionId,UnitPrefab(op));
                 if(blocked!=null){notices[op.Id]=blocked;retry[op.Id]=ticks+120;return;}
             }
-            if(GalaxyAirPatrol.AirWing(op)&&(!w.AtmosphericWings||planet.Entity.GetAirDensity(planned)<.60))
+            if((GalaxyAirPatrol.AirWing(op)||GalaxyRecovery.Is(op))&&(!w.AtmosphericWings||planet.Entity.GetAirDensity(planned)<.60))
             {notices[op.Id]="Aircraft held: insufficient atmosphere";retry[op.Id]=ticks+120;return;}
             var r=Register(op,f.FactionId);
             bool fixedSite=GalaxyOperations.Facility(op),garrison=GalaxyOperations.FixedDetachment(op),
@@ -715,6 +717,8 @@ namespace Conquest
             Vector3D planned,Vector3D observer,int turn,double fraction,out MatrixD pose,out string detail)
         {
             pose=MatrixD.Identity;detail="Deployment waiting: no clear site";
+            if(GalaxyRecovery.Is(op))
+            {detail="Deployment waiting: no supported recovery tug apron";return TryEscortApron(w,planet,op,planned,out pose);}
             if(GalaxyOrbitalGuard.OrbitalCraft(op))
             {detail="Deployment waiting: no supported orbital ship apron";return TryOrbitalEscortApron(w,planet,op,out pose);}
             var d=Vector3D.Normalize(planned-w.Centre);

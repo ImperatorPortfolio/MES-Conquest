@@ -106,7 +106,7 @@ namespace Conquest
         {
             position=Vector3D.Zero;
             GalaxyPhysicalAssetRecord r;
-            if(!GalaxyOrbitalGuard.OrbitalCraft(op)||!byId.TryGetValue(op.Id,out r))return false;
+            if(!GalaxyOrbitalGuard.OrbitalCraft(op)&&!GalaxyRecovery.Is(op)||!byId.TryGetValue(op.Id,out r))return false;
             var grid=Grid(r);
             if(grid==null||grid.Closed||grid.MarkedForClose)return false;
             position=grid.GetPosition();return true;

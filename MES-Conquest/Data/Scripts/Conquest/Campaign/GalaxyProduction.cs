@@ -35,7 +35,7 @@ namespace Conquest
             new Recipe("INFIL","Mossveil signals detachment","CQ_InfiltrationTransport",GalaxyOperations.Troops,2,2,210000,true,InstallationKind.SpecialOperations),
             new Recipe("ATTACK","Sabre light attack craft","CQ_LightAttackCraft",GalaxyOperations.LightAttack,1,2,155000,true,InstallationKind.VehicleFactory,InstallationKind.Airfield),
             new Recipe("HEAVY","Mastodon assault craft","CQ_HeavyAssaultCraft",GalaxyOperations.HeavyAssault,3,3,290000,true,InstallationKind.VehicleFactory),
-            new Recipe("RECOVERY","Recovery craft","CQ_RecoveryCraft",0,1,2,130000,false,InstallationKind.VehicleFactory,InstallationKind.RepairYard,InstallationKind.LogisticsDepot),
+            new Recipe("RECOVERY","Mule recovery tug","CQ_RecoveryCraft",GalaxyOperations.RecoveryCraft,1,2,130000,true,InstallationKind.VehicleFactory,InstallationKind.RepairYard,InstallationKind.LogisticsDepot),
             new Recipe("INTERCEPTOR","Wasp interceptor","CQ_InterceptorDrone",GalaxyOperations.Interceptor,1,1,105000,true,InstallationKind.DroneFactory),
             new Recipe("ESCORT","Escort drone","CQ_EscortDrone",GalaxyOperations.Escort,2,2,125000,true,InstallationKind.DroneFactory),
             new Recipe("BOMBER","Hammer siege bomber","CQ_SiegeBomber",GalaxyOperations.SiegeBomber,3,3,260000,true,InstallationKind.VehicleFactory,InstallationKind.Airfield),
@@ -95,7 +95,7 @@ namespace Conquest
             if(recipe==null||recipe.Kind>=0||player&&!recipe.Player)return "This role has no supported deployable prefab or player orders yet.";
             var kind=site==null?InstallationKind.Headquarters:(InstallationKind)site.Kind;
             int level=site==null?1:GalaxyFacilityBalance.Level(site);
-            if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.SiegeBomber||recipe.Kind==GalaxyOperations.Interceptor)&&!w.AtmosphericWings)return "This airframe requires a surveyed dense atmosphere.";
+            if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.SiegeBomber||recipe.Kind==GalaxyOperations.RecoveryCraft||recipe.Kind==GalaxyOperations.Interceptor)&&!w.AtmosphericWings)return "This airframe requires a surveyed dense atmosphere.";
             if(!recipe.At(kind)||level<recipe.Level)return "That role is not unlocked at this facility.";
             if(!Supplied(s,w,owner,home)||site!=null&&(site.Owner!=owner||site.World!=w.Id||site.Home!=home||!Active(s,w,site)))
                 return "This production site must be operational and supplied.";

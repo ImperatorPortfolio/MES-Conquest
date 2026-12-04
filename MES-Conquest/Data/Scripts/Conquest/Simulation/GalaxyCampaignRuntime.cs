@@ -215,6 +215,7 @@ namespace Conquest
             if(cmd=="intercept"){InterceptChat(args);return;}
             if(cmd=="airpatrol"){AirPatrolChat(args);return;}
             if(cmd=="watchsector"){DetachmentChat(args);return;}
+            if(cmd=="recovery"){RecoveryChat(args);return;}
             if(cmd=="diplomacy"){DiplomacyOrders(args);return;}
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")
@@ -599,12 +600,12 @@ namespace Conquest
                 else say("Still checking for a viable site. No GPS has been placed yet.");
                 return false;
             }
-            if(GalaxyOrbitalGuard.OrbitalCraft(op))
+            if(GalaxyOrbitalGuard.OrbitalCraft(op)||GalaxyRecovery.Is(op))
             {
                 Vector3D actual;
                 if(op.Owner==ReconOwner()&&physicalAssets.TryOrbitalEscortPosition(op,out actual))
                     return mark(OperationName(op),OperationGpsKey(op.Id),actual);
-                say("Visit the yard to see the physical escort. No unverified GPS was placed.");return false;
+                say("Visit the facility to see the physical ship. No unverified GPS was placed.");return false;
             }
             if(GalaxyOperations.FixedDetachment(op))
             {
