@@ -89,7 +89,7 @@ namespace Conquest
                 GalaxyEscort.Is(op)&&escortContact.HasValue?escortContact.Value:
                 GalaxyAirPatrol.AirWing(op)&&op.ResponseDirection.LengthSquared()>.5?op.ResponseDirection:TerritorialControl.Centre(op.Returning?op.Home:op.Target);
             double distance=ForecastFrontier.Distance(up,toward,planet.Radius);
-            if(distance<(op.Kind==GalaxyOperations.Scout?15:120)&&!remote.IsAutoPilotEnabled)return op.Returning?"Over home site":GalaxyAirPatrol.Is(op)?"Providing air cover":GalaxyEscort.Is(op)?"On escort station":op.Kind==GalaxyOperations.Prospector?"Over survey site":"Over scout objective";
+            if(distance<(op.Kind==GalaxyOperations.Scout?15:120)&&!remote.IsAutoPilotEnabled)return op.Returning?"Over home site":GalaxyInterceptor.Is(op)?"On interceptor station":GalaxyAirPatrol.Is(op)?"Providing air cover":GalaxyEscort.Is(op)?"On escort station":op.Kind==GalaxyOperations.Prospector?"Over survey site":"Over scout objective";
             bool scout=op.Kind==GalaxyOperations.Scout;
             bool same=route.Target==op.Target&&route.Returning==op.Returning&&route.Depart==op.Depart&&
                 (!GalaxyEscort.Is(op)||Vector3D.DistanceSquared(route.Goal,toward)*planet.Radius*planet.Radius<160*160);
@@ -120,7 +120,7 @@ namespace Conquest
             double clearance=Clearance+(scout?route.Stalls*28:0);double radial=Math.Max(high+clearance,(here-planet.Centre).Length());
             remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
             remote.Direction=Base6Directions.Direction.Forward;
-            remote.SpeedLimit=16;remote.SetCollisionAvoidance(true);
+            remote.SpeedLimit=GalaxyAirPatrol.Heavy(op)?12:16;remote.SetCollisionAvoidance(true);
             remote.FlightMode=FlightMode.OneWay;
             if((here-planet.Centre).Length()<high+clearance*.8)
                 remote.AddWaypoint(planet.Centre+up*radial,"CQ climb");

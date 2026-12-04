@@ -44,7 +44,7 @@ namespace Conquest
             if(recipe.Kind==GalaxyOperations.OrbitalEscort&&!physicalAssets.ShipyardPowered(site.Id))
             {say("Power the live shipyard utility dock to commission an orbital ship. No credits charged.");return;}
             var planet=Surface(site.World);
-            if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack)&&(!world.AtmosphericWings||planet==null||planet.Entity.GetAirDensity(position)<.60))
+            if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.Interceptor)&&(!world.AtmosphericWings||planet==null||planet.Entity.GetAirDensity(position)<.60))
             {say("This airframe needs a dense atmosphere at its production site. No credits charged.");return;}
             var prefab=MyDefinitionManager.Static.GetPrefabDefinition(recipe.Prefab);
             if(prefab==null||prefab.CubeGrids==null||prefab.CubeGrids.Length!=1)

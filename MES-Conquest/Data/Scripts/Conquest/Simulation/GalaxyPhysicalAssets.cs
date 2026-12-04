@@ -64,6 +64,8 @@ namespace Conquest
             if(kind==GalaxyOperations.Escort)return "CQ_EscortDrone";
             if(kind==GalaxyOperations.LightAttack)return "CQ_LightAttackCraft";
             if(kind==GalaxyOperations.OrbitalEscort)return "CQ_OrbitalEscort";
+            if(kind==GalaxyOperations.Interceptor)return "CQ_InterceptorDrone";
+            if(kind==GalaxyOperations.HeavyAssault)return "CQ_HeavyAssaultCraft";
             return AssetCatalogue.PrefabAt((InstallationKind)kind,1);
         }
 

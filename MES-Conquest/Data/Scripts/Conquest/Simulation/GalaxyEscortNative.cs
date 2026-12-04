@@ -15,8 +15,8 @@ namespace Conquest
                 op.MobileHome.LengthSquared()>.5?op.MobileHome:TerritorialControl.Centre(op.Home);
             int sector=op.Target>=0?TerritorialControl.Region(root):op.Home;
             var east=SurfaceSiteSurvey.Forward(root);var north=Vector3D.Cross(root,east);
-            bool attack=GalaxyAirPatrol.Is(op);
-            double footX=attack?2:1.5;
+            bool attack=GalaxyAirPatrol.Is(op),intercept=GalaxyInterceptor.Is(op),heavy=GalaxyAirPatrol.Heavy(op);
+            double footX=heavy?3.25:attack?2:1.5,footZ=heavy?1.75:intercept ? .75 : 1.25;
             int inspected=0;
             for(int i=0;i<24&&inspected<3;i++)
             {
@@ -25,7 +25,7 @@ namespace Conquest
                 var up=Vector3D.Normalize(root+(east*Math.Cos(angle)+north*Math.Sin(angle))*(32+24*(n/12))/w.Radius);
                 if(TerritorialControl.Region(up)!=sector)continue;
                 Vector3D ground;
-                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,3.8,attack?4.7:3.8,out ground))continue;
+                if(!SurfaceSiteSurvey.Fit(up,w.Radius,planet.Surface,heavy?4.3:3.8,heavy?5.2:attack?4.7:3.8,out ground))continue;
                 ground=planet.ProjectSurface(ground);
                 if(planet.Entity.GetAirDensity(ground)<.60||Blocked(ground+up*2,10))continue;
                 inspected++;
@@ -33,18 +33,18 @@ namespace Conquest
                 double low=double.MaxValue,high=double.MinValue;bool clear=true;
                 for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)
                 {
-                    var terrain=Voxel(planet,ground+pose.Right*(x*footX)-pose.Forward*(z*1.25),up);
+                    var terrain=Voxel(planet,ground+pose.Right*(x*footX)-pose.Forward*(z*footZ),up);
                     if(!terrain.HasValue){clear=false;continue;}
                     double h=Vector3D.Dot(terrain.Value-ground,up);low=Math.Min(low,h);high=Math.Max(high,h);
                 }
                 if(!clear||high-low>.38||Math.Abs(high)>4.5)continue;
                 for(int x=-3;x<=3&&clear;x+=3)for(int z=-3;z<=3;z+=3)
                 {
-                    var terrain=Voxel(planet,ground+pose.Right*x-pose.Forward*(attack?z*1.4:z),up);
+                    var terrain=Voxel(planet,ground+pose.Right*(heavy?x*1.25:x)-pose.Forward*(heavy?z*1.6:attack?z*1.4:z),up);
                     if(!terrain.HasValue||Vector3D.Dot(terrain.Value-ground,up)>high+.25){clear=false;break;}
                 }
                 if(!clear)continue;
-                pose.Translation=ground+up*(2.40+high);return true;
+                pose.Translation=ground+up*((heavy?3.40:2.40)+high);return true;
             }
             return false;
         }
