@@ -298,6 +298,8 @@ namespace Conquest
                         catch(Exception e){streamingFailed=true;log("GALAXY SITE STREAM FAILED "+e);say("Conquest site streaming stopped; see game log.");}
                         if(!physicalAssetsFailed)try{physicalAssets.Tick(State,view,player,elapsedClockTicks/(double)AutoPeriod);if(frame%300==0)SyncFixedSiteGps();}
                         catch(Exception e){physicalAssetsFailed=true;log("GALAXY ASSET STREAM FAILED "+e);say("Conquest field asset streaming stopped; see game log.");}
+                        if(!npcCarrierFailed)try{physicalAssets.TickNpcCarriers(State,view,player,elapsedClockTicks/(double)AutoPeriod);}
+                        catch(Exception e){npcCarrierFailed=true;log("GALAXY NPC CARRIER STREAM FAILED "+e);}
                     }
                     // Construction and power are live events, not campaign turns.
                     if(draft==null&&State!=null&&frame%60==0)cores.Scan(State,player,identity);
@@ -529,7 +531,7 @@ namespace Conquest
         {
             if(failed||State==null||draft!=null||State.Winner>=0)return;
             SynchronizePlayerRelations();
-            var next=GalaxyCampaignRules.Advance(State,HoldsObjective,(world,cell,slot)=>streamer.Near(world,cell),physicalAssets.IsMaterialized,log);
+            var next=GalaxyCampaignRules.Advance(State,HoldsObjective,(world,cell,slot)=>streamer.Near(world,cell),physicalAssets.IsMaterialized,log,physicalAssets.NpcVoyageObserved);
             GalaxyCampaignRules.Validate(next);
             foreach(var w in next.Worlds)
             {
@@ -614,9 +616,11 @@ namespace Conquest
                     return mark(OperationName(op),OperationGpsKey(op.Id),confirmed);
                 say("This detachment has no confirmed site yet. Visit its sector to deploy it.");return false;
             }
+            Vector3D live;
+            if(physicalAssets.TryLiveOperationPosition(op.Id,out live))
+                return mark(OperationName(op),OperationGpsKey(op.Id),live);
             var position=surface.ProjectSurface(world.Centre+PhysicalDirection(op,world,State.Turn)*world.Radius);
-            return mark(State.Factions[op.Owner].Tag+" "+GalaxyOperations.Name(op)+" #"+op.Id,
-                "Conquest operation "+State.Seed+"/"+op.Id,position);
+            return mark(OperationName(op)+" / estimated contact",OperationGpsKey(op.Id),position);
         }
 
         private string OperationName(GalaxyOperation op)
@@ -628,6 +632,19 @@ namespace Conquest
         internal bool WantsUserSiteGps(long id){return fixedSiteGps.Contains(id);}
         internal bool WantsFixedSiteSurvey(long id)
         {return fixedSiteGps.Contains(id)||GalaxyExpeditions.AwaitingFoundation(State,id);}
+
+        private bool npcCarrierFailed;
+        internal bool TryNpcVoyagePosition(long voyage,out Vector3D point)
+        {return physicalAssets.TryNpcVoyagePosition(voyage,out point);}
+
+        internal void RecordNpcCruiseLoss(long voyage)
+        {
+            if(State==null||draft!=null)return;
+            var copy=GalaxyCampaignRules.Copy(State);
+            if(!GalaxyExpeditions.RecordNpcCruiseLoss(copy,voyage))return;
+            CommitRecon(copy);
+            log("GALAXY EXPEDITION "+voyage+" lost its materialized NPC carrier");
+        }
 
         internal bool ConfirmNpcLanding(long operation,Vector3D point)
         {
@@ -650,9 +667,22 @@ namespace Conquest
                 long id;
                 if(gps.Description==null||!gps.Description.StartsWith(prefix,StringComparison.Ordinal)||
                     !long.TryParse(gps.Description.Substring(prefix.Length),out id))continue;
-                var op=State.Operations.Find(x=>x.Id==id&&GalaxyOperations.Facility(x));
+                var op=State.Operations.Find(x=>x.Id==id);
                 if(op==null)continue;
+                if(GalaxyExpeditions.HoldsCargo(State,id))
+                {
+                    if(op.Owner==ReconOwner())session.GPS.RemoveGps(session.Player.IdentityId,gps.Hash);
+                    continue;
+                }
                 Vector3D confirmed;
+                if(!GalaxyOperations.Facility(op))
+                {
+                    if((op.Owner==ReconOwner()||op.Kind!=GalaxyOperations.Scout||CanSeeScout(op))&&
+                        physicalAssets.TryLiveOperationPosition(id,out confirmed)&&
+                        (Vector3D.DistanceSquared(gps.Coords,confirmed)>.01||gps.Name!=OperationName(op)))
+                        refreshMarker(OperationName(op),OperationGpsKey(id),confirmed);
+                    continue;
+                }
                 if(physicalAssets.TryFixedPosition(id,out confirmed))
                 {
                     if(Vector3D.DistanceSquared(gps.Coords,confirmed)>.01)

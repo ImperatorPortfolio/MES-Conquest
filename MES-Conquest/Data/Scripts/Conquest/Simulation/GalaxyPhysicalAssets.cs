@@ -149,6 +149,16 @@ namespace Conquest
             position=grid!=null?grid.GetPosition():r.Position;return true;
         }
 
+        internal bool TryLiveOperationPosition(long id,out Vector3D position)
+        {
+            position=Vector3D.Zero;
+            GalaxyPhysicalAssetRecord record;
+            if(!byId.TryGetValue(id,out record))return false;
+            var grid=Grid(record);
+            if(grid==null||grid.Closed||grid.MarkedForClose)return false;
+            position=grid.GetPosition();return true;
+        }
+
         internal bool IsMaterialized(long id)
         {
             GalaxyPhysicalAssetRecord r;return byId.TryGetValue(id,out r)&&r.Grid!=0&&Grid(r)!=null;
@@ -707,7 +717,8 @@ namespace Conquest
                     if(existing!=r&&existing.Surveyed&&Vector3D.DistanceSquared(existing.Position,frame.Translation)<gap*gap){conflict=true;break;}
                 if(conflict)continue;
                 voxelChecks++;
-                if(!SurfaceSiteSurvey.ClearFootprint(ground,frame.Up,frame.Forward,x,z,(a,b)=>Voxel(planet,a,b)))continue;
+                if(!SurfaceSiteSurvey.ClearFootprint(ground,frame.Up,frame.Forward,x,z,(a,b)=>Voxel(planet,a,b))||
+                    !SurfaceSiteSurvey.FitAuthoredFoundation(ground,prefab,ref frame,(a,b)=>Voxel(planet,a,b)))continue;
                 pose=frame;return true;
             }
             return false;

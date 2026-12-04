@@ -283,7 +283,7 @@ namespace Conquest
 
         // Opening expansion only: land and economics are global, but sieges,
         // orbital movement and faction elimination belong to the next stages.
-        internal static GalaxyCampaignSave Advance(GalaxyCampaignSave before,Func<long,int,int,bool> physical=null,Func<long,int,int,bool> localSite=null,Func<long,bool> liveScout=null,Action<string> audit=null)
+        internal static GalaxyCampaignSave Advance(GalaxyCampaignSave before,Func<long,int,int,bool> physical=null,Func<long,int,int,bool> localSite=null,Func<long,bool> liveScout=null,Action<string> audit=null,Func<long,bool> localVoyage=null)
         {
             var next=Copy(before);if(next.Winner>=0)return next;
             next.Turn=checked(before.Turn+1);
@@ -320,7 +320,7 @@ namespace Conquest
                 if(next.GroundRules)GalaxyGroundControl.BuildOutpost(next,target,best,slot);
                 else {target.Control[best]=slot;f.Credits-=20000;}
             }
-            if(next.PlayEnabled){GalaxyFronts.Advance(next,physical,localSite,audit);GalaxyOperations.Advance(next,liveScout,audit);GalaxyExpeditions.Advance(next,audit);}
+            if(next.PlayEnabled){GalaxyFronts.Advance(next,physical,localSite,audit);GalaxyOperations.Advance(next,liveScout,audit);GalaxyExpeditions.Advance(next,audit,localVoyage);}
             if(next.SpawnPolicyMigrated)GalaxyProcurement.Authorize(next,false);
             if(next.GroundRules)GalaxyGroundControl.Reconcile(next);
             next.Space=GalaxySpaceControl.Update(next,true);

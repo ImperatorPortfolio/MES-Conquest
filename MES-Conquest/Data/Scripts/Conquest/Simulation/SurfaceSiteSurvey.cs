@@ -68,7 +68,38 @@ namespace Conquest
             return MatrixD.CreateWorld(surface+up*offset,Forward(up),up);
         }
 
-        // Real voxel geometry can veto a location. It never sets the grid height.
+        // Pads on custom platforms have purpose-authored contact geometry.
+        // Do not infer this plane from unrelated low blocks, stairs or thrusters.
+        internal static bool FitAuthoredFoundation(Vector3D ground,string prefab,ref MatrixD frame,
+            Func<Vector3D,Vector3D,Vector3D?> voxel)
+        {
+            double x,nose,tail,depth,embed;
+            switch(prefab)
+            {
+                case "CQ_VehicleFactory":x=11.25;nose=-11.25;tail=8.75;depth=3.75;embed=.25;break;
+                case "CQ_DroneFactory":x=8.75;nose=-6.25;tail=6.25;depth=6.25;embed=6.25;break;
+                case "CQ_SpecialOperationsWing":x=5;nose=-5;tail=5;depth=1.25;embed=.25;break;
+                case "CQ_OrbitalLaunchComplex":x=7.5;nose=-5;tail=5;depth=1.25;embed=.25;break;
+                case "CQ_SurfaceShipyard":x=7.5;nose=-7.5;tail=7.5;depth=1.25;embed=.25;break;
+                default:return true;
+            }
+            double low=double.MaxValue,high=double.MinValue;
+            for(int side=-1;side<=1;side+=2)
+            for(int row=0;row<2;row++)
+            {
+                var point=ground+frame.Right*(side*x)-frame.Forward*(row==0?nose:tail);
+                var actual=voxel(point,frame.Up);
+                if(!actual.HasValue)return false;
+                double h=Vector3D.Dot(actual.Value-ground,frame.Up);
+                if(double.IsNaN(h)||double.IsInfinity(h)||Math.Abs(h)>3)return false;
+                low=Math.Min(low,h);high=Math.Max(high,h);
+            }
+            if(high-low>1.8)return false;
+            frame.Translation=ground+frame.Up*(depth+low-embed);
+            return true;
+        }
+
+        // Real voxel geometry can veto a location for ordinary prefabs.
         public static bool ClearFootprint(Vector3D surface,Vector3D up,Vector3D forward,double halfX,double halfZ,
             Func<Vector3D,Vector3D,Vector3D?> voxel)
         {

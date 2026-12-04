@@ -44,6 +44,14 @@ namespace Conquest
         private static bool Carried(GalaxyExpedition route)
         {return JourneyStarted(route)||route.Stage==Ready&&route.Cargo!=null&&route.Cargo.Count>0;}
         internal static bool Open(GalaxyExpedition route){return route.Stage<Finished;}
+        internal static bool NpcCruising(GalaxyExpedition route)
+        {return route!=null&&route.NpcManaged&&route.Stage==InFlight;}
+        internal static bool RecordNpcCruiseLoss(GalaxyCampaignSave s,long id)
+        {
+            var route=s.Expeditions.Find(x=>x.Id==id&&NpcCruising(x));
+            if(route==null)return false;
+            route.ColonyKit=false;route.Stage=Lost;route.Finished=s.Turn;return true;
+        }
         internal static int QueuedAt(GalaxyCampaignSave s,long site)
         {
             int count=0;
@@ -227,7 +235,7 @@ namespace Conquest
             return true;
         }
 
-        private static bool AdvanceNpc(GalaxyCampaignSave s,GalaxyExpedition r)
+        private static bool AdvanceNpc(GalaxyCampaignSave s,GalaxyExpedition r,Func<long,bool> localVoyage)
         {
             if(!r.NpcManaged||r.Stage==Building||r.Stage>=Finished)return false;
             if(s.Factions[r.Owner].Defeated)
@@ -243,6 +251,12 @@ namespace Conquest
                 r.Eta=s.Turn+Math.Max(1,(int)Math.Min(72,Math.Ceiling(
                     Math.Max(0,Vector3D.Distance(origin.Centre,target.Centre)-origin.Radius-target.Radius)/StrategicTravelPerRound)));
                 r.Stage=InFlight;return true;
+            }
+            if(r.Stage==InFlight&&localVoyage!=null&&localVoyage(r.Id))
+            {
+                // A visible native hull must not skip the remaining voyage
+                // merely because the distant campaign clock crossed its ETA.
+                r.Eta=Math.Max(r.Eta+1,s.Turn+1);return true;
             }
             if(r.Stage==InFlight&&s.Turn<r.Eta)return true;
             var w=GalaxyCampaignRules.Find(s,r.Destination);
@@ -265,13 +279,13 @@ namespace Conquest
             return true;
         }
 
-        internal static void Advance(GalaxyCampaignSave s,Action<string> audit=null)
+        internal static void Advance(GalaxyCampaignSave s,Action<string> audit=null,Func<long,bool> localVoyage=null)
         {
             if(s.Expeditions==null)return;
             var lines=new Dictionary<long,int>();
             foreach(var r in s.Expeditions)
             {
-                if(AdvanceNpc(s,r))continue;
+                if(AdvanceNpc(s,r,localVoyage))continue;
                 if(r.Stage==InFlight&&s.Turn>=r.Eta){r.Stage=Approach;continue;}
                 if(r.Stage!=Building&&r.Stage!=Assembled&&r.Stage!=Ready)continue;
                 var port=Port(s,r);

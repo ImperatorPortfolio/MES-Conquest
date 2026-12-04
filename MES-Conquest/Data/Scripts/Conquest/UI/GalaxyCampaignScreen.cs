@@ -348,7 +348,7 @@ namespace Conquest
         private bool ExpeditionVisible(GalaxyCampaignSave s,GalaxyExpedition r)
         {
             int own=runtime.ReconOwner();
-            return runtime.CanAdmin||own>=0&&(r.Owner==own||s.Diplomacy[own*s.Factions.Count+r.Owner]>0);
+            return GalaxyExpeditions.Open(r)&&(runtime.CanAdmin||own>=0&&(r.Owner==own||s.Diplomacy[own*s.Factions.Count+r.Owner]>0));
         }
 
         private void DrawOrbitalGuards(GalaxyCampaignSave s)
@@ -373,7 +373,7 @@ namespace Conquest
             foreach(var route in s.Expeditions)
             {
                 Vector3D point;
-                if(!ExpeditionVisible(s,route)||!GalaxyExpeditions.Track(s,route,runtime.ExpeditionRoundFraction,out point))continue;
+                if(!ExpeditionVisible(s,route)||!runtime.TryNpcVoyagePosition(route.Id,out point)&&!GalaxyExpeditions.Track(s,route,runtime.ExpeditionRoundFraction,out point))continue;
                 var pixel=camera.Project(new Vector2D(point.X,point.Z),CentreOf(chart));
                 if(pixel.X<chart.Left||pixel.X>=chart.Right||pixel.Y<chart.Top||pixel.Y>=chart.Bottom)continue;
                 Color ink=Tint(route.Owner);
@@ -542,7 +542,7 @@ namespace Conquest
                 foreach(var route in state.Expeditions)
                 {
                     Vector3D track;
-                    if(!ExpeditionVisible(state,route)||!GalaxyExpeditions.Track(state,route,runtime.ExpeditionRoundFraction,out track))continue;
+                    if(!ExpeditionVisible(state,route)||!runtime.TryNpcVoyagePosition(route.Id,out track)&&!GalaxyExpeditions.Track(state,route,runtime.ExpeditionRoundFraction,out track))continue;
                     var contact=camera.Project(new Vector2D(track.X,track.Z),CentreOf(AtlasChart.Pixels));
                     if(Vector2.DistanceSquared(pixel,contact)>100)continue;
                     var target=GalaxyCampaignRules.Find(state,route.Destination);
