@@ -84,6 +84,15 @@ namespace Conquest
             if(route==null)return false;
             route.ColonyKit=false;route.Stage=Lost;route.Finished=s.Turn;return true;
         }
+        internal static string RecoverGridCargo(GalaxyCampaignSave s,int owner,long id,Func<long,long,bool> recovered)
+        {
+            var route=s.Expeditions.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GridCarrier&&Open(x)&&x.Cargo.Count==1);
+            if(route==null)return "No active grid voyage with embarked cargo belongs to you.";
+            if(!Owner(s,owner)||recovered==null||!recovered(route.Carrier,route.Cargo[0]))
+                return "Return the original grid to its supplied origin sector and release it close to the carrier.";
+            route.Stage=Lost;route.Finished=s.Turn;route.Cargo.Clear();
+            return null;
+        }
         internal static bool HoldsCargo(GalaxyCampaignSave s,long id)
         {return s.Expeditions!=null&&s.Expeditions.Exists(r=>Carried(r)&&r.Cargo.Contains(id));}
         internal static string Status(GalaxyExpedition route)

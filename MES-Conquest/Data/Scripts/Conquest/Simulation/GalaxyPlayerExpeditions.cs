@@ -9,6 +9,12 @@ namespace Conquest
         private static string VoyageClass(int kind)
         {return kind==GalaxyExpeditions.Lander?"Colony lander":kind==GalaxyExpeditions.Dropship?"Troop dropship":"Grid carrier";}
 
+        internal void CommissionVoyageFromMap(long id)
+        {VoyageChat(new[]{"/cq","voyage","commission",id.ToString()});}
+
+        internal void VoyageWaypoint(long id)
+        {VoyageChat(new[]{"/cq","voyage","gps",id.ToString()});}
+
         private void VoyageChat(string[] args)
         {
             int owner=ReconOwner();
@@ -33,11 +39,26 @@ namespace Conquest
             }
             long id;
             if(args.Length<4||args.Length>5||!long.TryParse(args[3],out id)||args.Length==5&&action!="depart"&&action!="board")
-            {say("/cq voyage list | commission ID | board ID SQUAD-ID | depart ID | land ID | complete ID | abandon ID");return;}
+            {say("/cq voyage list | commission ID | board ID SQUAD-ID | depart ID | land ID | complete ID | gps ID | recover ID | abandon ID");return;}
             var copy=GalaxyCampaignRules.Copy(State);
             var order=copy.Expeditions.Find(x=>x.Id==id&&x.Owner==owner&&(x.Kind==GalaxyExpeditions.Lander||x.Kind==GalaxyExpeditions.GridCarrier||x.Kind==GalaxyExpeditions.Dropship));
             if(order==null){say("No supported voyage with that ID belongs to your faction.");return;}
             bool colony=order.Kind==GalaxyExpeditions.Lander,troops=order.Kind==GalaxyExpeditions.Dropship;
+            if(action=="gps")
+            {
+                IMyCubeGrid grid;
+                bool found=colony?physicalAssets.ColonyCarrier(order.Carrier,order,out grid):
+                    physicalAssets.TryCargoCarrier(order.Carrier,order,out grid);
+                if(!found){say("No confirmed native ship location for this voyage.");return;}
+                mark("CQ "+VoyageClass(order.Kind)+" #"+id,"Conquest voyage "+State.Seed+"/"+id,grid.GetPosition());return;
+            }
+            if(action=="recover")
+            {
+                string failure=GalaxyExpeditions.RecoverGridCargo(copy,owner,id,(carrier,cargo)=>
+                    physicalAssets.GridCargoRecovered(copy,order,carrier,cargo));
+                if(failure!=null){say(failure);return;}
+                CommitRecon(copy);say("The original grid is back at its home sector. Voyage closed without a refund.");return;
+            }
             if(action=="abandon")
             {
                 if(!GalaxyExpeditions.AbandonBeforeCargo(copy,owner,id)){say("No active voyage without embarked cargo to abandon.");return;}
@@ -140,7 +161,7 @@ namespace Conquest
                     troops?"Squad delivered. The same squad is now posted to the destination sector.":
                     "Grid delivered. The same unit is now posted to the destination sector.");return;
             }
-            say("/cq voyage list | commission ID | board ID SQUAD-ID | depart ID | land ID | complete ID | abandon ID");
+            say("/cq voyage list | commission ID | board ID SQUAD-ID | depart ID | land ID | complete ID | gps ID | recover ID | abandon ID");
         }
 
         internal bool CanPlanVoyage(int kind)

@@ -109,6 +109,15 @@ namespace Conquest
         {
             string cmd=args.Length>1?args[1].ToLowerInvariant():"map";
             if(cmd=="map"||cmd=="live"||cmd=="system"){RequestMap();return;}
+            if(cmd=="help")
+            {
+                say("Map: /cq | /cq me | /cq sector | /cq walls | /cq border");
+                say("Sites: /cq build TYPE | /cq upgrade SITE-ID | /cq recruit SITE-ID [ROLE] | /cq field SITE-ID");
+                say("Orders: /cq scout | /cq escort ESCORT-ID SCOUT-ID | /cq intercept DRONE-ID SECTOR");
+                say("Support: /cq airpatrol AIRCRAFT-ID SECTOR | /cq watchsector TEAM-ID SECTOR | /cq recovery MULE-ID");
+                say("Space: Pick a ship at a launch complex or use /cq voyage list. Diplomacy: /cq diplomacy TAG | /cq ceasefire TAG status.");
+                return;
+            }
             if(cmd=="status"||cmd=="diag")
             {
                 var s=State;
@@ -217,6 +226,7 @@ namespace Conquest
             if(cmd=="watchsector"){DetachmentChat(args);return;}
             if(cmd=="recovery"){RecoveryChat(args);return;}
             if(cmd=="diplomacy"){DiplomacyOrders(args);return;}
+            if(cmd=="ceasefire"){CeasefireOrders(args);return;}
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")
             {

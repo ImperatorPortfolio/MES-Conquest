@@ -20,6 +20,7 @@ namespace Conquest
         public List<GalaxyMarket> Markets=new List<GalaxyMarket>();
         public List<GalaxyAnchor> Anchors=new List<GalaxyAnchor>();
         public List<GalaxySiege> Sieges=new List<GalaxySiege>();
+        public List<GalaxyArmisticeTerms> Armistices=new List<GalaxyArmisticeTerms>();
         public bool RegionalOpeningPlanned,OpeningRivalriesPlanned;
         public long Seed,OpeningPlayerIdentity;
         public bool AutoAdvance=true;
@@ -213,6 +214,7 @@ namespace Conquest
                     throw new InvalidOperationException("Invalid scout observation.");
             GalaxyOperations.Validate(s);
             GalaxyExpeditions.Validate(s);
+            GalaxyArmistice.Validate(s);
             if(s.GroundRules)foreach(var w in s.Worlds)
             {
                 if(w.Influence==null||w.Influence.Length!=w.Control.Length)throw new InvalidOperationException("Missing influence layer.");
@@ -270,6 +272,7 @@ namespace Conquest
             foreach(var h in before.Sites)next.Sites.Add(before.PlayEnabled?h.Copy():h);
             foreach(var a in before.Anchors)next.Anchors.Add(a.Copy());
             foreach(var z in before.Sieges)next.Sieges.Add(z.Copy());
+            if(before.Armistices!=null)foreach(var x in before.Armistices)next.Armistices.Add(x.Copy());
             foreach(var a in before.Operations)next.Operations.Add(a.Copy());
             GalaxyExpeditions.Copy(before,next);
             if(before.Recon!=null)foreach(var a in before.Recon)next.Recon.Add(a.Copy());
@@ -287,6 +290,7 @@ namespace Conquest
         {
             var next=Copy(before);if(next.Winner>=0)return next;
             next.Turn=checked(before.Turn+1);
+            GalaxyArmistice.Advance(next);
             if(next.PlayEnabled)
             {
                 if(next.GroundRules&&!next.NpcExpeditionsEnabled)GalaxyGroundControl.Landings(next);

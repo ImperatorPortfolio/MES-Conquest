@@ -422,6 +422,9 @@ namespace Conquest
         }
 
         private static ConquestRect ProductionRow(int index){return new ConquestRect(.649f,.310f+index*.047f,.276f,.040f);}
+        private static ConquestRect VoyageRow(int index){return new ConquestRect(.649f,.558f+index*.044f,.274f,.037f);}
+        private static bool CommissionableVoyage(GalaxyExpedition route)
+        {return GalaxyExpeditions.AwaitingCommission(route)||GalaxyExpeditions.AwaitingCargoCommission(route);}
         private bool ProductionInput(Vector2 cursor)
         {
             var site=SelectedProducer(runtime.State);
@@ -441,6 +444,20 @@ namespace Conquest
                     }
                     runtime.RecruitAt(site.Id,choice.Code);return true;
                 }
+            int row=0;
+            foreach(var job in runtime.State.Operations)
+                if(GalaxyProduction.Pending(job)&&job.ProductionSite==site.Id&&job.Owner==site.Owner&&++row>=3)break;
+            foreach(var route in runtime.State.Expeditions)
+            {
+                if(row>=3)break;
+                if(route.LaunchSite!=site.Id||route.Owner!=site.Owner||!GalaxyExpeditions.Open(route))continue;
+                if(VoyageRow(row++).Contains(cursor))
+                {
+                    if(CommissionableVoyage(route))runtime.CommissionVoyageFromMap(route.Id);
+                    else if(route.Carrier!=0)runtime.VoyageWaypoint(route.Id);
+                    return true;
+                }
+            }
             return true;
         }
 
@@ -474,15 +491,17 @@ namespace Conquest
                 if(!GalaxyProduction.Pending(job)||job.ProductionSite!=site.Id||job.Owner!=site.Owner)continue;
                 if(row>=3)break;
                 canvas.Text("#"+job.Id+" "+GalaxyOperations.Name(job)+"  /  "+job.ProductionWork+"h work",
-                    .649f,.558f+row*.026f,.275f,.49f,Muted);
+                    .649f,.558f+row*.044f,.275f,.49f,Muted);
                 row++;
             }
             foreach(var route in state.Expeditions)
             {
                 if(row>=3)break;
                 if(route.LaunchSite!=site.Id||route.Owner!=site.Owner||!GalaxyExpeditions.Open(route))continue;
-                canvas.Text("Voyage #"+route.Id+"  /  "+GalaxyExpeditions.Status(route),
-                    .649f,.558f+row*.026f,.275f,.49f,Muted);
+                bool commission=CommissionableVoyage(route);
+                canvas.Button(VoyageRow(row),commission?"Commission voyage #"+route.Id:
+                    "Voyage #"+route.Id+" / "+(route.Carrier!=0?"Ship GPS":GalaxyExpeditions.Status(route)),
+                    false,commission||route.Carrier!=0);
                 row++;
             }
         }

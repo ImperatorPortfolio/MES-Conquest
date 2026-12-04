@@ -297,6 +297,7 @@ namespace Conquest
                     int d=w.Control[i];
                     if(d<0||d==a||s.Factions[d].Defeated)continue;
                     int relation=s.Diplomacy[a*n+d];
+                    if(relation>=0&&GalaxyArmistice.Active(s,a,d))continue;
                     if(relation>0||relation==0&&(s.Turn<=28||s.Factions[d].Player))continue;
                     int neighbours=0;
                     foreach(int edge in GalaxyCampaignRules.Neighbours(i))if(edge>=0&&w.Control[edge]==a)neighbours++;
