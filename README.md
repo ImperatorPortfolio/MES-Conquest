@@ -1,4 +1,27 @@
-# MES: Conquest — Starter campaign (Stage 01)
+# MES: Conquest
+
+A living system campaign. The game loads directly into the campaign; there is no faction setup screen or Start button. Use `/cq` for the map and `/cq help` for the current commands.
+
+## Current campaign controls
+
+| To do this | Use this |
+|---|---|
+| Find your sector or border | `/cq me`, `/cq sector`, `/cq walls`, `/cq border` |
+| Build, upgrade, or recruit | `/cq build TYPE`, `/cq upgrade SITE-ID`, or click your facility's map marker and select a role |
+| Inspect or cancel recruitment | `/cq recruit SITE-ID`; founders can use `/cq recruit cancel JOB-ID` to refund part of the unfinished work |
+| Locate an operation | Click its map marker. Fixed-site GPS waits for verified placement; a non-live mobile marker is labelled as an estimate. |
+| Improve goodwill or propose peace | `/cq diplomacy TAG` or `/cq ceasefire TAG status`; campaign armistice requires confirmed native peace |
+| Establish an offworld foothold | A supplied ground HQ supports a powered launch complex. Choose a lander in its build queue, select a planet and sector, then commission, fly, land and establish a powered Core. |
+
+The Barracks trains line patrols, garrisons, engineers and heavy infantry. Vehicle and drone factories, Special Operations Wings, shipyards and launch complexes each have their own roster and slots. Jobs use the faction treasury and pause when their site has no native power or loses supply.
+
+The Kestrel lander carries the founding kit, the Jackal dropship carries an existing line squad, and the Atlas carries an existing docked grid. These are separate player-flown native prefabs; a voyage does not generate duplicate passengers or payload grids. `/cq voyage list` shows their state.
+
+NPC factions choose funded expeditions dynamically. Their paid ships can be encountered in open space and ownership waits for real ground-outpost placement. Experimental native NPC takeoff is admin-only and off by default; autonomous orbit insertion and landing are not enabled. Existing saved installations keep their native snapshots. New ore surveys remain gated rather than claiming unverified deposits.
+
+## Historical implementation notes
+
+### Starter campaign (Stage 01)
 Fresh offline Star System worlds use the new V2 starter campaign: up to 12 native territorial NPC factions, one provisional Level I native HQ per faction and a 5 km surface-radius claim after physical commissioning. Enable Economy in world settings; MES/AiEnabled are optional and not yet integrated. Ctrl+Shift+Q opens the single planetary conquest map, system scope and Controls. Faction roster is paged; select a holding or faction row for native identity, relation, HQ status, area and GPS. Unclaimed terrain has no political fill. Pending HQs are marked but grant no control. Faction registration and HQ commissioning continue as the world runs; new registrants may fill remaining slots. /cq diag (admin) logs the native roster and commissioning status. Existing V1 saves retain the original campaign and capture systems. For V2, economy, expansion, new fort polygons, capture and victory are not active yet. See Documentation/FrontierFoundation.md for the current design and acceptance. Game runtime validation remains required.
 
 ## Administrator simulation
