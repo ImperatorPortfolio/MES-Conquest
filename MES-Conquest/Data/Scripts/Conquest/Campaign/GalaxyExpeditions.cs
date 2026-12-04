@@ -37,13 +37,19 @@ namespace Conquest
                 default:return null;
             }
         }
-        private static long Cost(int kind)
+        internal static long Cost(int kind)
         {return kind==Lander?260000+ColonyKitCost:kind==Dropship?180000:330000;}
         private static bool JourneyStarted(GalaxyExpedition route)
         {return route.Stage==InFlight||route.Stage==Approach||route.Stage==Landed;}
         private static bool Carried(GalaxyExpedition route)
         {return JourneyStarted(route)||route.Stage==Ready&&route.Cargo!=null&&route.Cargo.Count>0;}
         internal static bool Open(GalaxyExpedition route){return route.Stage<Finished;}
+        internal static int QueuedAt(GalaxyCampaignSave s,long site)
+        {
+            int count=0;
+            foreach(var route in s.Expeditions)if(route.LaunchSite==site&&route.Stage<InFlight)count++;
+            return count;
+        }
         internal static bool Track(GalaxyCampaignSave s,GalaxyExpedition route,double fraction,out Vector3D position)
         {
             position=Vector3D.Zero;

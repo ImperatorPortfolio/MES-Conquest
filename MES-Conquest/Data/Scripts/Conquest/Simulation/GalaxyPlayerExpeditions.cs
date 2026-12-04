@@ -143,40 +143,52 @@ namespace Conquest
             say("/cq voyage list | commission ID | board ID SQUAD-ID | depart ID | land ID | complete ID | abandon ID");
         }
 
-        private void OrderPlayerVoyage(string[] args,int owner)
+        internal bool CanPlanVoyage(int kind)
+        {return kind==GalaxyExpeditions.Lander?GalaxyPhysicalAssets.ColonyLanderAvailable():GalaxyPhysicalAssets.CargoCarrierAvailable(kind);}
+
+        internal bool OrderVoyageFromMap(long launch,int kind,long world,int cell)
+        {
+            int owner=ReconOwner();
+            if(!ReconCanOrder(owner)){say("Expeditions require your active player faction and the campaign host.");return false;}
+            string role=kind==GalaxyExpeditions.Lander?"LANDER":kind==GalaxyExpeditions.Dropship?"DROPSHIP":"CARRIER";
+            return OrderPlayerVoyage(new[]{"/cq","voyage","order",launch.ToString(),role,world.ToString(),(cell+1).ToString()},owner);
+        }
+
+        private bool OrderPlayerVoyage(string[] args,int owner)
         {
             long siteId;int sector;
             if(args.Length<6||!long.TryParse(args[3],out siteId)||
                 !int.TryParse(args[args.Length-1],out sector)||sector<1||sector>TerritorialControl.Count)
-            {say("Use /cq voyage order LAUNCH-SITE-ID [LANDER|DROPSHIP|CARRIER] PLANET SECTOR.");return;}
+            {say("Use /cq voyage order LAUNCH-SITE-ID [LANDER|DROPSHIP|CARRIER] PLANET SECTOR.");return false;}
             if(GalaxyExpeditions.PlayerVoyageActive(State,owner))
-            {say("Complete your current expedition before ordering another.");return;}
+            {say("Complete your current expedition before ordering another.");return false;}
             var site=State.Operations.Find(x=>x.Id==siteId&&x.Owner==owner&&x.Kind==(int)InstallationKind.OrbitalPort);
             Vector3D launch;
             if(site==null||!physicalAssets.IsMaterialized(siteId)||!physicalAssets.TryFixedPosition(siteId,out launch)||
                 Vector3D.DistanceSquared(launch,PlayerPosition)>4500*4500)
-            {say("Visit your live launch complex to order a colony lander.");return;}
+            {say("Visit your live launch complex to order a colony lander.");return false;}
             int role=GalaxyExpeditions.Lander,planetStart=4;
             if(args[4].Equals("CARRIER",StringComparison.OrdinalIgnoreCase))
             {role=GalaxyExpeditions.GridCarrier;planetStart++;}
             else if(args[4].Equals("DROPSHIP",StringComparison.OrdinalIgnoreCase))
             {role=GalaxyExpeditions.Dropship;planetStart++;}
             else if(args[4].Equals("LANDER",StringComparison.OrdinalIgnoreCase))planetStart++;
-            if(args.Length-planetStart<2){say("Choose a destination planet and sector.");return;}
+            if(args.Length-planetStart<2){say("Choose a destination planet and sector.");return false;}
             string name=string.Join(" ",args,planetStart,args.Length-planetStart-1);
             long worldId;
             var target=long.TryParse(name,out worldId)?GalaxyCampaignRules.Find(State,worldId):
                 State.Worlds.Find(w=>w.Name.Equals(name,StringComparison.OrdinalIgnoreCase));
-            if(target==null){say("Planet not found in this campaign.");return;}
+            if(target==null){say("Planet not found in this campaign.");return false;}
             var copy=GalaxyCampaignRules.Copy(State);
             GalaxyExpedition order;
             string failure=GalaxyExpeditions.Queue(copy,owner,siteId,target.Id,sector-1,role,
                 prefab=>prefab==GalaxyExpeditions.Prefab(role)&&(role==GalaxyExpeditions.Lander?GalaxyPhysicalAssets.ColonyLanderAvailable():
                     GalaxyPhysicalAssets.CargoCarrierAvailable(role)),out order);
-            if(failure!=null){say(failure+" No credits charged.");return;}
+            if(failure!=null){say(failure+" No credits charged.");return false;}
             CommitRecon(copy);
             say(VoyageClass(role)+" #"+order.Id+
                 " queued at your launch complex. Check /cq voyage list.");
+            return true;
         }
     }
 }

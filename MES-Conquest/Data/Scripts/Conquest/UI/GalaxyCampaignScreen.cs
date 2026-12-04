@@ -25,7 +25,8 @@ namespace Conquest
         private List<GalaxyBorderMap.Pin> paintedSites=new List<GalaxyBorderMap.Pin>();
         private GalaxyCampaignSave painted;
         private long body,paintedBody,lastBody,lastClick;
-        private int page,fitBodies;private long dispatchScout,productionSite;
+        private int page,fitBodies,voyageKind,voyageCell=-1;
+        private long dispatchScout,productionSite,voyageSite;
         private List<int> localSlots=new List<int>();
         private bool dragging,fitted,rosterOpen;
         private Vector2 press,pan,lastPickPixel;
@@ -42,6 +43,9 @@ namespace Conquest
             Recall=new ConquestRect(.555f,.104f,.053f,.041f),ReconGPS=new ConquestRect(.612f,.104f,.051f,.041f);
         private static readonly ConquestRect ProductionPopup=new ConquestRect(.635f,.200f,.304f,.526f),
             ProductionClose=new ConquestRect(.892f,.214f,.034f,.036f);
+        private static readonly ConquestRect CancelVoyage=new ConquestRect(.730f,.758f,.163f,.042f),
+            ConfirmVoyageBox=new ConquestRect(.636f,.639f,.298f,.175f),ConfirmVoyageButton=new ConquestRect(.655f,.756f,.113f,.042f),
+            BackVoyage=new ConquestRect(.780f,.756f,.136f,.042f);
         private ConquestRect map=AtlasChart;
         private static ConquestRect Row(int i){return new ConquestRect(.677f,.220f+i*.048f,.257f,.043f);}
         private struct Run{public int X,Y,Len,Owner;public bool Edge;}
@@ -67,7 +71,7 @@ namespace Conquest
 
         protected override void OnOpened()
         {
-            canvas.Prepare();mode=Mode.System;page=0;rosterOpen=false;dragging=false;lastBody=0;fitBodies=-1;productionSite=0;
+            canvas.Prepare();mode=Mode.System;page=0;rosterOpen=false;dragging=false;lastBody=0;fitBodies=-1;productionSite=0;voyageSite=0;voyageCell=-1;
             if(Body()==null)body=runtime.PreferredBody;
             Reset();OnLayoutChanged();
         }
@@ -181,9 +185,10 @@ namespace Conquest
             bool click=input.IsNewLeftMousePressed();
             if(click)
             {
-                if(SystemTab.Contains(cursor)){Switch(Mode.System);return;}
-                if(PlanetTab.Contains(cursor)&&body!=0){Switch(Mode.Planet);return;}
-                if(SettingsTab.Contains(cursor)&&runtime.CanAdmin){Switch(Mode.Settings);return;}
+                if(voyageSite!=0&&VoyageInput(cursor))return;
+                if(SystemTab.Contains(cursor)){voyageCell=-1;Switch(Mode.System);return;}
+                if(PlanetTab.Contains(cursor)&&body!=0){voyageCell=-1;Switch(Mode.Planet);return;}
+                if(SettingsTab.Contains(cursor)&&runtime.CanAdmin){voyageSite=0;voyageCell=-1;Switch(Mode.Settings);return;}
                 if(mode==Mode.Settings)
                 {if(Toggle.Contains(cursor))runtime.ToggleClock();if(Step.Contains(cursor))runtime.StepAdmin();return;}
                                 if(mode==Mode.Planet)
@@ -234,6 +239,10 @@ namespace Conquest
                 if(mode==Mode.Planet)viewport.ChangeZoom(Math.Sign(wheel),Local(rect,cursor));
                 else camera.ChangeZoom(Math.Sign(wheel),px,CentreOf(rect.Pixels));
             }
+            if(click&&mode==Mode.Planet&&voyageSite!=0)
+            {
+                voyageCell=TerritorialControl.Region(viewport.Direction(Local(rect,cursor)));return;
+            }
                         if(click&&mode==Mode.Planet&&dispatchScout!=0)
             {
                 long scout=dispatchScout;dispatchScout=0;
@@ -261,6 +270,8 @@ namespace Conquest
                 if(IsChartDoubleClick(lastBody,lastClick,DateTime.UtcNow.Ticks,lastPickPixel,px))
                 {Switch(Mode.Planet);viewport.Reset();return;}
                 var hit=systemAtlas.Hit(camera,rect.Pixels,runtime.Bodies,body,px);
+                if(hit!=null&&voyageSite!=0)
+                {body=hit.Id;voyageCell=-1;Switch(Mode.Planet);viewport.Reset();return;}
                 if(hit!=null)Pick(hit.Id,px);else lastBody=0;
             }
         }
@@ -301,6 +312,7 @@ namespace Conquest
                 else DrawProduction(s);
             }
             if(s==null)canvas.Text(runtime.Status+"  /  "+runtime.Surveyed+" HQs",.600f,.898f,.343f,.60f,Muted);
+            if(voyageSite!=0)DrawVoyagePicker(s);
             DrawHover(s);
         }
 
@@ -401,7 +413,16 @@ namespace Conquest
             var choices=GalaxyProduction.Options((InstallationKind)site.Kind);
             for(int i=0;i<choices.Length;i++)
                 if(ProductionRow(i).Contains(cursor))
-                {runtime.RecruitAt(site.Id,choices[i].Code);return true;}
+                {
+                    var choice=choices[i];
+                    if(site.Kind==(int)InstallationKind.OrbitalPort&&choice.Voyage!=0&&
+                        choice.Level<=GalaxyFacilityBalance.Level(site)&&runtime.CanPlanVoyage(choice.Voyage))
+                    {
+                        Switch(Mode.System);Reset();voyageSite=site.Id;voyageKind=choice.Voyage;voyageCell=-1;
+                        return true;
+                    }
+                    runtime.RecruitAt(site.Id,choice.Code);return true;
+                }
             return true;
         }
 
@@ -412,7 +433,7 @@ namespace Conquest
             var kind=(InstallationKind)site.Kind;
             int level=GalaxyFacilityBalance.Level(site);
             var choices=GalaxyProduction.Options(kind);
-            int jobs=GalaxyProduction.Jobs(state,site.Id,site.World,site.Owner,site.Home);
+            int jobs=GalaxyProduction.Jobs(state,site.Id,site.World,site.Owner,site.Home)+GalaxyExpeditions.QueuedAt(state,site.Id);
             canvas.Rect(ProductionPopup,new Color(19,31,43,251));
             canvas.Text(AssetCatalogue.Get(kind).Name+" #"+site.Id,.649f,.218f,.236f,.76f,Color.White);
             canvas.Button(ProductionClose,"X");
@@ -422,8 +443,10 @@ namespace Conquest
                 .649f,.264f,.275f,.53f,Muted);
             for(int i=0;i<choices.Length;i++)
             {
-                var recipe=choices[i];bool enabled=recipe.Kind<0&&recipe.Player&&recipe.Level<=level;
+                var recipe=choices[i];bool voyage=kind==InstallationKind.OrbitalPort&&recipe.Voyage!=0;
+                bool enabled=recipe.Level<=level&&(voyage?runtime.CanPlanVoyage(recipe.Voyage):recipe.Kind<0&&recipe.Player);
                 string detail=recipe.Level>level?" [T"+recipe.Level+"]":
+                    voyage?(enabled?"  "+GalaxyExpeditions.Cost(recipe.Voyage)/1000+"k":" [unavailable]"):
                     recipe.Kind>=0||!recipe.Player?" [unavailable]":"  "+recipe.Cost/1000+"k / "+recipe.Rounds+"h";
                 canvas.Button(ProductionRow(i),recipe.Name+detail,false,enabled);
             }
@@ -436,11 +459,53 @@ namespace Conquest
                     .649f,.558f+row*.026f,.275f,.49f,Muted);
                 row++;
             }
+            foreach(var route in state.Expeditions)
+            {
+                if(row>=3)break;
+                if(route.LaunchSite!=site.Id||route.Owner!=site.Owner||!GalaxyExpeditions.Open(route))continue;
+                canvas.Text("Voyage #"+route.Id+"  /  "+GalaxyExpeditions.Status(route),
+                    .649f,.558f+row*.026f,.275f,.49f,Muted);
+                row++;
+            }
+        }
+
+        private bool VoyageInput(Vector2 cursor)
+        {
+            if(voyageCell<0||mode!=Mode.Planet)
+            {
+                if(!CancelVoyage.Contains(cursor))return false;
+                voyageSite=0;voyageCell=-1;return true;
+            }
+            if(ConfirmVoyageButton.Contains(cursor))
+            {
+                if(runtime.OrderVoyageFromMap(voyageSite,voyageKind,body,voyageCell)){voyageSite=0;voyageCell=-1;}
+                return true;
+            }
+            if(BackVoyage.Contains(cursor)){voyageCell=-1;return true;}
+            return ConfirmVoyageBox.Contains(cursor);
+        }
+
+        private void DrawVoyagePicker(GalaxyCampaignSave s)
+        {
+            if(voyageCell<0||mode!=Mode.Planet)
+            {
+                string hint=mode==Mode.System?"Select a destination planet":"Select a destination sector";
+                canvas.Text(hint,.582f,.728f,.335f,.66f,ConquestCanvas.Gold);
+                canvas.Button(CancelVoyage,"Cancel voyage");
+                return;
+            }
+            var world=s==null?null:GalaxyCampaignRules.Find(s,body);
+            canvas.Rect(ConfirmVoyageBox,new Color(19,31,43,251));
+            canvas.Text("CONFIRM VOYAGE",.653f,.653f,.265f,.65f,Color.White);
+            canvas.Text((world==null?"Planet":world.Name)+" / Sector "+(voyageCell+1)+" / "+
+                GalaxyExpeditions.Cost(voyageKind)/1000+"k SC",.653f,.693f,.265f,.53f,Muted);
+            canvas.Button(ConfirmVoyageButton,"Order");canvas.Button(BackVoyage,"Pick again");
         }
 
         private void DrawHover(GalaxyCampaignSave state)
         {
-            if(!canvas.HasCursor||dragging||productionSite!=0&&ProductionPopup.Contains(canvas.Cursor))return;
+            if(!canvas.HasCursor||dragging||productionSite!=0&&ProductionPopup.Contains(canvas.Cursor)||
+                voyageSite!=0&&voyageCell>=0&&ConfirmVoyageBox.Contains(canvas.Cursor))return;
             var cursor=canvas.Cursor;
             if(FitButton.Contains(cursor)){Tooltip(mode==Mode.System?"Fit system":"Fit planet","Restore the full view",null);return;}
             if(Centre.Contains(cursor)){Tooltip("Find me","Centre on your character",runtime.LocationText);return;}

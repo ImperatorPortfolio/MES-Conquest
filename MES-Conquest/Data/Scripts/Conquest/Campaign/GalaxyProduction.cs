@@ -18,6 +18,8 @@ namespace Conquest
             internal Recipe(string code,string name,string prefab,int kind,int level,int rounds,long cost,bool player,params InstallationKind[] producers)
             {Code=code;Name=name;Prefab=prefab;Kind=kind;Level=level;Rounds=rounds;Cost=cost;Player=player;Producers=producers;}
             internal bool At(InstallationKind site){return Array.IndexOf(Producers,site)>=0;}
+            internal int Voyage
+            {get{return Code=="LANDER"?GalaxyExpeditions.Lander:Code=="DROPSHIP"?GalaxyExpeditions.Dropship:Code=="CARRIER"?GalaxyExpeditions.GridCarrier:0;}}
         }
 
         // Kind == 0 is a reserved role, not a recruitable unit. A future prefab
@@ -64,6 +66,7 @@ namespace Conquest
             var list=new List<string>();
             foreach(var r in Catalogue)if(r.At(kind))
                 list.Add(r.Code+" "+r.Name+(r.Level>level?" (Tier "+r.Level+")":
+                    r.Voyage!=0&&kind==InstallationKind.OrbitalPort?" ("+GalaxyExpeditions.Cost(r.Voyage)/1000+"k / select destination)":
                     r.Kind==0?" (unavailable: prefab/gameplay pending)":player&&!r.Player?" (NPC only)": " ("+r.Cost/1000+"k / "+r.Rounds+"h)"));
             return list.Count==0?"No unit production at this site.":string.Join("; ",list);
         }
