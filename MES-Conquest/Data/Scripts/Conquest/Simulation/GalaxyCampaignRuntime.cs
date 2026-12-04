@@ -227,6 +227,17 @@ namespace Conquest
             if(cmd=="recovery"){RecoveryChat(args);return;}
             if(cmd=="diplomacy"){DiplomacyOrders(args);return;}
             if(cmd=="ceasefire"){CeasefireOrders(args);return;}
+            if(cmd=="native-launch")
+            {
+                if(!CanAdmin||State==null||draft!=null){say("Native NPC launch controls require the active campaign admin.");return;}
+                bool on=args.Length==3&&args[2].Equals("on",StringComparison.OrdinalIgnoreCase);
+                bool off=args.Length==3&&args[2].Equals("off",StringComparison.OrdinalIgnoreCase);
+                if(!on&&!off){say("Experimental native climb is "+(State.NativeNpcLaunch?"on":"off")+". Use /cq native-launch on|off.");return;}
+                var updated=GalaxyCampaignRules.Copy(State);updated.NativeNpcLaunch=on;CommitRecon(updated);
+                say(on?"Experimental native NPC climbs enabled. Unobserved travel remains strategic.":
+                    "New native NPC climbs disabled. Existing staged ships keep their physical state.");
+                return;
+            }
             if(cmd=="scout"){ScoutChat(args);return;}
             if(cmd=="field")
             {
@@ -308,7 +319,12 @@ namespace Conquest
                         catch(Exception e){streamingFailed=true;log("GALAXY SITE STREAM FAILED "+e);say("Conquest site streaming stopped; see game log.");}
                         if(!physicalAssetsFailed)try{physicalAssets.Tick(State,view,player,elapsedClockTicks/(double)AutoPeriod);if(frame%300==0)SyncFixedSiteGps();}
                         catch(Exception e){physicalAssetsFailed=true;log("GALAXY ASSET STREAM FAILED "+e);say("Conquest field asset streaming stopped; see game log.");}
-                        if(!npcCarrierFailed)try{physicalAssets.TickNpcCarriers(State,view,player,elapsedClockTicks/(double)AutoPeriod);}
+                        if(!npcCarrierFailed)try
+                        {
+                            physicalAssets.TickNpcLaunchStages(State,view,player);
+                            RecordCompletedNpcLaunch();
+                            physicalAssets.TickNpcCarriers(State,view,player,elapsedClockTicks/(double)AutoPeriod);
+                        }
                         catch(Exception e){npcCarrierFailed=true;log("GALAXY NPC CARRIER STREAM FAILED "+e);}
                     }
                     // Construction and power are live events, not campaign turns.
@@ -646,6 +662,20 @@ namespace Conquest
         private bool npcCarrierFailed;
         internal bool TryNpcVoyagePosition(long voyage,out Vector3D point)
         {return physicalAssets.TryNpcVoyagePosition(voyage,out point);}
+
+        private void RecordCompletedNpcLaunch()
+        {
+            foreach(var route in State.Expeditions)
+            {
+                Vector3D position;
+                if(!GalaxyExpeditions.AwaitingNpcLaunch(route)||!physicalAssets.TryNpcLaunchProof(route.Id,out position))continue;
+                var copy=GalaxyCampaignRules.Copy(State);
+                if(!GalaxyExpeditions.ConfirmNpcDeparture(copy,route.Id))continue;
+                CommitRecon(copy);
+                log("GALAXY EXPEDITION "+route.Id+" completed a native launch climb at "+position);
+                return;
+            }
+        }
 
         internal void RecordNpcCruiseLoss(long voyage)
         {

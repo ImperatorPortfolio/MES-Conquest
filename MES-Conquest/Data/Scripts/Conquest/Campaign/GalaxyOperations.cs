@@ -11,7 +11,7 @@ namespace Conquest
         public int GuardTurn;
         public Vector3D GuardPosition;
         public Vector3D EscortDepartDirection;
-        public int ProductionWork,EngineerWorkTurn=-1;
+        public int ProductionWork,ProductionTotal,EngineerWorkTurn=-1;
         public string ProductionRole;
         public bool PlayerCommissioned;
         public Vector3D MobileHome;
@@ -100,7 +100,8 @@ namespace Conquest
                     (!string.IsNullOrEmpty(a.ProductionRole)&&(GalaxyProduction.Find(a.ProductionRole)==null||GalaxyProduction.Find(a.ProductionRole).Kind!=a.Kind))||
                     a.ScoutAllowance<0||a.ScoutAllowance>GalaxyScout.StarterAllowance||a.EscortScout<0||a.GuardWorld<0||a.GuardDockOperation<0||a.GuardTurn<0||a.GuardTurn>s.Turn||a.Kind<RecoveryCraft||a.Kind==0||a.Kind>=AssetCatalogue.Entries.Length||GalaxyCampaignRules.Find(s,a.World)==null||
                     a.Home<0||a.Home>=TerritorialControl.Count||a.Target< -1||a.Target>=TerritorialControl.Count||a.Paid<=0||
-                    (a.EngineerWorkTurn< -1||a.EngineerWorkTurn>s.Turn||a.ProductionWork<0||a.ProductionWork>8||a.ProductionSite<0||
+                    (a.EngineerWorkTurn< -1||a.EngineerWorkTurn>s.Turn||a.ProductionWork<0||a.ProductionWork>8||a.ProductionTotal<0||a.ProductionTotal>8||
+                    a.ProductionTotal>0&&a.ProductionWork>a.ProductionTotal||a.ProductionSite<0||
                     a.ProductionWork>0&&(a.Kind>=0||a.Ready!=int.MaxValue)||a.ProductionWork==0&&(a.ProductionSite!=0||a.Ready==int.MaxValue))||
                     a.Ready<0||a.Level<0||a.Level>5||a.StoredOre<0||a.UpgradeReady<0||a.CapacityProgress<0||a.CapacityProgress>3||a.Completed<0||a.Completed>s.Turn||a.Stock<0||(Facility(a)&&!sites.Add(a.World+":"+a.Home+":"+a.Occupation)))
                     throw new InvalidOperationException("Invalid paid strategic asset.");

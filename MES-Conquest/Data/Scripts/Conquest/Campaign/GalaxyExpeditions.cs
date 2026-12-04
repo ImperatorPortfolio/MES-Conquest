@@ -44,6 +44,14 @@ namespace Conquest
         private static bool Carried(GalaxyExpedition route)
         {return JourneyStarted(route)||route.Stage==Ready&&route.Cargo!=null&&route.Cargo.Count>0;}
         internal static bool Open(GalaxyExpedition route){return route.Stage<Finished;}
+        internal static bool AwaitingNpcLaunch(GalaxyExpedition route)
+        {return route!=null&&route.NpcManaged&&route.Stage==Assembled;}
+        internal static bool ConfirmNpcDeparture(GalaxyCampaignSave s,long voyage)
+        {
+            var route=s.Expeditions.Find(x=>x.Id==voyage&&AwaitingNpcLaunch(x));
+            if(route==null||s.Factions[route.Owner].Defeated)return false;
+            BeginNpcTransit(s,route);return true;
+        }
         internal static bool NpcCruising(GalaxyExpedition route)
         {return route!=null&&route.NpcManaged&&route.Stage==InFlight;}
         internal static bool RecordNpcCruiseLoss(GalaxyCampaignSave s,long id)
@@ -244,6 +252,15 @@ namespace Conquest
             return true;
         }
 
+        private static void BeginNpcTransit(GalaxyCampaignSave s,GalaxyExpedition r)
+        {
+            var origin=GalaxyCampaignRules.Find(s,r.Origin);var target=GalaxyCampaignRules.Find(s,r.Destination);
+            r.Depart=s.Turn;
+            r.Eta=s.Turn+Math.Max(1,(int)Math.Min(72,Math.Ceiling(
+                Math.Max(0,Vector3D.Distance(origin.Centre,target.Centre)-origin.Radius-target.Radius)/StrategicTravelPerRound)));
+            r.Stage=InFlight;
+        }
+
         private static bool AdvanceNpc(GalaxyCampaignSave s,GalaxyExpedition r,Func<long,bool> localVoyage)
         {
             if(!r.NpcManaged||r.Stage==Building||r.Stage>=Finished)return false;
@@ -254,12 +271,8 @@ namespace Conquest
                 var port=Port(s,r);
                 if(port==null){r.Stage=Lost;r.Finished=s.Turn;return true;}
                 if(!SuppliedPort(s,port))return true;
-                var origin=GalaxyCampaignRules.Find(s,r.Origin);
-                var target=GalaxyCampaignRules.Find(s,r.Destination);
-                r.Depart=s.Turn;
-                r.Eta=s.Turn+Math.Max(1,(int)Math.Min(72,Math.Ceiling(
-                    Math.Max(0,Vector3D.Distance(origin.Centre,target.Centre)-origin.Radius-target.Radius)/StrategicTravelPerRound)));
-                r.Stage=InFlight;return true;
+                if(localVoyage!=null&&localVoyage(r.Id))return true;
+                BeginNpcTransit(s,r);return true;
             }
             if(r.Stage==InFlight&&localVoyage!=null&&localVoyage(r.Id))
             {

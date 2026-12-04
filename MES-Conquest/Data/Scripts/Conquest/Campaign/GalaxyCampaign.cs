@@ -11,7 +11,7 @@ namespace Conquest
         public int Version=2,Turn,OpeningPlayerRoster,Winner=-1;
         public bool PlayEnabled;
         public bool SpawnPolicyMigrated;
-        public bool OperationsInitialized,GroundRules,NpcExpeditionsEnabled;
+        public bool OperationsInitialized,GroundRules,NpcExpeditionsEnabled,NativeNpcLaunch;
         public int ClockTicks;
         public long NextOperation=1;
         public List<GalaxyOperation> Operations=new List<GalaxyOperation>();
@@ -268,7 +268,7 @@ namespace Conquest
                 PlayEnabled=before.PlayEnabled,Winner=before.Winner,SpawnPolicyMigrated=before.SpawnPolicyMigrated,
                 OpeningRivalriesPlanned=before.OpeningRivalriesPlanned,OpeningPlayerIdentity=before.OpeningPlayerIdentity,
                 OpeningPlayerRoster=before.OpeningPlayerRoster,
-                OperationsInitialized=before.OperationsInitialized,GroundRules=before.GroundRules,NpcExpeditionsEnabled=before.NpcExpeditionsEnabled,NextOperation=before.NextOperation,Sites=new List<GalaxyHeadquarters>()};
+                OperationsInitialized=before.OperationsInitialized,GroundRules=before.GroundRules,NpcExpeditionsEnabled=before.NpcExpeditionsEnabled,NativeNpcLaunch=before.NativeNpcLaunch,NextOperation=before.NextOperation,Sites=new List<GalaxyHeadquarters>()};
             foreach(var h in before.Sites)next.Sites.Add(before.PlayEnabled?h.Copy():h);
             foreach(var a in before.Anchors)next.Anchors.Add(a.Copy());
             foreach(var z in before.Sieges)next.Sieges.Add(z.Copy());

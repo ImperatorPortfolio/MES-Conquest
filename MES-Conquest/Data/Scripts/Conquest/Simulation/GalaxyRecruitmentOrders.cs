@@ -6,13 +6,35 @@ namespace Conquest
 {
     internal sealed partial class GalaxyCampaignRuntime
     {
+        internal bool CanCancelRecruitment()
+        {
+            var session=Sandbox.ModAPI.MyAPIGateway.Session;
+            var player=session==null?null:session.Player;
+            var faction=player==null||session.Factions==null?null:session.Factions.TryGetPlayerFaction(player.IdentityId);
+            return player!=null&&faction!=null&&faction.FounderId==player.IdentityId&&ReconCanOrder(ReconOwner());
+        }
+
+        internal void CancelRecruitment(long id)
+        {
+            if(!CanCancelRecruitment()){say("Only the faction founder on the campaign host can cancel a paid job.");return;}
+            int owner=ReconOwner();
+            var copy=GalaxyCampaignRules.Copy(State);
+            long refund;
+            string failure=GalaxyProduction.Cancel(copy,owner,id,out refund);
+            if(failure!=null){say(failure);return;}
+            CommitRecon(copy);
+            say("Production #"+id+" cancelled. Refunded "+refund.ToString("N0")+" campaign SC for unfinished work.");
+        }
+
         internal void RecruitAt(long site,string code)
         {RecruitmentChat(new[]{"/cq","recruit",site.ToString(),code});}
         private void RecruitmentChat(string[] args)
         {
             long id;
+            if(args.Length==4&&args[2].Equals("cancel",StringComparison.OrdinalIgnoreCase)&&long.TryParse(args[3],out id))
+            {CancelRecruitment(id);return;}
             if(args.Length<3||args.Length>4||!long.TryParse(args[2],out id))
-            {say("Use /cq recruit SITE-ID to see its build queue, or /cq recruit SITE-ID ROLE to place an order.");return;}
+            {say("Use /cq recruit SITE-ID [ROLE], or /cq recruit cancel JOB-ID.");return;}
             int owner=ReconOwner();
             if(!ReconCanOrder(owner)){say("Production orders require your player faction and the campaign host.");return;}
             var site=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&GalaxyOperations.Facility(x));
@@ -27,7 +49,7 @@ namespace Conquest
                     " queued, "+GalaxyProduction.Slots(kind,level)+" concurrent slots | "+GalaxyProduction.Roster(kind,level,true));
                 foreach(var job in State.Operations)
                     if(GalaxyProduction.Pending(job)&&job.ProductionSite==site.Id&&job.Owner==owner)
-                        say("#"+job.Id+" "+GalaxyOperations.Name(job)+" | "+job.ProductionWork+" work rounds remaining");
+                        say("#"+job.Id+" "+GalaxyOperations.Name(job)+" | "+job.ProductionWork+" work rounds left. Cancel refund: "+GalaxyProduction.CancelRefund(job).ToString("N0")+" SC.");
                 return;
             }
             var recipe=GalaxyProduction.Find(args[3]);

@@ -274,7 +274,7 @@ namespace Conquest
                     runtime.RecordNpcCruiseLoss(record.Route);
                     return;
                 }
-                if(CruiseDistance(pos,view,player)>NpcCruiseStop*NpcCruiseStop&&PackNpcCruise(record,grid))
+                if(!NpcLaunchMustRemainNative(route.Id)&&CruiseDistance(pos,view,player)>NpcCruiseStop*NpcCruiseStop&&PackNpcCruise(record,grid))
                 {
                     log("GALAXY NPC CARRIER "+record.Route+" archived native hull with condition and cargo");
                     return; // At most one creation or close per tick.

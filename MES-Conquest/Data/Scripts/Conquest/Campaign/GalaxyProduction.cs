@@ -122,12 +122,38 @@ namespace Conquest
             else if(GalaxyOperations.Engineers(unit))unit.Strength=6;
             else if(GalaxyOperations.HeavyInfantry(unit))unit.Strength=10;
             else if(GalaxySpecialOperations.Is(unit))unit.Strength=GalaxySpecialOperations.Signals(unit)?3:4;
-            unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.Ready=int.MaxValue;unit.PlayerCommissioned=player;
+            unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.ProductionTotal=hours;unit.Ready=int.MaxValue;unit.PlayerCommissioned=player;
             if((point-w.Centre).LengthSquared()>1)unit.MobileHome=Vector3D.Normalize(point-w.Centre);
             if(recipe.Kind==GalaxyOperations.Scout)unit.ScoutHome=point-w.Centre;
             return null;
         }
-        internal static void Advance(GalaxyCampaignSave s)
+        internal static long CancelRefund(GalaxyOperation job)
+        {
+            if(!Pending(job))return 0;
+            var recipe=string.IsNullOrEmpty(job.ProductionRole)?Find(job.Kind):Find(job.ProductionRole);
+            int total=job.ProductionTotal>0?job.ProductionTotal:
+                Math.Max(job.ProductionWork,job.ProductionSite==0&&job.Kind==GalaxyOperations.Troops?2:recipe==null?1:recipe.Rounds);
+            int work=Math.Min(job.ProductionWork,total);
+            long remaining=job.Paid/total*work+(job.Paid%total)*work/total;
+            return remaining/5*4+(remaining%5)*4/5;
+        }
+        internal static string Cancel(GalaxyCampaignSave s,int owner,long jobId,out long refund)
+        {
+            refund=0;
+            var job=s.Operations.Find(x=>x.Id==jobId&&x.Owner==owner&&Pending(x));
+            if(job==null)return "No pending recruitment job with that ID belongs to your faction.";
+            var world=GalaxyCampaignRules.Find(s,job.World);
+            if(world==null||world.Control[job.Home]!=owner)
+                return "This production site is no longer yours.";
+            if(job.ProductionSite!=0&&!s.Operations.Exists(x=>x.Id==job.ProductionSite&&x.Owner==owner&&x.World==job.World))
+                return "The facility and its unfinished work have already been lost.";
+            refund=CancelRefund(job);
+            if(s.Factions[owner].Credits>long.MaxValue-refund)return "The treasury cannot record this refund.";
+            s.Factions[owner].Credits+=refund;
+            s.Operations.Remove(job);
+            return null;
+        }
+            internal static void Advance(GalaxyCampaignSave s)
         {
             // Charge and reserve on acceptance. A captured/destroyed producer
             // loses the paid work in progress, rather than producing for its captor.
@@ -152,7 +178,7 @@ namespace Conquest
                 occupied[key]=used+1;
                 if(--a.ProductionWork>0)continue;
                 a.Ready=s.Turn;
-                a.ProductionSite=0;
+                a.ProductionSite=0;a.ProductionTotal=0;
             }
             foreach(var a in removed)s.Operations.Remove(a);
         }

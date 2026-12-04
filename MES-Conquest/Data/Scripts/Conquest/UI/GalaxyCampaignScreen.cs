@@ -423,6 +423,7 @@ namespace Conquest
 
         private static ConquestRect ProductionRow(int index){return new ConquestRect(.649f,.310f+index*.047f,.276f,.040f);}
         private static ConquestRect VoyageRow(int index){return new ConquestRect(.649f,.558f+index*.044f,.274f,.037f);}
+        private static ConquestRect CancelJobBox(int index){return new ConquestRect(.858f,.558f+index*.044f,.066f,.036f);}
         private static bool CommissionableVoyage(GalaxyExpedition route)
         {return GalaxyExpeditions.AwaitingCommission(route)||GalaxyExpeditions.AwaitingCargoCommission(route);}
         private bool ProductionInput(Vector2 cursor)
@@ -446,7 +447,13 @@ namespace Conquest
                 }
             int row=0;
             foreach(var job in runtime.State.Operations)
-                if(GalaxyProduction.Pending(job)&&job.ProductionSite==site.Id&&job.Owner==site.Owner&&++row>=3)break;
+            {
+                if(!GalaxyProduction.Pending(job)||job.ProductionSite!=site.Id||job.Owner!=site.Owner)continue;
+                if(row>=3)break;
+                if(runtime.CanCancelRecruitment()&&CancelJobBox(row).Contains(cursor))
+                {runtime.CancelRecruitment(job.Id);return true;}
+                row++;
+            }
             foreach(var route in runtime.State.Expeditions)
             {
                 if(row>=3)break;
@@ -491,7 +498,9 @@ namespace Conquest
                 if(!GalaxyProduction.Pending(job)||job.ProductionSite!=site.Id||job.Owner!=site.Owner)continue;
                 if(row>=3)break;
                 canvas.Text("#"+job.Id+" "+GalaxyOperations.Name(job)+"  /  "+job.ProductionWork+"h work",
-                    .649f,.558f+row*.044f,.275f,.49f,Muted);
+                    .649f,.558f+row*.044f,.199f,.49f,Muted);
+                if(runtime.CanCancelRecruitment())
+                    canvas.Button(CancelJobBox(row),GalaxyProduction.CancelRefund(job)/1000+"k refund");
                 row++;
             }
             foreach(var route in state.Expeditions)
