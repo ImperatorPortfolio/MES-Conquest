@@ -11,6 +11,7 @@ namespace Conquest
         public string Contacts;
         public Vector3D Fix;
         public bool ObservedLive;
+        public int CameraSamples,CameraContacts;
         internal GalaxyReconReport Copy(){return (GalaxyReconReport)MemberwiseClone();}
     }
 
@@ -60,21 +61,24 @@ namespace Conquest
         }
         internal static GalaxyReconReport Latest(GalaxyCampaignSave s,long world,int owner,int cell)
         {return s.Recon.Find(x=>x.Owner==owner&&x.World==world&&x.Cell==cell);}
-        internal static void Report(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation op,Vector3D fix,bool live,string contacts)
+        internal static void Report(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation op,Vector3D fix,bool live,string contacts,int samples=0,int sightings=0)
         {
             if(Phase(op)!=Observe||op.Target<0)return;
             int cell=op.Target,owner=w.Control[cell];
             var prior=Latest(s,w.Id,op.Owner,cell);
             if(prior!=null)s.Recon.Remove(prior);
             var report=new GalaxyReconReport{World=w.Id,Scout=op.Id,Owner=op.Owner,Cell=cell,Turn=s.Turn,
-                Expires=s.Turn+GalaxyFacilityBalance.IntelLifetime(s,w,op.Owner,op.Home),Occupier=owner,Fix=fix,
-                Contacts=contacts,ObservedLive=live};
-            report.Facilities=s.Sites.FindAll(x=>x.World==w.Id&&x.Cell==cell&&x.Owner!=op.Owner).Count;
-            foreach(var a in s.Operations)
+                Expires=s.Turn+GalaxyFacilityBalance.IntelLifetime(s,w,op.Owner,op.Home),Occupier=live?-1:owner,Fix=fix,
+                Contacts=contacts,ObservedLive=live,CameraSamples=samples,CameraContacts=sightings};
+            if(!live)
             {
-                if(a.World!=w.Id||a.Owner==op.Owner||a.Ready>s.Turn||a.OrePending)continue;
-                if(GalaxyOperations.Facility(a)){if(a.Home==cell)report.Facilities++;}
-                else if(TerritorialControl.Region(GalaxyOperations.Direction(a,w,s.Turn))==cell)report.Units++;
+                report.Facilities=s.Sites.FindAll(x=>x.World==w.Id&&x.Cell==cell&&x.Owner!=op.Owner).Count;
+                foreach(var a in s.Operations)
+                {
+                    if(a.World!=w.Id||a.Owner==op.Owner||a.Ready>s.Turn||a.OrePending)continue;
+                    if(GalaxyOperations.Facility(a)){if(a.Home==cell)report.Facilities++;}
+                    else if(TerritorialControl.Region(GalaxyOperations.Direction(a,w,s.Turn))==cell)report.Units++;
+                }
             }
             s.Recon.Add(report);op.Completed=s.Turn;op.Stock=cell+1;op.ScoutFix=fix;op.ScoutCondition="Report sent";
             Leg(op,w,s.Turn,Objective(op),true);

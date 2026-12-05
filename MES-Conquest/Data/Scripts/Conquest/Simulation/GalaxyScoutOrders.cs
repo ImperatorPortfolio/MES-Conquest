@@ -77,32 +77,25 @@ namespace Conquest
             });
         }
 
-        internal string RecruitScoutAtBase()
-        {
-            int owner=ReconOwner();
-            if(!ReconCanOrder(owner))return "Scout recruitment requires an active player faction and the campaign host.";
-            var world=PlayerWorld;
-            var player=MyAPIGateway.Session.Player;
-            if(world==null||player==null)return "Go to your base on a planet first.";
-            var faction=State.Factions[owner];
-            long ship=OwnScout(world.Id);
-            var active=State.Operations.Find(x=>x.Id==ship&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
-            var pad=active!=null&&active.ScoutPadEntity!=0?
-                GalaxyScoutField.FindPad(active.ScoutPad,12,faction.NativeId,active.ScoutPadEntity):
-                GalaxyScoutField.FindPad(PlayerPosition,250,faction.NativeId);
-            if(pad==null||Vector3D.DistanceSquared(pad.GetPosition(),PlayerPosition)>250*250)
-                return "Go within 250 m of your assigned Scout Pad.";
-            var up=Vector3D.Normalize(pad.GetPosition()-world.Centre);
-            if(Vector3D.Dot(pad.WorldMatrix.Forward,up)<.90||
-                !State.Sites.Exists(x=>x.Owner==owner&&x.World==world.Id&&x.Cell==TerritorialControl.Region(up)))
-                return "Use an upward-facing Scout Pad in your HQ sector.";
-            return physicalAssets.RecruitScoutPerson(State,world.Id,faction.NativeId,player.IdentityId,pad,ship);
-        }
-
+        internal bool ScoutPairExists(long world,int owner,long ship)
+        {return State!=null&&owner>=0&&ship!=0&&physicalAssets.HasScoutPerson(State,world,State.Factions[owner].NativeId,ship);}
         internal string ScoutCrewStatus(long world,int owner,long ship)
         {return State==null||owner<0?"No scout crew recruited":physicalAssets.ScoutPersonStatus(State,world,State.Factions[owner].NativeId,ship);}
 
-        internal void ScoutOrder(long id,long worldId,Vector3D direction)
+        internal void RecheckScoutContact(long id,long worldId)
+        {
+            int owner=ReconOwner();
+            if(!ReconCanOrder(owner))return;
+            GalaxyReconReport latest=null;
+            foreach(var report in State.Recon)
+                if(report.Scout==id&&report.World==worldId&&report.Owner==owner&&report.ObservedLive&&report.CameraContacts>0&&
+                    (latest==null||report.Turn>=latest.Turn))latest=report;
+            var world=GalaxyCampaignRules.Find(State,worldId);
+            if(world==null||latest==null){say("This scout has no camera contact to recheck yet.");return;}
+            ScoutOrder(id,worldId,latest.Fix-world.Centre,true);
+        }
+
+        internal void ScoutOrder(long id,long worldId,Vector3D direction,bool sweep=false)
         {
             int owner=ReconOwner();
             if(!ReconCanOrder(owner)){say("Scout orders require an active player faction and the campaign host.");return;}
@@ -121,7 +114,7 @@ namespace Conquest
             {say("Scout sortie needs 2,000 campaign credits or remaining starter sortie allowance.");return;}
             var crewFailure=physicalAssets.AuthorizeScoutPerson(State,op);
             if(crewFailure!=null){say(crewFailure);return;}
-            AssertScoutState(id,GalaxyScout.Ready,(s,world,a)=>GalaxyScout.Dispatch(a,world,s.Turn,cell,direction));
+            AssertScoutState(id,GalaxyScout.Ready,(s,world,a)=>{GalaxyScout.Dispatch(a,world,s.Turn,cell,direction);a.ScoutSweep=sweep;});
             say("Scout #"+id+" ordered to "+w.Name+" sector "+(cell+1)+". Crew boarding first.");
         }
 
@@ -140,9 +133,11 @@ namespace Conquest
             var up=Vector3D.Normalize(point-world.Centre);
             if(Vector3D.Dot(pad.WorldMatrix.Forward,up)<.90||TerritorialControl.Region(up)!=scout.Home)
                 return "The pad must face up and be in the scout's home sector.";
+            var crewFailure=physicalAssets.MoveScoutCrewPad(State,id,pad);
+            if(crewFailure!=null)return crewFailure;
             var next=GalaxyCampaignRules.Copy(State);
             var order=next.Operations.Find(x=>x.Id==id);
-            order.ScoutPad=point;order.ScoutPadEntity=pad.EntityId;order.ScoutHome=point-world.Centre;
+            order.ScoutPad=point;order.ScoutPadEntity=pad.EntityId;order.ScoutAlternatePad=0;order.ScoutHome=point-world.Centre;
             CommitRecon(next);physicalAssets.RestartScoutDocking(id);
             return "Scout #"+id+" assigned to "+pad.CustomName+".";
         }
@@ -194,7 +189,11 @@ namespace Conquest
             if(State==null)return null;
             var r=GalaxyScout.Latest(State,world,ReconOwner(),cell);
             if(r==null)return null;
-            return (r.Expires<State.Turn?"Last known":r.ObservedLive?"Camera report":"Campaign report")+" R"+r.Turn+": "+
+            if(r.ObservedLive)
+                return (r.Expires<State.Turn?"Last known":"Camera report")+" R"+r.Turn+": "+r.CameraSamples+
+                    " fix(es), "+r.CameraContacts+" contact(s). Unseen area not cleared."+
+                    (string.IsNullOrEmpty(r.Contacts)?"":" "+r.Contacts);
+            return (r.Expires<State.Turn?"Last known estimate":"Campaign estimate")+" R"+r.Turn+": "+
                 r.Facilities+" facilities, "+r.Units+" units"+(string.IsNullOrEmpty(r.Contacts)?"":" / "+r.Contacts);
         }
 
@@ -238,22 +237,39 @@ namespace Conquest
                 int cell=TerritorialControl.Region(Vector3D.Normalize(at-world.Centre));
                 var home=State.Sites.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Cell==cell);
                 if(home==null){say("Stand in your HQ sector to order a scout.");return;}
-                var pad=GalaxyScoutField.FindPad(at,250,State.Factions[owner].NativeId);
-                if(pad==null||Vector3D.Dot(pad.WorldMatrix.Forward,Vector3D.Normalize(pad.GetPosition()-world.Centre))<.90){say("Set Conquest Purpose to Scout Pad on a powered, upward-facing connector on your faction station, within 250 m.");return;}
+                var faction=State.Factions[owner];
+                var current=State.Operations.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Kind==GalaxyOperations.Scout);
+                if(current!=null&&ScoutPairExists(world.Id,owner,current.Id)){ScoutBoardingWaypoint(current.Id);return;}
+                var pad=current!=null&&current.ScoutPadEntity!=0?
+                    GalaxyScoutField.FindPad(current.ScoutPad,12,faction.NativeId,current.ScoutPadEntity):
+                    GalaxyScoutField.FindPad(at,250,faction.NativeId);
+                if(pad==null||Vector3D.DistanceSquared(pad.GetPosition(),at)>250*250||Vector3D.Dot(pad.WorldMatrix.Forward,Vector3D.Normalize(pad.GetPosition()-world.Centre))<.90){say("Set Conquest Purpose to Scout Pad on a powered, upward-facing connector on your faction station, within 250 m.");return;}
                 if(TerritorialControl.Region(Vector3D.Normalize(pad.GetPosition()-world.Centre))!=home.Cell)
                 {say("The scout pad must be inside your HQ sector.");return;}
+                Sandbox.ModAPI.IMyCryoChamber berth;Vector3D bedside;
+                var blocked=physicalAssets.PrepareScoutPair(State,faction.NativeId,pad,current==null?0:current.Id,out berth,out bedside);
+                if(blocked!=null){say(blocked+" No credits charged.");return;}
+                var identity=MyAPIGateway.Session.Player.IdentityId;
+                if(current!=null)
+                {
+                    if(current.ScoutPadEntity==0)
+                    {
+                        var assigned=AssignScoutHomePad(current.Id);
+                        var updated=State.Operations.Find(x=>x.Id==current.Id);
+                        if(updated==null||updated.ScoutPadEntity!=pad.EntityId){say(assigned);return;}
+                    }
+                    physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,identity,pad,current.Id,berth,bedside);
+                    say("Scout crew assigned to your existing Mk I #"+current.Id+".");return;
+                }
                 var copy=GalaxyCampaignRules.Copy(State);
-                var existing=copy.Operations.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Kind==GalaxyOperations.Scout);
-                if(existing!=null)
-                {{ScoutBoardingWaypoint(existing.Id);return;}}
                 string fault;
                 var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition(),out fault,DebugFreeShipOrders);
                 if(a==null){say("Scout order unavailable: "+fault);return;}
                 a.ScoutPadEntity=pad.EntityId;
-                                CommitRecon(copy);
+                CommitRecon(copy);
+                physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,identity,pad,a.Id,berth,bedside);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
-                say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" registered. Checking the space above your pad. ":" ordered; delivery starts after production. ")+
-                    "A boarding GPS appears when the ship spawns.");
+                say("Scout #"+a.Id+" ordered: crew to the Scout Bed, Mk I to the Scout Pad.");
                 return;
             }
             if(cmd=="drop"&&args.Length>=5&&long.TryParse(args[3],out id))

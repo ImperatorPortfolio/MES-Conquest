@@ -27,6 +27,7 @@ namespace Conquest
         private long body,paintedBody,lastBody,lastClick;
         private int page,fitBodies,voyageKind,voyageCell=-1;
         private long dispatchScout,productionSite,voyageSite;
+        private bool dispatchSweep;
         private List<int> localSlots=new List<int>();
         private bool dragging,fitted,rosterOpen;
         private Vector2 press,pan,lastPickPixel;
@@ -178,7 +179,7 @@ namespace Conquest
         private static Vector2D Coordinates(SystemConquestCatalog.Body b){return new Vector2D(b.Centre.X,b.Centre.Z);}
         private static Vector2 CentreOf(Rectangle r){return new Vector2(r.X+r.Width*.5f,r.Y+r.Height*.5f);}
         private static Vector2 Local(ConquestRect r,Vector2 p){return new Vector2((p.X-r.X)/r.W,(p.Y-r.Y)/r.H);}
-        private void Switch(Mode m){mode=m;page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;productionSite=0;}
+        private void Switch(Mode m){mode=m;page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;dispatchSweep=false;productionSite=0;}
 
         private void Pick(long id,Vector2 pixel)
         {
@@ -206,7 +207,7 @@ namespace Conquest
                                 if(mode==Mode.Planet)
                 {
                     long scout=runtime.OwnScout(body);
-                    if(scout!=0&&Dispatch.Contains(cursor)){dispatchScout=dispatchScout==scout?0:scout;return;}
+                    if(scout!=0&&Dispatch.Contains(cursor)){dispatchScout=dispatchScout==scout?0:scout;dispatchSweep=false;return;}
                     if(scout!=0&&Recall.Contains(cursor)){dispatchScout=0;runtime.RecallScout(scout);return;}
                     if(scout!=0&&ReconGPS.Contains(cursor)){runtime.ScoutReportWaypoint(scout);return;}
                 }
@@ -258,7 +259,7 @@ namespace Conquest
                         if(click&&mode==Mode.Planet&&dispatchScout!=0)
             {
                 long scout=dispatchScout;dispatchScout=0;
-                runtime.ScoutOrder(scout,body,viewport.Direction(Local(rect,cursor)));return;
+                runtime.ScoutOrder(scout,body,viewport.Direction(Local(rect,cursor)),dispatchSweep);dispatchSweep=false;return;
             }
             if(click&&mode==Mode.Planet&&runtime.State!=null)
             {
@@ -305,7 +306,7 @@ namespace Conquest
             canvas.Button(PlanetTab,b==null?"Planet Map":"Planet Map / "+b.Name,mode==Mode.Planet,b!=null);
                         if(mode==Mode.Planet&&runtime.OwnScout(body)!=0)
             {
-                canvas.Button(Dispatch,dispatchScout==0?"Dispatch":"Pick site",dispatchScout!=0);
+                canvas.Button(Dispatch,dispatchScout==0?"Survey":dispatchSweep?"Pick sweep":"Pick site",dispatchScout!=0);
                 canvas.Button(Recall,"Recall");canvas.Button(ReconGPS,"Intel GPS");
             }
             canvas.Button(FactionTab,"Faction",mode==Mode.Faction);

@@ -465,7 +465,8 @@ namespace Conquest
                 CheckCrew(r);
                 if(op.Kind==(int)InstallationKind.Mine&&(ticks+i)%5==0)UpdateMineDisplay(op,grid,s.Turn);
                 if(GalaxyFieldFlight.IsAircraft(op)&&SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout||commissionedEscort,op.Kind==GalaxyOperations.Scout)&&
-                    (Vector3D.DistanceSquared(view,r.Position)<=Stop*Stop||Vector3D.DistanceSquared(player,r.Position)<=Stop*Stop))
+                    (op.Kind==GalaxyOperations.Scout&&ActiveScoutCrew(op.Id)||
+                     Vector3D.DistanceSquared(view,r.Position)<=Stop*Stop||Vector3D.DistanceSquared(player,r.Position)<=Stop*Stop))
                 {
                     try{var detail=op.Kind==GalaxyOperations.Scout?scoutField.Follow(s,GalaxyCampaignRules.Find(s,op.World),op,grid,
                         runtime.Surface(op.World),flight,ticks,s.Factions[op.Owner].Player?PlayerScoutCrew(op,grid):TryScoutObserver(r,op,grid,false)):

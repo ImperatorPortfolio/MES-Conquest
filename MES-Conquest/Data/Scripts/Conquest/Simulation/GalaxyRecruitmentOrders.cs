@@ -76,7 +76,10 @@ namespace Conquest
             {say("No compatible "+recipe.Name+" prefab is installed. No credits charged.");return;}
             if(!GalaxyOperations.PlayerUnitRoom(State,world,owner,recipe.Kind))
             {say("Your faction has reached field capacity for this unit on this planet.");return;}
-            Vector3D pad=Vector3D.Zero;long padEntity=0;
+            Vector3D pad=Vector3D.Zero,bedside=Vector3D.Zero;
+            long padEntity=0;
+            Sandbox.ModAPI.IMyShipConnector scoutPad=null;
+            Sandbox.ModAPI.IMyCryoChamber scoutBed=null;
             if(recipe.Kind==GalaxyOperations.Scout)
             {
                 var connector=GalaxyScoutField.FindPad(PlayerPosition,250,State.Factions[owner].NativeId);
@@ -86,7 +89,9 @@ namespace Conquest
                 if(delta.LengthSquared()<1||Vector3D.Dot(connector.WorldMatrix.Forward,Vector3D.Normalize(delta))<.90||
                     TerritorialControl.Region(Vector3D.Normalize(delta))!=site.Home)
                 {say("The upward-facing scout pad must be in this facility's sector.");return;}
-                position=pad;
+                var blocked=physicalAssets.PrepareScoutPair(State,State.Factions[owner].NativeId,connector,0,out scoutBed,out bedside);
+                if(blocked!=null){say(blocked+" No credits charged.");return;}
+                scoutPad=connector;position=pad;
             }
             var copy=GalaxyCampaignRules.Copy(State);
             var target=copy.Operations.Find(x=>x.Id==id);
@@ -95,7 +100,13 @@ namespace Conquest
             if(failure!=null){say(failure);return;}
             unit.ScoutPad=pad;unit.ScoutPadEntity=padEntity;
             CommitRecon(copy);
-            say(recipe.Name+" #"+unit.Id+" ready to deploy from "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
+            if(scoutPad!=null)
+            {
+                var faction=copy.Factions[owner];
+                physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,MyAPIGateway.Session.Player.IdentityId,scoutPad,unit.Id,scoutBed,bedside);
+                say("Scout #"+unit.Id+" ordered: crew to the Scout Bed, Mk I to the Scout Pad.");
+            }
+            else say(recipe.Name+" #"+unit.Id+" ready to deploy from "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
         }
     }
 }

@@ -13,15 +13,20 @@ namespace Conquest
         internal const int Uncrewed=2;
         private sealed class Sample
         {
-            public int Near,LastTick,Ticks,Mode;
+            public int Near,LastTick,Ticks,Mode,Shots,Fixes;
+            public readonly Dictionary<long,string> Contacts=new Dictionary<long,string>();
+            public Vector3D Fix;
+            public int LastBurnTick,BurnSamples;
+            public double LastFuel,LastCharge,FuelBurn,ChargeBurn;
             public readonly GalaxyScoutDocking Docking=new GalaxyScoutDocking();
             public string DockNotice;
             public long Grid,ReservedPad;
+            public int PadWaitSince=-1;
         }
         private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
         private struct PadLease{public long Scout;public int Until;}
         private readonly Dictionary<long,PadLease> padLeases=new Dictionary<long,PadLease>();
-        private readonly List<IMySlimBlock> blocks=new List<IMySlimBlock>();
+        private readonly List<IMySlimBlock> blocks=new List<IMySlimBlock>(),bedOrPadBlocks=new List<IMySlimBlock>();
         private readonly GalaxyCampaignRuntime runtime;
         internal GalaxyScoutField(GalaxyCampaignRuntime runtime){this.runtime=runtime;}
         internal void Forget(long id)
@@ -119,6 +124,27 @@ namespace Conquest
             return best;
         }
 
+        private Sandbox.ModAPI.IMyShipConnector FreeAlternate(Sample sample,GalaxyOperation op,
+            Sandbox.ModAPI.IMyShipConnector primary,Vector3D up,long faction,int ticks)
+        {
+            bedOrPadBlocks.Clear();primary.CubeGrid.GetBlocks(bedOrPadBlocks,x=>x.FatBlock is Sandbox.ModAPI.IMyShipConnector);
+            double best=150*150;
+            Sandbox.ModAPI.IMyShipConnector chosen=null;
+            foreach(var part in bedOrPadBlocks)
+            {
+                var pad=part.FatBlock as Sandbox.ModAPI.IMyShipConnector;
+                if(pad.EntityId==primary.EntityId||!pad.IsWorking||pad.Status!=MyShipConnectorStatus.Unconnected||
+                    !ConquestConnectorPurpose.IsScoutPad(pad)||Vector3D.Dot(pad.WorldMatrix.Forward,up)<.90)continue;
+                var owner=MyAPIGateway.Session.Factions.TryGetPlayerFaction(pad.OwnerId);
+                if(owner==null||owner.FactionId!=faction)continue;
+                PadLease lease;
+                if(padLeases.TryGetValue(pad.EntityId,out lease)&&lease.Scout!=op.Id&&ticks<=lease.Until)continue;
+                double d=Vector3D.DistanceSquared(pad.GetPosition(),primary.GetPosition());
+                if(d<best){best=d;chosen=pad;}
+            }
+            return chosen;
+        }
+
         internal string Follow(GalaxyCampaignSave s,GalaxyWorld world,GalaxyOperation op,IMyCubeGrid grid,
             EarthPlanet planet,GalaxyFieldFlight flight,int ticks,int observer)
         {
@@ -128,7 +154,7 @@ namespace Conquest
             if(sample.LastTick==ticks)return null;
             sample.LastTick=ticks;
             int phase=GalaxyScout.Phase(op);
-            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;}
+            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;sample.Shots=0;sample.Fixes=0;sample.PadWaitSince=-1;sample.Contacts.Clear();}
             sample.Ticks++;
             blocks.Clear();grid.GetBlocks(blocks);
             Sandbox.ModAPI.IMyCameraBlock camera=null;
@@ -208,6 +234,10 @@ namespace Conquest
             bool payload=camera!=null&&camera.IsWorking&&antenna!=null&&antenna.IsWorking&&antenna.EnableBroadcasting;
             double reserves=fuelCap>0?fuel/fuelCap:0;
             bool connected=dock!=null&&dock.Status==MyShipConnectorStatus.Connected;
+            double battery=chargeCap>0?charge/chargeCap:0;
+            if(connected){sample.LastBurnTick=0;sample.BurnSamples=0;sample.FuelBurn=0;sample.ChargeBurn=0;}
+            else if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
+                ObserveBurn(sample,ticks,reserves,battery);
             if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
             {
                 CancelDocking(op.Id,sample,remote,recorder,move);
@@ -223,20 +253,38 @@ namespace Conquest
                     if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
                     return "Awaiting scout crew boarding";
                 }
-                if(!payload||reserves<.13)
+                double returnTime=25+ForecastFrontier.Distance(direction,GalaxyScout.Home(op),world.Radius)/10;
+                bool earlyFuel=sample.BurnSamples>=8&&reserves<.13+1.3*sample.FuelBurn*returnTime;
+                bool earlyPower=sample.BurnSamples>=8&&battery<.15+1.3*sample.ChargeBurn*returnTime;
+                if(!payload||reserves<.13||battery<.15||earlyFuel||earlyPower)
                 {
+                    if(phase==GalaxyScout.Observe&&sample.Fixes>0)
+                    {
+                        var partial=sample.Contacts.Count==0?null:string.Join(", ",sample.Contacts.Values);
+                        runtime.AssertScoutState(op.Id,phase,(state,w,a)=>
+                        {
+                            GalaxyScout.Report(state,w,a,sample.Fix,true,partial,sample.Fixes,sample.Contacts.Count);
+                            a.ScoutCondition="Partial survey; returning on equipment or reserve limit";
+                        });
+                        return "Partial survey transmitted / returning";
+                    }
                     runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
-                        !payload?"Survey equipment offline; no report":"Low fuel; no report"));
-                    return "Aborting sortie";
+                        !payload?"Survey equipment offline; no report":(earlyPower||battery<.15)?"Battery return reserve; no report":"Fuel return reserve; no report"));
+                    return "Aborting sortie / returning";
                 }
                 if(connected)
                 {
                     var homePad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
-                    if(homePad==null||dock.OtherConnector==null||dock.OtherConnector.EntityId!=homePad.EntityId)
+                    var other=dock.OtherConnector;
+                    bool alternate=op.ScoutAlternatePad!=0&&homePad!=null&&other!=null&&other.EntityId==op.ScoutAlternatePad&&
+                        other.CubeGrid.EntityId==homePad.CubeGrid.EntityId&&ConquestConnectorPurpose.IsScoutPad(other);
+                    if(homePad==null||other==null||other.EntityId!=homePad.EntityId&&!alternate)
                         return "Launch held: attached to a different connector";
                     if(SetServiceMode(false))return "Preparing flight power before undocking";
                     if(chargeCap<=0||charge<chargeCap*.05)return "Launch held: flight batteries low";
-                    dock.Disconnect();return "Undocking from scout pad";
+                    if(op.ScoutAlternatePad!=0)
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>a.ScoutAlternatePad=0);
+                dock.Disconnect();return "Undocking from scout pad";
                 }
                 double launchHeight=Vector3D.Dot(here-planet.Surface(direction),direction);
                 if(phase==GalaxyScout.Outbound&&launchHeight<25)
@@ -278,30 +326,44 @@ namespace Conquest
                     return "Over objective; preparing survey";
                 }
                 if(++sample.Near<4)return "Observing objective";
+                remote.SetAutoPilotEnabled(false);
                 var target=planet.Surface(aim);
-                camera.EnableRaycast=true;
-                var sight=target-aim*4;
-                if(!camera.CanScan(sight))
+                int wanted=op.ScoutSweep?3:1;
+                if(sample.Shots<wanted&&sample.Ticks<30)
                 {
-                    if(sample.Ticks>=30)
+                    camera.EnableRaycast=true;
+                    // Sample the objective and two offsets inside the belly
+                    // camera's local cone. This is coverage of a small patch,
+                    // not a claim that the entire strategic sector is clear.
+                    var tangent=SurfaceSiteSurvey.Forward(aim);
+                    double spread=Math.Min(15,Math.Max(2,Vector3D.Distance(here,target)*.12));
+                    double offset=sample.Shots==0?0:sample.Shots==1?spread:-spread;
+                    var sight=target+offset*tangent-aim*8;
+                    if(!camera.CanScan(sight))return "Acquiring camera fix";
+                    var hit=camera.Raycast(sight);
+                    sample.Shots++;
+                    if(!hit.IsEmpty())
                     {
-                        runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
-                            "Could not obtain a camera fix; no report"));
-                        return "Observation failed";
+                        sample.Fixes++;
+                        bool contact=hit.Type!=MyDetectedEntityType.Planet&&hit.Type!=MyDetectedEntityType.Asteroid;
+                        if(sample.Fixes==1||contact&&sample.Contacts.Count==0)
+                            sample.Fix=hit.HitPosition.HasValue?hit.HitPosition.Value:target;
+                        if(contact&&!sample.Contacts.ContainsKey(hit.EntityId))
+                            sample.Contacts.Add(hit.EntityId,string.IsNullOrWhiteSpace(hit.Name)?hit.Type.ToString():hit.Name);
                     }
-                    return "Acquiring camera fix";
+                    if(sample.Shots<wanted)return "Scanning nearby ground";
                 }
-                var hit=camera.Raycast(sight);
-                string contact=hit.IsEmpty()||hit.Type==MyDetectedEntityType.Planet?null:hit.Name;
-                                if(hit.IsEmpty())
+                if(sample.Fixes==0)
                 {
-                    if(sample.Ticks>=30)runtime.AssertScoutState(op.Id,phase,(state,w,a)=>
-                        GalaxyScout.Recall(a,w,state.Turn,direction,"No camera return; no report"));
-                    return "No surface return yet";
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
+                        "Survey incomplete; no camera fix"));
+                    return "Observation failed / returning";
                 }
-                var fix=hit.HitPosition.HasValue?hit.HitPosition.Value:target;
-                runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Report(state,w,a,fix,true,contact));
-                return "Survey transmitted";
+                var contacts=sample.Contacts.Count==0?null:string.Join(", ",sample.Contacts.Values);
+                var fix=sample.Fix;
+                int samples=sample.Fixes, sightings=sample.Contacts.Count;
+                runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Report(state,w,a,fix,true,contacts,samples,sightings));
+                return samples<wanted?"Partial survey transmitted":"Survey transmitted";
             }
             bool player=s.Factions[op.Owner].Player;
             if(phase==GalaxyScout.Ready&&!connected&&(!player||op.ScoutPad.LengthSquared()<1||observer<=0))
@@ -342,6 +404,25 @@ namespace Conquest
                 return HoldDock(remote,"Home connector not available as a Scout Pad");
             }
 
+            if(player&&phase==GalaxyScout.Return&&!connected&&op.ScoutAlternatePad==0&&pad.Status==MyShipConnectorStatus.Connected)
+            {
+                if(sample.PadWaitSince<0)sample.PadWaitSince=ticks;
+                if(ticks-sample.PadWaitSince>=8)
+                {
+                    var alternate=FreeAlternate(sample,op,pad,home,s.Factions[op.Owner].NativeId,ticks);
+                    if(alternate!=null)
+                    {
+                        pad=alternate;
+                        runtime.AssertScoutState(op.Id,phase,(state,w,a)=>a.ScoutAlternatePad=alternate.EntityId);
+                        runtime.RecordScoutDock(op.Id,"Home pad occupied; diverting to "+alternate.CustomName);
+                    }
+                }
+            }
+            if(player&&op.ScoutAlternatePad!=0)
+            {
+                var alternate=FindPad(pad.GetPosition(),150,s.Factions[op.Owner].NativeId,op.ScoutAlternatePad);
+                if(alternate!=null&&alternate.CubeGrid.EntityId==pad.CubeGrid.EntityId)pad=alternate;
+            }
             if(connected)
             {
                 int dockSeconds=sample.Docking.Elapsed(ticks);
@@ -384,6 +465,21 @@ namespace Conquest
                     runtime.RecordScoutDock(op.Id,status);
             }
             return status;
+        }
+
+        private static void ObserveBurn(Sample sample,int ticks,double fuel,double charge)
+        {
+            if(sample.LastBurnTick>0&&ticks-sample.LastBurnTick<=3)
+            {
+                double dt=ticks-sample.LastBurnTick;
+                if(dt>0)
+                {
+                    sample.FuelBurn=.8*sample.FuelBurn+.2*Math.Max(0,sample.LastFuel-fuel)/dt;
+                    sample.ChargeBurn=.8*sample.ChargeBurn+.2*Math.Max(0,sample.LastCharge-charge)/dt;
+                    sample.BurnSamples++;
+                }
+            }
+            sample.LastFuel=fuel;sample.LastCharge=charge;sample.LastBurnTick=ticks;
         }
 
         private static string HoldDock(Sandbox.ModAPI.IMyRemoteControl remote,string status)

@@ -19,6 +19,7 @@ namespace Conquest
             FactionUpgrade=new ConquestRect(.459f,.681f,.466f,.038f);
         private const int FactionRows=6;
         private static ConquestRect FactionRow(int i){return new ConquestRect(.459f,.330f+i*.054f,.466f,.045f);}
+        private static readonly ConquestRect ScoutSurvey=new ConquestRect(.459f,.438f,.228f,.045f),ScoutSweepArea=new ConquestRect(.697f,.438f,.228f,.045f);
         private static string Credits(long value){return value.ToString("N0",CultureInfo.InvariantCulture)+" SC";}
 
         private List<GalaxyOperation> FactionFacilities(GalaxyCampaignSave s,int owner)
@@ -74,15 +75,15 @@ namespace Conquest
                 long scout=runtime.OwnScout(runtime.PreferredBody);
                 if(FactionRow(0).Contains(cursor))
                 {
-                    if(scout!=0)FactionOrder("/cq","scout","board",scout.ToString(CultureInfo.InvariantCulture));
+                    if(runtime.ScoutPairExists(runtime.PreferredBody,owner,scout))FactionOrder("/cq","scout","board",scout.ToString(CultureInfo.InvariantCulture));
                     else FactionOrder("/cq","scout","buy");
                 }
-                if(FactionRow(1).Contains(cursor)){factionResult=runtime.RecruitScoutAtBase();return;}
-                if(scout!=0&&FactionRow(2).Contains(cursor))
-                {body=runtime.PreferredBody;Switch(Mode.Planet);dispatchScout=scout;}
+                if(scout!=0&&(ScoutSurvey.Contains(cursor)||ScoutSweepArea.Contains(cursor)))
+                {bool sweep=ScoutSweepArea.Contains(cursor);body=runtime.PreferredBody;Switch(Mode.Planet);dispatchScout=scout;dispatchSweep=sweep;return;}
                 if(scout!=0&&FactionRow(3).Contains(cursor))
                     FactionOrder("/cq","scout","recall",scout.ToString(CultureInfo.InvariantCulture));
                 if(scout!=0&&FactionRow(4).Contains(cursor))factionResult=runtime.AssignScoutHomePad(scout);
+                if(scout!=0&&FactionRow(5).Contains(cursor))runtime.RecheckScoutContact(scout,runtime.PreferredBody);
                 return;
             }
             var kind=(InstallationKind)site.Kind;
@@ -200,17 +201,19 @@ namespace Conquest
                 {
                     canvas.Section("HQ REQUISITIONS",.459f,.278f,.466f,ConquestCanvas.Gold);
                     long scout=runtime.OwnScout(runtime.PreferredBody);
-                    canvas.Button(FactionRow(0),scout==0?"Order Scout Mk I  |  "+runtime.FactionScoutPrice(owner):"Locate Scout #"+scout);
-                    canvas.Button(FactionRow(1),"Recruit scout crew");
+                    bool hasPair=runtime.ScoutPairExists(runtime.PreferredBody,owner,scout);
+                    canvas.Button(FactionRow(0),hasPair?"Locate Scout #"+scout:scout!=0?"Spawn Scout":"Spawn Scout  |  "+runtime.FactionScoutPrice(owner));
                     if(scout!=0)
                     {
-                        canvas.Button(FactionRow(2),"Dispatch scout from planet map");
+                        canvas.Button(ScoutSurvey,"Survey point");
+                        canvas.Button(ScoutSweepArea,"Sweep area");
                         canvas.Button(FactionRow(3),"Recall scout");
                         canvas.Button(FactionRow(4),"Assign nearest Scout Pad");
+                        canvas.Button(FactionRow(5),"Recheck last contact");
                     }
-                    canvas.Text(runtime.ScoutCrewStatus(runtime.PreferredBody,owner,scout),.459f,.618f,.466f,.57f,ConquestCanvas.Gold);
-                    canvas.Wrapped("Set Conquest Purpose to Scout Bed and Scout Pad on the same base. Crew walk to the ship before it launches.",
-                        new ConquestRect(.459f,.665f,.466f,.077f),.55f,.028f,2,Muted);
+                    canvas.Text(runtime.ScoutCrewStatus(runtime.PreferredBody,owner,scout),.459f,.658f,.466f,.57f,ConquestCanvas.Gold);
+                    canvas.Wrapped("Spawn Scout needs a Scout Bed and Scout Pad on the same base.",
+                        new ConquestRect(.459f,.696f,.466f,.06f),.55f,.028f,2,Muted);
                 }
                 else
                 {

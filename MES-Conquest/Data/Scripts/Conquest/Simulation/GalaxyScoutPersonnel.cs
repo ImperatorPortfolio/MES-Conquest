@@ -87,17 +87,28 @@ namespace Conquest
             return bed!=null&&bed.IsFunctional&&bed.IsWorking&&CrewOwns(bed,p.Faction)&&ConquestConnectorPurpose.IsScoutBed(bed)?bed:null;
         }
 
-        internal string RecruitScoutPerson(GalaxyCampaignSave s,long world,long faction,long identity,
-            Sandbox.ModAPI.IMyShipConnector pad,long ship)
+        internal bool HasScoutPerson(GalaxyCampaignSave s,long world,long faction,long ship)
         {
             LoadRoster(s);
-            if(!GalaxyScoutCrewApi.Available)return "Scout recruitment needs the loaded AiEnabled crew API.";
+            return roster.People.Exists(x=>!x.Lost&&x.World==world&&x.Faction==faction&&x.Ship==ship&&Berth(x)!=null);
+        }
+
+        internal string PrepareScoutPair(GalaxyCampaignSave s,long faction,
+            Sandbox.ModAPI.IMyShipConnector pad,long ship,out Sandbox.ModAPI.IMyCryoChamber berth,out Vector3D position)
+        {
+            LoadRoster(s);berth=null;position=Vector3D.Zero;
+            if(!GalaxyScoutCrewApi.Available)return "Spawning a scout needs the loaded AiEnabled crew API.";
             if(pad==null||!pad.CubeGrid.IsStatic||!pad.IsWorking||!CrewOwns(pad,faction))
                 return "Set an owned, powered connector to Scout Pad first.";
-            if(roster.People.Exists(x=>!x.Lost&&x.Pad==pad.EntityId))
-                return "This Scout Pad already has a scout assigned.";
+            var existing=roster.People.Find(x=>!x.Lost&&x.Pad==pad.EntityId);
+            if(existing!=null)
+            {
+                if(existing.Ship!=0&&existing.Ship!=ship&&s.Operations.Exists(x=>x.Id==existing.Ship))
+                    return "This Scout Pad already has a scout assigned.";
+                berth=Berth(existing);
+                return berth==null?"Restore the crew's Scout Bed before spawning.":null;
+            }
             bedBlocks.Clear();pad.CubeGrid.GetBlocks(bedBlocks,x=>x.FatBlock is Sandbox.ModAPI.IMyCryoChamber);
-            Sandbox.ModAPI.IMyCryoChamber berth=null;
             double near=double.MaxValue;
             foreach(var x in bedBlocks)
             {
@@ -108,12 +119,33 @@ namespace Conquest
                 if(d<near){berth=bed;near=d;}
             }
             if(berth==null)return "Set an unused, powered bed on the Scout Pad's base to Scout Bed.";
-            Vector3D position;
             if(!Bedside(berth,out position))return "Clear a walkable floor space next to the Scout Bed.";
+            return null;
+        }
+
+        internal void CompleteScoutPair(long world,long faction,long identity,Sandbox.ModAPI.IMyShipConnector pad,long ship,
+            Sandbox.ModAPI.IMyCryoChamber berth,Vector3D position)
+        {
+            var existing=roster.People.Find(x=>!x.Lost&&x.Pad==pad.EntityId);
+            if(existing!=null){existing.Ship=ship;SaveRoster();return;}
             var person=new GalaxyScoutPerson{Id=roster.Next++,Faction=faction,Identity=identity,World=world,
                 Bed=berth.EntityId,Pad=pad.EntityId,Ship=ship};
             roster.People.Add(person);SaveRoster();QueueCrew(person,berth,position);
-            return "Scout crew #"+person.Id+" recruited. Assigned to "+berth.CustomName+".";
+            log("GALAXY SCOUT "+ship+" paired with crew #"+person.Id+" at Scout Bed "+person.Bed);
+        }
+
+        internal string MoveScoutCrewPad(GalaxyCampaignSave s,long ship,Sandbox.ModAPI.IMyShipConnector pad)
+        {
+            LoadRoster(s);
+            var p=roster.People.Find(x=>x.Ship==ship&&!x.Lost);
+            if(p==null)return null;
+            var berth=Berth(p);
+            if(berth==null||berth.CubeGrid.EntityId!=pad.CubeGrid.EntityId)
+                return "This Scout Pad must be on the crew's Scout Bed grid.";
+            if(roster.People.Exists(x=>x!=p&&!x.Lost&&x.Pad==pad.EntityId))
+                return "This Scout Pad already has a scout assigned.";
+            if(p.Pad!=pad.EntityId){p.Pad=pad.EntityId;SaveRoster();}
+            return null;
         }
 
         internal string ScoutPersonStatus(GalaxyCampaignSave s,long world,long faction,long ship)
@@ -129,14 +161,14 @@ namespace Conquest
             LoadRoster(s);
             if(!GalaxyScoutCrewApi.Available)return "Scout dispatch needs the loaded AiEnabled crew API.";
             var crew=roster.People.Find(x=>!x.Lost&&x.Faction==s.Factions[op.Owner].NativeId&&x.World==op.World&&x.Pad==op.ScoutPadEntity);
-            if(crew==null||Berth(crew)==null)return "Recruit a scout from a working Scout Bed assigned to this Scout Pad.";
+            if(crew==null||Berth(crew)==null)return "Use Spawn Scout with a working Scout Bed and Scout Pad on the same base.";
             GalaxyPhysicalAssetRecord r;
             var grid=byId.TryGetValue(op.Id,out r)?Entity(r.Grid) as IMyCubeGrid:null;
             if(grid==null)return "Wait for the Mk I to reach its assigned Scout Pad.";
             var seat=ScoutSeat(grid,ScoutSingleSeat);
             if(seat==null||!seat.IsWorking)return "Repair the Mk I cockpit before sending a scout.";
             if(seat.Pilot!=null&&seat.Pilot.EntityId!=crew.Bot)return "The Mk I cockpit is occupied.";
-            if(!CrewDocked(grid,crew.Pad))return "Dock the Mk I at the crew's Scout Pad before dispatch.";
+            if(!CrewDocked(grid,crew.Pad)&&!CrewDocked(grid,op.ScoutAlternatePad))return "Dock the Mk I at the crew's Scout Pad before dispatch.";
             var readiness=ScoutPreflight(grid);
             if(readiness!=null)return readiness;
             if(crew.Ship!=0&&crew.Ship!=op.Id&&s.Operations.Exists(x=>x.Id==crew.Ship))
@@ -192,6 +224,7 @@ namespace Conquest
 
         private bool CrewDocked(IMyCubeGrid grid,long padId)
         {
+            if(padId==0)return false;
             scoutSeats.Clear();grid.GetBlocks(scoutSeats,b=>b.FatBlock is Sandbox.ModAPI.IMyShipConnector);
             foreach(var part in scoutSeats)
             {
@@ -328,7 +361,7 @@ namespace Conquest
             bool seated=bot!=null&&seat.Pilot!=null&&seat.Pilot.EntityId==bot.EntityId;
             if(!dispatch&&phase!=GalaxyScout.Return)
             {
-                if(seated&&CrewDocked(grid,crew.Pad))
+                if(seated&&(CrewDocked(grid,crew.Pad)||CrewDocked(grid,op.ScoutAlternatePad)))
                 {
                     if(ticks>=visit.NextWalk&&GalaxyScoutCrewApi.Disembark(bot.EntityId))
                     {visit.NextWalk=ticks+2;visit.TravelSince=-1;visit.Status="Leaving docked scout";}
@@ -342,7 +375,7 @@ namespace Conquest
                 return ticks>visit.SeatedSince?1:0;
             }
             visit.SeatedSince=-1;
-            if(!dispatch||!CrewDocked(grid,crew.Pad))return bot==null?0:-1;
+            if(!dispatch||!CrewDocked(grid,crew.Pad)&&!CrewDocked(grid,op.ScoutAlternatePad))return bot==null?0:-1;
             if(bot==null){visit.Status="Waiting for crew at bed";return 0;}
             if(seat.Pilot!=null||bot.Parent!=null){visit.Status="Seat or crew occupied";return 0;}
             var bed=Berth(crew);
