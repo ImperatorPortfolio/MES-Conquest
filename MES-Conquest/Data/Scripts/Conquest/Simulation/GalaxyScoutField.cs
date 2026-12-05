@@ -14,6 +14,7 @@ namespace Conquest
         {
             public int Near,LastTick,Ticks,Mode;
             public readonly GalaxyScoutDocking Docking=new GalaxyScoutDocking();
+            public string DockNotice;
             public long Grid;
         }
         private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
@@ -298,8 +299,15 @@ namespace Conquest
                 sample.Docking.Cancel(recorder,move);
                 return HoldDock(remote,"Scout Pad must face up");
             }
-            return sample.Docking.Follow(remote,recorder,move,dock,pad,ticks,
+            var status=sample.Docking.Follow(remote,recorder,move,dock,pad,ticks,
                 line=>runtime.RecordScoutDock(op.Id,line));
+            if(status!=sample.DockNotice)
+            {
+                sample.DockNotice=status;
+                if(status.StartsWith("Docking held:",StringComparison.Ordinal)||status=="Connecting to Scout Pad")
+                    runtime.RecordScoutDock(op.Id,status);
+            }
+            return status;
         }
 
         private static string HoldDock(Sandbox.ModAPI.IMyRemoteControl remote,string status)

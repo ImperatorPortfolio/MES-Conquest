@@ -25,7 +25,7 @@ namespace Conquest
 
         private readonly List<IMyAutopilotWaypoint> points=new List<IMyAutopilotWaypoint>();
         private long padId;
-        private int stage,started,deadline,pendingCount;
+        private int stage,started,deadline,pendingCount,corrections;
         private double approachHeight;
         private string reason;
 
@@ -33,7 +33,7 @@ namespace Conquest
         internal void Cancel(Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move)
         {
             Stop(recorder,move);
-            stage=0;padId=0;reason=null;pendingCount=0;
+            stage=0;padId=0;reason=null;pendingCount=0;corrections=0;
         }
 
         private static void Stop(Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move)
@@ -117,7 +117,8 @@ namespace Conquest
                 return "AI Flight approaching Scout Pad";
             }
 
-            if(stage==1&&side<1.5&&Math.Abs(height-approachHeight)<2&&aligned&&remote.GetShipSpeed()<1.25)
+            bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,padMatrix.Up)>.96;
+            if(stage==1&&side<1.5&&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&remote.GetShipSpeed()<.75)
             {
                 // Refuse to disable avoidance if the installed docking lane is blocked.
                 if(!ClearLane(dock,pad,up,height,mateGap,padMatrix.Up,padMatrix.Right))
@@ -125,8 +126,23 @@ namespace Conquest
                 QueueRoute(move,route,false,1,null,new Waypoint(recorderFromDock*mate,"CQ Pad / Precision dock"));
                 stage=2;started=ticks;deadline=ticks+70;log("AI Recorder precision descent to Scout Pad "+pad.EntityId);
             }
-            if(stage==2&&(side>2.5||height<.1||!aligned))
+            if(stage==2&&ticks%5==0)
+            {
+                var waypoint=move.CurrentWaypoint;
+                var f=System.Globalization.CultureInfo.InvariantCulture;
+                log("precision sample: height="+height.ToString("F1",f)+" m, lateral="+side.ToString("F1",f)+
+                    " m, speed="+remote.GetShipSpeed().ToString("F1",f)+" m/s, waypoint="+(waypoint==null?"none":waypoint.Name));
+            }
+            if(stage==2&&(side>5||height<.1||!aligned))
+            {
+                if(height>8&&corrections==0)
+                {
+                    Stop(recorder,move);stage=0;pendingCount=0;corrections++;
+                    log("precision approach drifted; returning overhead once with avoidance enabled");
+                    return "Re-aligning above Scout Pad";
+                }
                 return Hold(recorder,move,"Docking held: scout left the precision docking lane");
+            }
             if(stage==2&&height>mateGap+2&&ticks%3==0&&
                 !ClearLane(dock,pad,up,height,mateGap,padMatrix.Up,padMatrix.Right))
                 return Hold(recorder,move,"Docking held: Scout Pad descent lane became obstructed");
@@ -156,7 +172,7 @@ namespace Conquest
             Vector3D up,double height,double mateGap,Vector3D forward,Vector3D right)
         {
             var bottom=pad.GetPosition()+up*Math.Max(1.65,mateGap+.15);
-            var top=pad.GetPosition()+up*Math.Max(1.65,height);
+            var top=dock.GetPosition(); // Check the actual diagonal back to the pad if the craft drifts.
             var hits=new List<IHitInfo>();
             for(int i=0;i<5;i++)
             {
