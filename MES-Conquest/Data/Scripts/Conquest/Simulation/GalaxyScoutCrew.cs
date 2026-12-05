@@ -38,22 +38,32 @@ namespace Conquest
         private readonly HashSet<IMyEntity> scoutCandidates=new HashSet<IMyEntity>();
         private readonly HashSet<long> scoutBoardingLogged=new HashSet<long>();
 
+        private readonly HashSet<long> scoutSeatSeen=new HashSet<long>();
+        private readonly Dictionary<long,int> scoutNextBoard=new Dictionary<long,int>();
+
+        private static bool ScoutPilotName(GalaxyPhysicalAssetRecord r,IMyCharacter bot)
+        {return ScoutRoleName(r,bot," pilot ");}
+
+        private static bool ScoutRoleName(GalaxyPhysicalAssetRecord r,IMyCharacter bot,string role)
+        {
+            string name=bot.DisplayName??"";
+            if(!name.StartsWith("CQ ",StringComparison.Ordinal))return false;
+            string marker=role+r.Operation+" "+Token(r.Operation);
+            int at=name.IndexOf(marker,StringComparison.Ordinal);
+            if(at<3)return false;
+            int end=at+marker.Length;
+            if(end==name.Length)return true;
+            if(name[end++]!=' '||end==name.Length)return false;
+            for(int i=end;i<name.Length;i++)if(name[i]<'0'||name[i]>'9')return false;
+            return true;
+        }
         private bool ScoutCharacter(GalaxyPhysicalAssetRecord r,IMyCharacter bot,bool knownId)
         {
             if(bot==null||bot.Closed||bot.MarkedForClose)return false;
             if(knownId&&bot.IsBot&&!bot.IsPlayer)return true;
             // Native spawns can append a serial to the requested name. Match the
             // complete operation token and role, not the end of the display name.
-            var name=bot.DisplayName??"";
-            string role=" scout "+r.Operation+" "+Token(r.Operation);
-            int marker=name.IndexOf(role,StringComparison.Ordinal);
-            if(!name.StartsWith("CQ ",StringComparison.Ordinal)||marker<3)return false;
-            int end=marker+role.Length;
-            if(end<name.Length)
-            {
-                if(name[end++]!=' '||end==name.Length)return false;
-                for(int i=end;i<name.Length;i++)if(name[i]<'0'||name[i]>'9')return false;
-            }
+            if(!ScoutPilotName(r,bot)&&!ScoutRoleName(r,bot," scout "))return false;
             // Never use the marker to take over a real player's character.
             scoutPlayers.Clear();
             MyAPIGateway.Players.GetPlayers(scoutPlayers,p=>!p.IsBot);
@@ -86,24 +96,26 @@ namespace Conquest
             return bot;
         }
 
-        // +1 = actual faction pilot in this seat, 0 = pending, -1 = observer lost.
+        // +1 = actual faction pilot stayed seated across updates, 0 = pending, -1 = observer lost.
         private int TryScoutObserver(GalaxyPhysicalAssetRecord r,GalaxyOperation op,IMyCubeGrid grid)
         {
             var seat=ScoutCrewSeat(grid);
             if(seat==null||!seat.IsFunctional)return r.ScoutObserverLost?-1:0;
+            bool custom=seat.CustomName==ScoutSingleSeat;
             var seated=seat.Pilot as IMyCharacter;
             if(seated!=null)
             {
                 if(r.ScoutObserver==0||seated.IsDead||!ScoutCharacter(r,seated,r.ScoutObserver==seated.EntityId))
                     return 0; // Never eject a player or commandeer an unrelated character.
-                if(r.ScoutObserver!=seated.EntityId||r.ScoutObserverLost||observerRequested.Remove(op.Id))
-                {
-                    r.ScoutObserver=seated.EntityId;r.ScoutObserverLost=false;
-                    observerRequested.Remove(op.Id);scoutBoardingLogged.Remove(op.Id);Save();
-                    log("GALAXY SCOUT "+op.Id+" seated native scout "+seated.EntityId);
-                }
-                return 1;
+                if(r.ScoutObserver!=seated.EntityId||r.ScoutObserverLost)
+                {r.ScoutObserver=seated.EntityId;r.ScoutObserverLost=false;Save();}
+                observerRequested.Remove(op.Id);
+                if(!scoutSeatSeen.Add(op.Id))return 1;
+                log("GALAXY SCOUT "+op.Id+" found native pilot in cockpit "+seated.EntityId);
+                return 0;
             }
+            scoutSeatSeen.Remove(op.Id);
+            IMyCharacter walkingObserver=null;
             if(r.ScoutObserver!=0)
             {
                 var bot=FindScoutForSeat(r,seat);
@@ -113,25 +125,43 @@ namespace Conquest
                     {r.ScoutObserver=bot.EntityId;r.ScoutObserverLost=false;Save();}
                     if(bot.Parent!=null||Vector3D.DistanceSquared(bot.GetPosition(),seat.GetPosition())>18*18||
                         !seat.IsWorking)return 0;
-                    seat.AttachPilot(bot);
-                    var pilot=seat.Pilot as IMyCharacter;
-                    if(pilot==null||pilot.EntityId!=bot.EntityId)
+                    if(custom&&!ScoutPilotName(r,bot))
                     {
-                        if(scoutBoardingLogged.Add(op.Id))
-                            log("GALAXY SCOUT "+op.Id+" found native scout "+bot.EntityId+" but cockpit did not accept attachment");
+                        // Only migrate a parked Mk I on the ground. Keep the existing
+                        // observer until the replacement request succeeds.
+                        int phase=GalaxyScout.Phase(op);
+                        if(phase!=GalaxyScout.Ready&&phase!=GalaxyScout.Service)return 0;
+                        if(((VRage.Game.ModAPI.Ingame.IMyCubeGrid)grid).LinearVelocity.LengthSquared()>4)return 0;
+                        walkingObserver=bot;
+                    }
+                    else
+                    {
+                        int after;
+                        if(scoutNextBoard.TryGetValue(op.Id,out after)&&ticks<after)return 0;
+                        scoutNextBoard[op.Id]=ticks+10;
+                        seat.AttachPilot(bot);
+                        var pilot=seat.Pilot as IMyCharacter;
+                        if(pilot==null||pilot.EntityId!=bot.EntityId)
+                        {
+                            if(scoutBoardingLogged.Add(op.Id))
+                                log("GALAXY SCOUT "+op.Id+" cockpit did not accept pilot "+bot.EntityId);
+                            return 0;
+                        }
+                        observerRequested.Remove(op.Id);scoutBoardingLogged.Remove(op.Id);
+                        log("GALAXY SCOUT "+op.Id+" attached pilot "+bot.EntityId+"; checking that he stays seated");
                         return 0;
                     }
-                    observerRequested.Remove(op.Id);scoutBoardingLogged.Remove(op.Id);
-                    log("GALAXY SCOUT "+op.Id+" seated native scout "+bot.EntityId);
-                    return 1;
                 }
-                if(r.ScoutObserverLost)return -1;
-                int at;
-                if(!observerRequested.TryGetValue(op.Id,out at)){observerRequested[op.Id]=ticks;return 0;}
-                if(bot==null&&ticks-at<45)return 0;
-                r.ScoutObserverLost=true;Save();
-                log("GALAXY SCOUT "+op.Id+(bot==null?" could not resolve native scout ":" native scout died ")+r.ScoutObserver);
-                return -1;
+                else
+                {
+                    if(r.ScoutObserverLost)return -1;
+                    int at;
+                    if(!observerRequested.TryGetValue(op.Id,out at)){observerRequested[op.Id]=ticks;return 0;}
+                    if(bot==null&&ticks-at<45)return 0;
+                    r.ScoutObserverLost=true;Save();
+                    log("GALAXY SCOUT "+op.Id+(bot==null?" could not resolve native scout ":" native scout died ")+r.ScoutObserver);
+                    return -1;
+                }
             }
             if(r.ScoutObserverLost)return -1;
             int next;
@@ -141,15 +171,18 @@ namespace Conquest
             if(!MyAPIGateway.Session.TryGetComponentByInterfaceType<IMyNPCSpawnerSessionComponent>(out service)||service==null)return 0;
             var f=MyAPIGateway.Session.Factions.TryGetFactionById(r.Faction);
             if(f==null)return 0;
-            var p=seat.CustomName==ScoutSingleSeat?
+            var p=custom?
                 seat.GetPosition()+seat.WorldMatrix.Up*2.2+seat.WorldMatrix.Right*1.7:
                 seat.GetPosition()+seat.WorldMatrix.Up*1.1+seat.WorldMatrix.Right*1.3;
             if(Blocked(p,.65,grid.EntityId))return 0;
-            long id=service.SpawnBot(MyDefinitionId.Parse("MyObjectBuilder_HumanoidBot/CombatAstronaut"),p,seat.WorldMatrix.Forward,seat.WorldMatrix.Up,
-                "CQ "+f.Tag+" scout "+op.Id+" "+Token(op.Id),f.Tag,null,null,null,grid.EntityId);
+            var definition=custom?"CQ_ScoutPilot":"CombatAstronaut";
+            var role=custom?" pilot ":" scout ";
+            long id=service.SpawnBot(MyDefinitionId.Parse("MyObjectBuilder_HumanoidBot/"+definition),p,seat.WorldMatrix.Forward,seat.WorldMatrix.Up,
+                "CQ "+f.Tag+role+op.Id+" "+Token(op.Id),f.Tag,null,null,null,custom?0:grid.EntityId);
             if(id<=0)return 0;
             r.ScoutObserver=id;observerRequested[op.Id]=ticks;Save();
-            log("GALAXY SCOUT "+op.Id+" native spawn registered "+id+"; waiting for cockpit boarding");
+            if(walkingObserver!=null)walkingObserver.Close();
+            log("GALAXY SCOUT "+op.Id+" registered "+definition+" "+id+"; waiting for cockpit boarding");
             return 0;
         }
 
@@ -166,7 +199,7 @@ namespace Conquest
             }
             var bot=SpawnedScout(r);
             if(bot!=null&&!bot.IsDead)bot.Close();
-            r.ScoutObserver=0;observerRequested.Remove(r.Operation);scoutBoardingLogged.Remove(r.Operation);Save();
+            r.ScoutObserver=0;observerRequested.Remove(r.Operation);scoutBoardingLogged.Remove(r.Operation);scoutSeatSeen.Remove(r.Operation);scoutNextBoard.Remove(r.Operation);Save();
             return true;
         }
 
@@ -174,7 +207,7 @@ namespace Conquest
         {
             // An ejected surviving trooper stays in the scene. The airframe
             // mission ends, but a crash does not silently delete the character.
-            r.ScoutObserver=0;observerRequested.Remove(r.Operation);scoutBoardingLogged.Remove(r.Operation);
+            r.ScoutObserver=0;observerRequested.Remove(r.Operation);scoutBoardingLogged.Remove(r.Operation);scoutSeatSeen.Remove(r.Operation);scoutNextBoard.Remove(r.Operation);
         }
 
         internal string RetireLegacyScout(GalaxyCampaignSave s,GalaxyOperation op,Vector3D player)

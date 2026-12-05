@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <Bots>
+    <Bot xsi:type="MyObjectBuilder_HumanoidBotDefinition">
+      <Id>
+        <TypeId>MyObjectBuilder_HumanoidBot</TypeId>
+        <SubtypeId>CQ_ScoutPilot</SubtypeId>
+      </Id>
+      <DisplayName>DisplayName_Astronaut</DisplayName>
+      <BotModel>NPC_Astronaut</BotModel>
+      <BotBehaviorTree Subtype="CQ_ScoutPilotHoldSeat" />
+      <BehaviorType>CombatAstronaut</BehaviorType>
+      <TargetType>Astronaut</TargetType>
+      <Public>false</Public>
+      <AvailableInSurvival>false</AvailableInSurvival>
+      <RemoveAfterDeath>true</RemoveAfterDeath>
+      <TargetGrids>false</TargetGrids>
+      <TargetCharacters>false</TargetCharacters>
+      <UseFactionColor>true</UseFactionColor>
+      <JoinSpawnerFaction>true</JoinSpawnerFaction>
+      <DisableBroadcasting>true</DisableBroadcasting>
+      <Invulnerable>false</Invulnerable>
+      <AgentHeight>1.6</AgentHeight>
+      <AgentRadius>0.32</AgentRadius>
+      <AgentMaxClimb>0.28125</AgentMaxClimb>
+    </Bot>
+  </Bots>
+  <AIBehaviors>
+    <AIBehavior xsi:type="MyObjectBuilder_BehaviorTreeDefinition">
+      <Id Type="MyObjectBuilder_BehaviorTreeDefinition" Subtype="CQ_ScoutPilotHoldSeat" />
+      <PreemptOnTakeover>true</PreemptOnTakeover>
+      <FirstNode xsi:type="MyObjectBuilder_BehaviorTreeSelectorNode">
+        <BTNodes>
+          <BTNode xsi:type="MyObjectBuilder_BehaviorTreeActionNode">
+            <ActionName>StaySeated</ActionName>
+          </BTNode>
+          <BTNode xsi:type="MyObjectBuilder_BehaviorTreeActionNode">
+            <ActionName>DummySucceedingNode</ActionName>
+          </BTNode>
+        </BTNodes>
+        <Name>StaySeatedOrWaitForBoarding</Name>
+      </FirstNode>
+      <Behavior>CombatAstronaut</Behavior>
+    </AIBehavior>
+  </AIBehaviors>
+</Definitions>
