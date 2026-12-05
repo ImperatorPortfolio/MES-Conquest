@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Ingame;
+using IMyTextSurfaceProvider = Sandbox.ModAPI.IMyTextSurfaceProvider;
 using VRage.Game.GUI.TextPanel;
 using VRage.Game.ModAPI;
 using VRage.ModAPI;
