@@ -9,12 +9,12 @@ using VRageMath;
 namespace Conquest
 {
     // Conquest supplies a pad-relative pose. The vanilla Recorder and Move
-    // blocks fly it. A missed close-in capture can use Keen Remote Control docking mode.
+    // blocks fly it. The connector pair, not waypoint completion, proves capture.
     internal sealed class GalaxyScoutDocking
     {
         private const string ActivateBehavior="ActivateBehavior";
         private const double PadClearance=36;
-        private const string RemoteCapture="CQ Pad / Remote capture";
+        private const double LowerGateHeight=12;
         private sealed class Waypoint : IMyAutopilotWaypoint
         {
             public MatrixD Matrix{get;private set;}
@@ -27,26 +27,23 @@ namespace Conquest
         private readonly List<IMyAutopilotWaypoint> points=new List<IMyAutopilotWaypoint>();
         private long padId;
         private int stage,started,deadline,pendingCount,progressAt,quietSince;
-        private bool retryWithRemote;
+        private bool retried;
         private double bestHeight;
         private double approachHeight;
         private string reason;
 
-        internal bool Active{get{return stage>0||retryWithRemote&&stage==0;}}
+        internal bool Active{get{return stage>0||retried&&stage==0;}}
         internal void Cancel(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
             Sandbox.ModAPI.IMyFlightMovementBlock move)
         {
             Stop(recorder,move);
-            StopRemoteCapture(remote);
-            stage=0;padId=0;reason=null;pendingCount=0;retryWithRemote=false;quietSince=0;
-        }
-
-        private void StopRemoteCapture(Sandbox.ModAPI.IMyRemoteControl remote)
-        {
-            if(remote==null||(stage!=3&&remote.CurrentWaypoint.Name!=RemoteCapture))return;
-            remote.SetAutoPilotEnabled(false);
-            remote.ClearWaypoints();
-            remote.SetDockingMode(false);
+            if(remote!=null&&remote.CurrentWaypoint.Name=="CQ Pad / Remote capture")
+            {
+                remote.SetAutoPilotEnabled(false);
+                remote.ClearWaypoints();
+                remote.SetDockingMode(false);
+            }
+            stage=0;padId=0;reason=null;pendingCount=0;retried=false;quietSince=0;
         }
 
         private static void Stop(Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move)
@@ -57,9 +54,9 @@ namespace Conquest
             if(active!=null&&active.GetValue(move))active.SetValue(move,false);
         }
 
-        private string Hold(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move,string why)
+        private string Hold(Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move,string why)
         {
-            Stop(recorder,move);StopRemoteCapture(remote);stage=-1;reason=why;pendingCount=0;return why;
+            Stop(recorder,move);stage=-1;reason=why;pendingCount=0;return why;
         }
 
         internal string Follow(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
@@ -67,9 +64,13 @@ namespace Conquest
             int ticks,Action<string> log)
         {
             if(padId!=pad.EntityId){Cancel(remote,recorder,move);padId=pad.EntityId;}
-            if(stage!=3&&remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+            if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
             if(pad.Status==MyShipConnectorStatus.Connected)
-            {Cancel(remote,recorder,move);return "Home Scout Pad is occupied";}
+            {
+                bool exact=dock.Status==MyShipConnectorStatus.Connected&&dock.OtherConnector!=null&&dock.OtherConnector.EntityId==pad.EntityId;
+                Cancel(remote,recorder,move);
+                return exact?"Connected to Scout Pad":"Home Scout Pad is occupied";
+            }
 
             var padMatrix=pad.WorldMatrix;
             var up=padMatrix.Forward;
@@ -93,22 +94,22 @@ namespace Conquest
             Sandbox.ModAPI.IMyPathRecorderComponent route;
             var activate=move==null?null:move.GetProperty(ActivateBehavior) as ITerminalProperty<bool>;
             if(recorder==null||!recorder.IsWorking||move==null||!move.IsWorking||activate==null||!recorder.GetComponent(out route))
-                return Hold(remote,recorder,move,"Docking held: AI Recorder or AI Flight unavailable");
-            if(route.IsRecording)return Hold(remote,recorder,move,"Docking held: AI Recorder is recording");
+                return Hold(recorder,move,"Docking held: AI Recorder or AI Flight unavailable");
+            if(route.IsRecording)return Hold(recorder,move,"Docking held: AI Recorder is recording");
 
             if(pendingCount!=0)
             {
                 points.Clear();route.GetWaypoints(points);
                 if(points.Count!=pendingCount)
                 {
-                    if(ticks-started>4)return Hold(remote,recorder,move,"Docking held: native waypoints were not accepted");
+                    if(ticks-started>4)return Hold(recorder,move,"Docking held: native waypoints were not accepted");
                     return "Loading Scout Pad waypoints";
                 }
                 activate.SetValue(move,true);
                 route.Play();
                 pendingCount=0;
                 if(!route.IsPlaying)
-                    return Hold(remote,recorder,move,"Docking held: vanilla AI Recorder refused to play");
+                    return Hold(recorder,move,"Docking held: vanilla AI Recorder refused to play");
                 return stage==2?"AI Flight descending to Scout Pad":"AI Flight approaching Scout Pad";
             }
 
@@ -134,72 +135,59 @@ namespace Conquest
             if(stage==1&&side<1.5&&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&remote.GetShipSpeed()<.75)
             {
                 if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
-                    return Hold(remote,recorder,move,"Docking held: Scout Pad descent lane is obstructed");
+                    return Hold(recorder,move,"Docking held: Scout Pad descent lane is obstructed");
                 started=ticks;deadline=ticks+70;progressAt=ticks;bestHeight=height;quietSince=0;
-                if(retryWithRemote)
-                {
-                    Stop(recorder,move);
-                    if(route.IsPlaying||move.IsAutoPilotEnabled)
-                        return Hold(remote,recorder,move,"Docking held: AI Flight did not release control");
-                    // The native Remote Control definition does not apply the
-                    // AI Move block's terrain-height bias. Use only in a checked lane.
-                    remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
-                    remote.SetDockingMode(true);
-                    remote.Direction=Base6Directions.Direction.Down;
-                    remote.SpeedLimit=1;
-                    remote.SetCollisionAvoidance(false);
-                    remote.FlightMode=FlightMode.OneWay;
-                    var remoteFromDock=remote.WorldMatrix*MatrixD.Invert(dock.WorldMatrix);
-                    remote.AddWaypoint((remoteFromDock*mate).Translation,RemoteCapture);
-                    stage=3;remote.SetAutoPilotEnabled(true);
-                    log("Keen Remote Control docking mode: precision retry to pad "+pad.EntityId);
-                    return "Remote Control precision retry";
-                }
-                QueueRoute(move,route,false,1,null,new Waypoint(recorderFromDock*mate,"CQ Pad / Precision dock"));
-                stage=2;log("AI Recorder precision descent to Scout Pad "+pad.EntityId);
+                // Keep alignment and descent in one Recorder run. Starting a new
+                // run with the connector as its first target can finish short.
+                var gate=mate;gate.Translation=pad.GetPosition()+up*approachHeight;
+                var lower=mate;lower.Translation=pad.GetPosition()+up*Math.Max(LowerGateHeight,mateGap+4);
+                QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*gate,"CQ Pad / Precision alignment"),
+                    new Waypoint(recorderFromDock*lower,"CQ Pad / Lower approach"),
+                    new Waypoint(recorderFromDock*mate,"CQ Pad / Precision dock"));
+                stage=2;log("AI Recorder staged precision descent to Scout Pad "+pad.EntityId);
                 return "AI Flight descending to Scout Pad";
             }
             if(stage==1)
             {
-                if(ticks>deadline)return Hold(remote,recorder,move,"Docking held: native AI did not align above pad");
+                if(ticks>deadline)return Hold(recorder,move,"Docking held: native AI did not align above pad");
                 return "AI Flight approaching Scout Pad";
             }
 
-            bool driving=stage==3?remote.IsAutoPilotEnabled:route.IsPlaying&&move.IsAutoPilotEnabled;
+            bool driving=route.IsPlaying&&move.IsAutoPilotEnabled;
             if(driving)quietSince=0;
             else if(quietSince==0)quietSince=ticks;
             if(height<bestHeight-.5){bestHeight=height;progressAt=ticks;}
-            var owner=stage==3?"Remote Control":"AI Flight";
+
             if(ticks%5==0)
             {
                 var waypoint=move.CurrentWaypoint;
                 var f=System.Globalization.CultureInfo.InvariantCulture;
-                log("precision sample: driver="+owner+", height="+height.ToString("F1",f)+" m, lateral="+
+                log("precision sample: driver=AI Flight, height="+height.ToString("F1",f)+" m, lateral="+
                     side.ToString("F1",f)+" m, speed="+remote.GetShipSpeed().ToString("F1",f)+" m/s, waypoint="+
-                    (stage==3?(driving?RemoteCapture:"none"):(waypoint==null?"none":waypoint.Name))+
+                    (waypoint==null?"none":waypoint.Name)+", aboveMate="+(height-mateGap).ToString("F1",f)+" m"+
                     ", moveAlt="+move.MinimalAltitude.ToString("F1",f)+" m, dock="+dock.Status+", pad="+pad.Status);
             }
             if(height>mateGap+1&&ticks%3==0&&!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
-                return Hold(remote,recorder,move,"Docking held: Scout Pad descent lane became obstructed");
+                return Hold(recorder,move,"Docking held: Scout Pad descent lane became obstructed");
 
             string missed=null;
             if(side>5||height<.1||!aligned)missed="scout left the precision docking lane";
-            else if(quietSince!=0&&ticks-quietSince>=2)missed=owner+" ended its waypoint without connector lock";
-            else if(ticks-progressAt>13||ticks>deadline)missed=owner+" stopped closing on the pad";
+            else if(quietSince!=0&&ticks-quietSince>=2)missed="AI Flight ended its waypoint without connector lock";
+            else if(ticks-progressAt>13||ticks>deadline)missed="AI Flight stopped closing on the pad";
             if(missed!=null)
             {
-                if(!retryWithRemote&&height>mateGap+2)
+                if(!retried&&aligned&&side<=5&&height>mateGap+2)
                 {
-                    Stop(recorder,move);stage=0;pendingCount=0;quietSince=0;retryWithRemote=true;
-                    log(missed+"; returning overhead for a Keen Remote Control docking retry");
+                    Stop(recorder,move);stage=0;pendingCount=0;quietSince=0;retried=true;
+                    log(missed+"; returning overhead for one Keen AI Flight retry");
                     return "Repositioning above Scout Pad for a native docking retry";
                 }
-                return Hold(remote,recorder,move,"Docking held: "+missed);
+                return Hold(recorder,move,"Docking held: "+missed);
             }
-            return stage==3?"Remote Control precision retry":"AI Flight descending to Scout Pad";
+            return "AI Flight descending to Scout Pad";
         }
 
-        private void QueueRoute(Sandbox.ModAPI.IMyFlightMovementBlock move,Sandbox.ModAPI.IMyPathRecorderComponent route,bool avoidance,float speed,Waypoint first,Waypoint last)
+        private void QueueRoute(Sandbox.ModAPI.IMyFlightMovementBlock move,Sandbox.ModAPI.IMyPathRecorderComponent route,bool avoidance,float speed,Waypoint first,Waypoint last,Waypoint final=null)
         {
             if(route.IsPlaying)route.StopPlay();
             route.DeleteAllWaypoints();
@@ -213,7 +201,8 @@ namespace Conquest
             move.SpeedLimit=speed;
             if(first!=null)route.AddWaypoint(first);
             route.AddWaypoint(last);
-            pendingCount=first==null?1:2;
+            if(final!=null)route.AddWaypoint(final);
+            pendingCount=(first==null?1:2)+(final==null?0:1);
         }
 
         private static bool ClearLane(Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,
