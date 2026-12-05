@@ -166,8 +166,8 @@ namespace Conquest
                         return "Launch held: attached to a different connector";
                     SetServiceMode(false);dock.Disconnect();return "Undocking from scout pad";
                 }
-                double height=Vector3D.Dot(here-planet.Surface(direction),direction);
-                if(phase==GalaxyScout.Outbound&&height<25)
+                double launchHeight=Vector3D.Dot(here-planet.Surface(direction),direction);
+                if(phase==GalaxyScout.Outbound&&launchHeight<25)
                 {
                     if(!remote.IsAutoPilotEnabled)
                     {
@@ -183,7 +183,7 @@ namespace Conquest
                         remote.ClearWaypoints();
                         remote.Direction=Base6Directions.Direction.Forward;
                         remote.SpeedLimit=5;remote.SetCollisionAvoidance(false);remote.FlightMode=FlightMode.OneWay;
-                        remote.AddWaypoint(here+direction*(30-height),"CQ rise clear of apron");
+                        remote.AddWaypoint(here+direction*(30-launchHeight),"CQ rise clear of apron");
                         remote.SetAutoPilotEnabled(true);
                     }
                     return "Climbing from boarding apron";
