@@ -56,6 +56,26 @@ namespace Conquest
             var owner=block==null?null:MyAPIGateway.Session.Factions.TryGetPlayerFaction(block.OwnerId);
             return owner!=null&&owner.FactionId==faction;
         }
+        private static bool CrewOwnsBed(Sandbox.ModAPI.IMyCryoChamber bed,long faction,IMySlimBlock slim=null)
+        {
+            if(bed==null||!bed.CubeGrid.IsStatic)return false;
+            if(bed.OwnerId!=0)return CrewOwns(bed,faction);
+
+            // Beds can have a builder but no terminal owner. Count those only on an owned faction station.
+            bool owned=false;
+            foreach(long id in bed.CubeGrid.BigOwners)
+            {
+                var stationOwner=MyAPIGateway.Session.Factions.TryGetPlayerFaction(id);
+                if(stationOwner==null||stationOwner.FactionId!=faction)return false;
+                owned=true;
+            }
+            if(!owned)return false;
+            if(slim==null)slim=bed.CubeGrid.GetCubeBlock(bed.Position);
+            var native=slim==null?null:slim.GetObjectBuilder();
+            if(native==null||native.BuiltBy==0)return false;
+            var builder=MyAPIGateway.Session.Factions.TryGetPlayerFaction(native.BuiltBy);
+            return builder!=null&&builder.FactionId==faction;
+        }
         private static string CrewName(GalaxyScoutPerson p)
         {return "CQ Scout Crew "+p.Faction.ToString(CultureInfo.InvariantCulture)+"/"+p.Id;}
         private static bool CrewNameMatches(GalaxyScoutPerson p,IMyCharacter bot)
@@ -84,7 +104,7 @@ namespace Conquest
         private Sandbox.ModAPI.IMyCryoChamber Berth(GalaxyScoutPerson p)
         {
             var bed=Entity(p.Bed) as Sandbox.ModAPI.IMyCryoChamber;
-            return bed!=null&&bed.IsFunctional&&bed.IsWorking&&CrewOwns(bed,p.Faction)&&ConquestConnectorPurpose.IsScoutBed(bed)?bed:null;
+            return bed!=null&&bed.IsFunctional&&bed.IsWorking&&ConquestConnectorPurpose.IsScoutBed(bed)&&CrewOwnsBed(bed,p.Faction)?bed:null;
         }
 
         internal bool HasScoutPerson(GalaxyCampaignSave s,long world,long faction,long ship)
@@ -110,15 +130,33 @@ namespace Conquest
             }
             bedBlocks.Clear();pad.CubeGrid.GetBlocks(bedBlocks,x=>x.FatBlock is Sandbox.ModAPI.IMyCryoChamber);
             double near=double.MaxValue;
+            int reason=0;
             foreach(var x in bedBlocks)
             {
                 var bed=x.FatBlock as Sandbox.ModAPI.IMyCryoChamber;
-                if(!bed.IsFunctional||!bed.IsWorking||!ConquestConnectorPurpose.IsScoutBed(bed)||!CrewOwns(bed,faction)||
-                    roster.People.Exists(a=>!a.Lost&&a.Bed==bed.EntityId))continue;
+                if(!ConquestConnectorPurpose.IsBed(bed))continue;
+                reason=Math.Max(reason,1);
+                if(!ConquestConnectorPurpose.IsScoutBed(bed))continue;
+                reason=Math.Max(reason,2);
+                if(!CrewOwnsBed(bed,faction,x))continue;
+                reason=Math.Max(reason,3);
+                if(!bed.IsFunctional||!bed.IsWorking)continue;
+                reason=Math.Max(reason,4);
+                if(roster.People.Exists(a=>!a.Lost&&a.Bed==bed.EntityId))continue;
                 double d=Vector3D.DistanceSquared(pad.GetPosition(),bed.GetPosition());
                 if(d<near){berth=bed;near=d;}
             }
-            if(berth==null)return "Set an unused, powered bed on the Scout Pad's base to Scout Bed.";
+            if(berth==null)
+            {
+                switch(reason)
+                {
+                    case 1:return "On the bed's terminal, set Conquest Purpose to Scout Bed.";
+                    case 2:return "The Scout Bed must belong to your faction or be built by your faction on its station.";
+                    case 3:return "The Scout Bed is off, unpowered, or unfinished.";
+                    case 4:return "The Scout Bed is already assigned to a scout.";
+                    default:return "No supported bed found on the selected Scout Pad's grid.";
+                }
+            }
             if(!Bedside(berth,out position))return "Clear a walkable floor space next to the Scout Bed.";
             return null;
         }
