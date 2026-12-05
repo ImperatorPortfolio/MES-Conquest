@@ -407,7 +407,7 @@ namespace Conquest
             if(a.Returning){a.Target=-1;a.Returning=false;a.ResponseDirection=Vector3D.Zero;return;}
             if(a.Kind==Troops&&s.Turn==a.Arrival&&w.Control[a.Target]==a.Owner)return;
             a.Completed=s.Turn;
-            
+
             if(a.Kind==Prospector&&w.Control[a.Target]==a.Owner&&Buildable(s,w,a.Owner,a.Target))
             {
                 var definition=AssetCatalogue.Get(InstallationKind.Mine);
@@ -484,6 +484,12 @@ namespace Conquest
                 return;
             }
             if(physical||s.Turn<a.Arrival)return;
+            if(f.Player)
+            {
+                if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
+                    GalaxyScout.Recall(a,w,s.Turn,GalaxyScout.Direction(a,w,s.Turn),"Scouting signal lost; no verified report");
+                return;
+            }
             if(phase==GalaxyScout.Outbound){a.ScoutPhase=GalaxyScout.Observe;a.Arrival=s.Turn+1;return;}
             if(phase==GalaxyScout.Observe)
             {

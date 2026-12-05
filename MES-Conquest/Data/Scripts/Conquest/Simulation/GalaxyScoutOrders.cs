@@ -104,12 +104,12 @@ namespace Conquest
             var w=GalaxyCampaignRules.Find(State,worldId);
             if(w==null||direction.LengthSquared()<.1)return;
             direction=Vector3D.Normalize(direction);
-            int cell=TerritorialControl.Region(direction),target=w.Control[cell];
+            int cell=TerritorialControl.Region(direction),target=SurfaceIntel(worldId).Known(direction);
             if(ForecastFrontier.Distance(GalaxyScout.Home(op),direction,w.Radius)>Math.Min(w.Radius*1.65,110000))
             {say("That destination is outside this scout's range.");return;}
             if(target>=0&&target!=owner&&State.Diplomacy[owner*State.Factions.Count+target]<0&&
                 !GalaxyOperations.Operational(State,w,owner,InstallationKind.IntelligenceCenter))
-            {say("Scouting hostile sectors requires an operational Intelligence Centre.");return;}
+            {say("Scouting identified hostile territory requires an operational Intelligence Centre.");return;}
             if(!GalaxyScout.CanFund(State.Factions[owner],op,GalaxyScout.Upkeep))
             {say("Scout sortie needs 2,000 campaign credits or remaining starter sortie allowance.");return;}
             var crewFailure=physicalAssets.AuthorizeScoutPerson(State,op);
@@ -179,7 +179,7 @@ namespace Conquest
             int owner=ReconOwner();if(State==null||owner<0)return false;
             GalaxyReconReport report=null;
             foreach(var r in State.Recon)
-                if(r.Owner==owner&&r.Scout==id&&(report==null||r.Turn>=report.Turn))report=r;
+                if(r.Owner==owner&&r.Scout==id&&r.ObservedLive&&r.CameraSamples>0&&(report==null||r.Turn>=report.Turn))report=r;
             if(report==null){say("This scout has not reported yet.");return false;}
             return mark("CQ Scout #"+id+" / Last report","Conquest scout report "+id,report.Fix);
         }
@@ -188,13 +188,9 @@ namespace Conquest
         {
             if(State==null)return null;
             var r=GalaxyScout.Latest(State,world,ReconOwner(),cell);
-            if(r==null)return null;
-            if(r.ObservedLive)
-                return (r.Expires<State.Turn?"Last known":"Camera report")+" R"+r.Turn+": "+r.CameraSamples+
-                    " fix(es), "+r.CameraContacts+" contact(s). Unseen area not cleared."+
-                    (string.IsNullOrEmpty(r.Contacts)?"":" "+r.Contacts);
-            return (r.Expires<State.Turn?"Last known estimate":"Campaign estimate")+" R"+r.Turn+": "+
-                r.Facilities+" facilities, "+r.Units+" units"+(string.IsNullOrEmpty(r.Contacts)?"":" / "+r.Contacts);
+            if(r==null||!r.ObservedLive||r.CameraSamples<=0)return null;
+            return "Camera report R"+r.Turn+": "+r.CameraSamples+" fix(es), "+r.CameraContacts+
+                " contact(s). Unseen area not cleared."+(string.IsNullOrEmpty(r.Contacts)?"":" "+r.Contacts);
         }
 
         internal void ScoutChat(string[] args)

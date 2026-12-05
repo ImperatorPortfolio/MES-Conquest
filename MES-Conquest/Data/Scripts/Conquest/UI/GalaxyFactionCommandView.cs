@@ -109,23 +109,34 @@ namespace Conquest
 
             if(!commandOrbit)
             {
-                CommandMapKey(.033f,.690f,CommandBlue,"Your faction");
-                CommandMapKey(.033f,.716f,CommandOrange,"Other control");
-                CommandMapKey(.033f,.742f,new Color(157,178,194,120),"Unclaimed");
-                CommandMapKey(.170f,.690f,CommandGreen,"Friendly");
+                CommandMapKey(.033f,.690f,CommandBlue,"Live visibility");
+                CommandMapKey(.033f,.716f,new Color(102,122,143),"Last known");
+                CommandMapKey(.033f,.742f,new Color(17,26,40),"Unexplored");
                 if(world!=null)CommandScale(world);
                 if(!commandTarget&&canvas.HasCursor&&CommandChart.Contains(canvas.Cursor)&&s!=null&&world!=null)
                 {
                     var vector=commandView.Direction(Local(CommandChart,canvas.Cursor));
-                    int cell=TerritorialControl.Region(vector),slot=world.Control[cell];
+                    int cell=TerritorialControl.Region(vector);
                     var p=canvas.ToPixels(canvas.Cursor);
                     PlanetMarker m;
-                    string label=TryPickMarker(s,p,out m)?m.Operation!=null?CommandName(m.Operation)+" #"+m.Operation.Id:
-                        m.Headquarters!=null?"Headquarters":m.Market!=null?"Trade station":"Claim site":
-                        "Sector "+(cell+1).ToString("000",CultureInfo.InvariantCulture);
-                    string name=slot>=0&&slot<s.Factions.Count?s.Factions[slot].Name:"Unclaimed";
-                    canvas.CommandRound(new ConquestRect(.032f,.235f,.352f,.046f),6,new Color(9,22,33,230));
+                    string detail;
+                    string name=SurfaceIntelLabel(s,world,vector,out detail);
+                    string label="Sector "+(cell+1).ToString("000",CultureInfo.InvariantCulture);
+                    if(TryPickMarker(s,p,out m))
+                    {
+                        if(m.Intel!=null)
+                        {
+                            label=m.Intel.Name;
+                            name=(m.HistoricIntel?"LAST KNOWN":"LIVE")+" / R"+m.Intel.Turn;
+                            detail=m.Intel.Detail;
+                        }
+                        else if(m.Operation!=null){label=CommandName(m.Operation)+" #"+m.Operation.Id;name=m.Operation.Owner==owner?"OWN ASSET":"LIVE CONTACT";}
+                        else if(m.Headquarters!=null)label="Headquarters";
+                        else if(m.Market!=null)label="Trade station";
+                    }
+                    canvas.CommandRound(new ConquestRect(.032f,.235f,.352f,detail==null?.046f:.071f),6,new Color(9,22,33,241));
                     canvas.Text(label+"  /  "+name,.040f,.244f,.334f,.57f,Color.White);
+                    if(detail!=null)canvas.Text(detail,.040f,.272f,.334f,.48f,CommandDim);
                 }
             }
             else canvas.Text("Click a world to open its surface  /  Scroll to zoom",.033f,.746f,.348f,.55f,CommandDim);
@@ -178,10 +189,11 @@ namespace Conquest
         {
             string title=commandPage==CommandPage.Overview?"Command":commandPage==CommandPage.Facilities?"Facilities":
                 commandPage==CommandPage.Diplomacy?"Factions":commandPage==CommandPage.Logistics?"Expeditions":
-                commandPage==CommandPage.Intel?"Reports":commandPage==CommandPage.Active?"In progress":"Assets";
+                commandPage==CommandPage.Intel?(commandIntelEvents?"Events":"Reports"):commandPage==CommandPage.Active?"In progress":"Assets";
             canvas.Text(title,.414f,.189f,.104f,.75f,Color.White);
             if(commandPage==CommandPage.Orders||commandPage==CommandPage.Forces)
                 for(int i=0;i<CommandFilters.Length;i++)canvas.CommandButton(CommandFilter(i),CommandFilters[i],i==commandFilter);
+            if(commandPage==CommandPage.Intel)canvas.CommandButton(commandIntelSwitch,commandIntelEvents?"Camera reports":"Surface events",commandIntelEvents);
             if(commandPage==CommandPage.Facilities)canvas.CommandButton(CommandBuild,commandBuild?"Show facilities":"Build here",commandBuild,owner>=0);
             canvas.CommandRound(new ConquestRect(.408f,.230f,.214f,.031f),4,new Color(33,47,63));
             canvas.Text(commandBuild?"Catalogue":commandPage==CommandPage.Overview?"Faction readiness":"Name",.416f,.233f,.134f,.54f,CommandDim);
@@ -219,8 +231,17 @@ namespace Conquest
                 }
                 else if(commandPage==CommandPage.Intel)
                 {
-                    var intel=commandReports[index];name=CommandWorldName(s,intel.World)+" / "+(intel.Cell+1);
-                    status=intel.Expires<s.Turn?"Expired":intel.ObservedLive?"Camera":"Strategic";selected=index==commandReport;icon="intel";colour=CommandBlue;
+                    if(commandIntelEvents)
+                    {
+                        var e=commandEvents[index];name=e.Name;
+                        status=runtime.SurfaceIntel(body).IsLive(e.Direction)?"In view":"Last known";
+                        selected=index==commandEvent;icon="intel";colour=CommandOrange;
+                    }
+                    else
+                    {
+                        var intel=commandReports[index];name=CommandWorldName(s,intel.World)+" / "+(intel.Cell+1);
+                        status=CommandReportLive(s,intel)?"In view":"Last known";selected=index==commandReport;icon="intel";colour=CommandBlue;
+                    }
                 }
                 else
                 {
@@ -250,6 +271,12 @@ namespace Conquest
                 CommandCentered((commandScroll+1)+" / "+((count-1)/CommandRows+1),
                     new ConquestRect(.470f,.740f,.087f,.032f),.52f,CommandDim);
             }
+        }
+
+        private bool CommandReportLive(GalaxyCampaignSave s,GalaxyReconReport report)
+        {
+            var w=GalaxyCampaignRules.Find(s,report.World);
+            return w!=null&&runtime.SurfaceIntel(w.Id).IsLive(report.Fix-w.Centre);
         }
 
         private static string CommandVoyageName(GalaxyExpedition a)
@@ -328,13 +355,24 @@ namespace Conquest
             }
             if(commandPage==CommandPage.Intel)
             {
+                if(commandIntelEvents)
+                {
+                    CommandDetailTitle("SURFACE EVENTS",CommandWorldName(s,body)+" / Observed campaign changes","intel");
+                    if(commandEvents.Count==0)
+                    {CommandText("No battles or territory changes observed on this world yet.",.650f,.283f,.309f);return;}
+                    var e=commandEvents[commandEvent];
+                    CommandField("Event",e.Name,.276f,Color.White);
+                    CommandField("Observed","Round "+e.Turn+" / "+(runtime.SurfaceIntel(body).IsLive(e.Direction)?"In view":"Last known"),.313f,CommandBlue);
+                    CommandText(e.Detail,.650f,.367f,.309f);
+                    canvas.CommandButton(CommandLocate,"Locate on map");return;
+                }
                 CommandDetailTitle("RECON INTELLIGENCE","Faction sightings and survey reports","intel");
                 if(commandReports.Count==0){CommandText("No scout reports yet. Assign a survey under Orders.",.650f,.283f,.309f);return;}
                 var report=commandReports[commandReport];
                 CommandField("Location",CommandWorldName(s,report.World)+"  /  Sector "+(report.Cell+1),.276f,Color.White);
-                CommandField("Source",(report.ObservedLive?"Live camera":"Strategic report")+"  /  Scout #"+report.Scout,.313f,CommandBlue);
-                CommandField("Age",(s.Turn-report.Turn)+" rounds"+(report.Expires<s.Turn?"  /  Expired":""),.350f,CommandDim);
-                CommandField("Observed",report.Facilities+" facilities  /  "+report.Units+" units",.387f,Color.White);
+                CommandField("Source","Verified camera report  /  Scout #"+report.Scout,.313f,CommandBlue);
+                CommandField("Age",(s.Turn-report.Turn)+" rounds  /  "+(CommandReportLive(s,report)?"In view":"Last known"),.350f,CommandDim);
+                CommandField("Observed",report.CameraSamples+" camera fixes  /  "+report.CameraContacts+" contacts",.387f,Color.White);
                 CommandText(report.Contacts,.650f,.425f,.309f);
                 canvas.CommandButton(CommandLocate,"Locate on map");return;
             }

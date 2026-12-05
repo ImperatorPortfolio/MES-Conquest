@@ -103,7 +103,7 @@ namespace Conquest
         {save.ClockTicks=elapsedClockTicks;MyAPIGateway.Utilities.SetVariable<string>(Key,MyAPIGateway.Utilities.SerializeToXML(save));}
 
         internal void SaveClock()
-        {if(!failed&&State!=null&&State.ClockTicks!=elapsedClockTicks)Persist(State);}
+        {if(!failed&&State!=null&&State.ClockTicks!=elapsedClockTicks)Persist(State);FlushFog();}
 
         private const string DebugFreeShipFlag="MES-Conquest.debug-free-ships.txt";
         private bool OfflineShipDebugAllowed
@@ -312,11 +312,12 @@ namespace Conquest
                 foreach(var h in State.Sites)
                 {
                     if(h.Owner!=owner)continue;var w=GalaxyCampaignRules.Find(State,h.World);
-                    if(w==null||FindSurface(h.World)==null||filter.Length>0&&!string.Equals(filter,w.Name,StringComparison.OrdinalIgnoreCase))continue;
+                    if(w==null||FindSurface(h.World)==null||filter.Length>0&&!string.Equals(filter,w.Name,StringComparison.OrdinalIgnoreCase)||
+                        owner!=ReconOwner()&&!SurfaceIntel(w.Id).IsLive(streamer.Position(h)-w.Centre))continue;
                     double d=Vector3D.DistanceSquared(observer,h.Position);
                     if(d<distance){chosen=h;distance=d;}
                 }
-                if(chosen==null){say("No surveyed HQ for that faction on a loaded matching world.");return;}
+                if(chosen==null){say("No HQ for that faction is currently visible on a matching world.");return;}
                 Waypoint(chosen);return;
             }
             say("Use /cq for the System Map, or /cq hq TAG [world] for a surveyed site.");
@@ -379,6 +380,9 @@ namespace Conquest
                     if(draft==null&&State!=null&&frame%180==0)
                         try{RefreshPlayerHq();}
                         catch(Exception e){log("GALAXY PLAYER HQ SURVEY DEFERRED "+e.Message);}
+                    if(draft==null&&State!=null&&frame%120==0)
+                        try{UpdateSurfaceIntel();}catch(Exception e){if(frame%1800==0)log("GALAXY INTEL refresh deferred: "+e.Message);}
+                    if(draft==null&&State!=null&&frame%1800==0)FlushFog();
                     if(draft==null&&State!=null&&State.AutoAdvance&&State.Winner<0&&++elapsedClockTicks>=AutoPeriod)CommitTurn();
                 }
                 catch(Exception e){Fail("Conquest initialization or advance failed; see game log.",e);}
@@ -613,8 +617,10 @@ namespace Conquest
             {
                 var old=GalaxyCampaignRules.Find(State,w.Id);
                 for(int i=0;i<w.Control.Length;i++)
-                if(old.Control[i]>=0&&w.Control[i]!=old.Control[i])
+                if(w.Control[i]!=old.Control[i])
                 {
+                    RecordSurfaceChange(next,w,i);
+                    if(old.Control[i]<0)continue;
                     if(w.Control[i]<0)
                     {
                         log("GALAXY CONTROL LOST "+w.Name+" sector="+(i+1)+" former="+State.Factions[old.Control[i]].Tag);
@@ -651,7 +657,7 @@ namespace Conquest
         {
             if(State==null)return false;
             var world=GalaxyCampaignRules.Find(State,h.World);
-            if(world==null)return false;
+            if(world==null||h.Owner!=ReconOwner()&&!SurfaceIntel(h.World).IsLive(streamer.Position(h)-world.Centre))return false;
             return mark(State.Factions[h.Owner].Tag+" HQ / "+world.Name,
                 "MES-Conquest galaxy objective "+h.World+"/"+h.Cell,streamer.Position(h));
         }
@@ -664,7 +670,7 @@ namespace Conquest
 
         internal bool OperationWaypoint(GalaxyOperation op)
         {
-            if(State==null||op.OrePending||op.Ready>State.Turn||GalaxyExpeditions.HoldsCargo(State,op.Id)||op.Kind==GalaxyOperations.Scout&&!CanSeeScout(op))return false;
+            if(State==null||op.OrePending||op.Ready>State.Turn||GalaxyExpeditions.HoldsCargo(State,op.Id)||!CanObserveAsset(op))return false;
             var world=GalaxyCampaignRules.Find(State,op.World);var surface=FindSurface(op.World);
             if(world==null||surface==null)return false;
             if(GalaxyOperations.Facility(op))
@@ -796,12 +802,13 @@ namespace Conquest
                 Vector3D confirmed;
                 if(!GalaxyOperations.Facility(op))
                 {
-                    if((op.Owner==ReconOwner()||op.Kind!=GalaxyOperations.Scout||CanSeeScout(op))&&
+                    if(CanObserveAsset(op)&&
                         physicalAssets.TryLiveOperationPosition(id,out confirmed)&&
                         (Vector3D.DistanceSquared(gps.Coords,confirmed)>.01||gps.Name!=OperationName(op)))
                         refreshMarker(OperationName(op),OperationGpsKey(id),confirmed);
                     continue;
                 }
+                if(!CanObserveAsset(op))continue; // Leave the last-known waypoint in place.
                 if(physicalAssets.TryFixedPosition(id,out confirmed))
                 {
                     if(Vector3D.DistanceSquared(gps.Coords,confirmed)>.01)
@@ -818,7 +825,7 @@ namespace Conquest
             foreach(var op in State.Operations)
             {
                 Vector3D confirmed;
-                if(fixedSiteGps.Contains(op.Id)&&physicalAssets.TryFixedPosition(op.Id,out confirmed)&&
+                if(fixedSiteGps.Contains(op.Id)&&CanObserveAsset(op)&&physicalAssets.TryFixedPosition(op.Id,out confirmed)&&
                     mark(OperationName(op),OperationGpsKey(op.Id),confirmed))fixedSiteGps.Remove(op.Id);
             }
         }
@@ -1022,6 +1029,6 @@ namespace Conquest
             Persist(next);State=next;
         }
         internal void SuspendScoutDrops(){physicalAssets.SuspendScoutDrops();}
-        public void Dispose(){physicalAssets.StopScoutDrops();surfaceBorders.Clear();placements.Dispose();if(screen!=null){if(screen.IsOpen)screen.CloseNow();screen.ClearTerrain();}screen=null;}
+        public void Dispose(){FlushFog();physicalAssets.StopScoutDrops();surfaceBorders.Clear();placements.Dispose();if(screen!=null){if(screen.IsOpen)screen.CloseNow();screen.ClearTerrain();}screen=null;}
     }
 }

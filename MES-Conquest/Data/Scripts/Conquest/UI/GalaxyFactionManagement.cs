@@ -11,9 +11,9 @@ namespace Conquest
         private enum CommandPage { Overview, Orders, Facilities, Forces, Logistics, Diplomacy, Intel, Active }
         private CommandPage commandPage=CommandPage.Orders;
         private int commandFilter,commandScroll,commandMission;
-        private bool commandBuild,commandOrbit,commandTarget;
+        private bool commandBuild,commandOrbit,commandTarget,commandIntelEvents;
         private long commandAsset,commandVoyage,commandWorld;
-        private int commandRival=-1,commandReport;
+        private int commandRival=-1,commandReport,commandEvent;
         private string commandResult;
         private readonly PlanetMapViewport commandView=new PlanetMapViewport();
         private readonly SystemMapCamera commandCamera=new SystemMapCamera();
@@ -21,6 +21,10 @@ namespace Conquest
         private readonly List<GalaxyOperation> commandJobs=new List<GalaxyOperation>();
         private readonly List<GalaxyExpedition> commandRoutes=new List<GalaxyExpedition>();
         private readonly List<GalaxyReconReport> commandReports=new List<GalaxyReconReport>();
+        private readonly List<GalaxyFogContact> commandEvents=new List<GalaxyFogContact>();
+        private GalaxyFogView commandJournal;
+        private int commandJournalRevision=-1;
+        private readonly ConquestRect commandIntelSwitch=new ConquestRect(.518f,.185f,.102f,.033f);
         private readonly List<int> commandRivals=new List<int>();
         private GalaxyCampaignSave commandSnapshot;
         private int commandOwner=-2,commandOre,commandParts,commandHqs;
@@ -73,6 +77,7 @@ namespace Conquest
                 }
                 commandSnapshot=null;
             }
+            if(commandPage==CommandPage.Intel&&commandIntelEvents)RefreshCommandEvents(s);
             if(commandSnapshot==s&&commandOwner==owner)return;
             commandSnapshot=s;commandOwner=owner;
             commandRows.Clear();commandJobs.Clear();commandRoutes.Clear();commandRivals.Clear();commandReports.Clear();
@@ -105,11 +110,23 @@ namespace Conquest
             for(int i=0;i<s.Factions.Count;i++)if(i!=owner&&!s.Factions[i].Defeated)commandRivals.Add(i);
             commandRivals.Sort((l,r)=>string.CompareOrdinal(s.Factions[l].Tag,s.Factions[r].Tag));
             for(int i=s.Recon.Count-1;i>=0;i--)
-                if(s.Recon[i].Owner==owner)commandReports.Add(s.Recon[i]);
+                if(s.Recon[i].Owner==owner&&s.Recon[i].ObservedLive&&s.Recon[i].CameraSamples>0)commandReports.Add(s.Recon[i]);
             if(!commandRows.Exists(a=>a.Id==commandAsset))commandAsset=commandRows.Count==0?0:commandRows[0].Id;
             if(commandRoutes.Count>0&&!commandRoutes.Exists(x=>x.Id==commandVoyage))commandVoyage=commandRoutes[0].Id;
             if(!commandRivals.Contains(commandRival))commandRival=commandRivals.Count==0?-1:commandRivals[0];
             commandReport=Math.Min(commandReport,Math.Max(0,commandReports.Count-1));
+        }
+
+        private void RefreshCommandEvents(GalaxyCampaignSave s)
+        {
+            if(s==null||body==0){commandJournal=null;commandEvents.Clear();return;}
+            var intel=runtime.SurfaceIntel(body);
+            if(intel==commandJournal&&intel.JournalRevision==commandJournalRevision)return;
+            commandJournal=intel;commandJournalRevision=intel.JournalRevision;
+            commandEvents.Clear();
+            foreach(var e in intel.Memory.Contacts)if(e.Kind>=2)commandEvents.Add(e);
+            commandEvents.Sort((a,b)=>b.Turn!=a.Turn?b.Turn.CompareTo(a.Turn):string.CompareOrdinal(a.Key,b.Key));
+            commandEvent=Math.Min(commandEvent,Math.Max(0,commandEvents.Count-1));
         }
 
         private void CommandOrder(params string[] args){commandResult=runtime.FactionAction(args);}
@@ -121,7 +138,7 @@ namespace Conquest
             if(commandPage==CommandPage.Facilities&&commandBuild)return CommandBuilds.Length;
             if(commandPage==CommandPage.Logistics)return commandRoutes.Count;
             if(commandPage==CommandPage.Diplomacy)return commandRivals.Count;
-            if(commandPage==CommandPage.Intel)return commandReports.Count;
+            if(commandPage==CommandPage.Intel)return commandIntelEvents?commandEvents.Count:commandReports.Count;
             return commandRows.Count;
         }
         private int CommandFirst()
@@ -216,6 +233,8 @@ namespace Conquest
                     if(commandPage==CommandPage.Orders||commandPage==CommandPage.Forces)
                         for(int i=0;i<CommandFilters.Length;i++)if(CommandFilter(i).Contains(cursor))
                         {commandFilter=i;commandSnapshot=null;commandScroll=0;commandTarget=false;return;}
+                    if(commandPage==CommandPage.Intel&&commandIntelSwitch.Contains(cursor))
+                    {commandIntelEvents=!commandIntelEvents;commandScroll=0;RefreshCommandEvents(s);return;}
                     if(commandPage==CommandPage.Facilities&&CommandBuild.Contains(cursor))
                     {commandBuild=!commandBuild;commandScroll=0;commandResult=null;return;}
                     if(commandPage==CommandPage.Orders&&CommandNewScout.Contains(cursor)&&CanSpawnCommandScout(owner))
@@ -261,8 +280,7 @@ namespace Conquest
                 var scout=CommandSelected();commandTarget=false;
                 if(scout!=null&&scout.World==body&&scout.Kind==GalaxyOperations.Scout)
                 {
-                    runtime.ScoutOrder(scout.Id,body,commandView.Direction(Local(rect,cursor)),commandMission==1);
-                    commandResult=null;
+                    commandResult=runtime.OrderScoutFromMap(scout.Id,body,commandView.Direction(Local(rect,cursor)),commandMission==1);
                 }
                 return;
             }
@@ -291,7 +309,7 @@ namespace Conquest
             }
             else if(commandPage==CommandPage.Logistics)commandVoyage=commandRoutes[index].Id;
             else if(commandPage==CommandPage.Diplomacy)commandRival=commandRivals[index];
-            else if(commandPage==CommandPage.Intel)commandReport=index;
+            else if(commandPage==CommandPage.Intel){if(commandIntelEvents)commandEvent=index;else commandReport=index;}
             else commandAsset=commandRows[index].Id;
         }
 
@@ -325,6 +343,11 @@ namespace Conquest
             }
             if(commandPage==CommandPage.Intel)
             {
+                if(commandIntelEvents)
+                {
+                    if(commandEvents.Count>0&&CommandLocate.Contains(cursor))FocusCommand(s,body,commandEvents[commandEvent].Direction);
+                    return;
+                }
                 if(commandReports.Count>0&&CommandLocate.Contains(cursor))
                 {
                     var a=commandReports[commandReport];var w=GalaxyCampaignRules.Find(s,a.World);

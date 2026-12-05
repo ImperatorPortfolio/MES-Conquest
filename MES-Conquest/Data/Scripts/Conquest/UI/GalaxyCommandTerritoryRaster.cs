@@ -66,6 +66,12 @@ namespace Conquest
             int owner=fy<.5f?(fx<.5f?a:b):(fx<.5f?c:d);
             float weight=(a==owner?(1-fx)*(1-fy):0)+(b==owner?fx*(1-fy):0)+
                 (c==owner?(1-fx)*fy:0)+(d==owner?fx*fy:0);
+            if(owner==GalaxyFogView.Unknown||owner==GalaxyFogView.HistoricEmpty||owner>=GalaxyFogView.Historic)
+            {
+                int old=owner-GalaxyFogView.Historic;
+                Color fog=FogColour(owner,old>=0&&old<palette.Length?palette[old]:Color.Black,weight);
+                pixels[p]=fog.R;pixels[p+1]=fog.G;pixels[p+2]=fog.B;pixels[p+3]=fog.A;return;
+            }
             bool influence=owner>=GalaxyBorderMap.Influence;
             int slot=influence?owner-GalaxyBorderMap.Influence:owner;
             if(slot<0||slot>=palette.Length)
@@ -77,6 +83,15 @@ namespace Conquest
             var coloured=Color.Lerp(tint,new Color(216,243,250),influence?0:.23f*edge);
             pixels[p]=(byte)(coloured.R*opacity);pixels[p+1]=(byte)(coloured.G*opacity);
             pixels[p+2]=(byte)(coloured.B*opacity);pixels[p+3]=(byte)(255*opacity);
+        }
+
+        internal static Color FogColour(int value,Color tint,float weight)
+        {
+            bool unknown=value==GalaxyFogView.Unknown;
+            var colour=unknown||value==GalaxyFogView.HistoricEmpty?new Color(10,18,29):
+                Color.Lerp(new Color(20,30,42),tint,.29f);
+            float alpha=(unknown?.78f:.49f)*(.72f+.28f*MathHelper.Clamp(weight,0,1));
+            return new Color((int)(colour.R*alpha),(int)(colour.G*alpha),(int)(colour.B*alpha),(int)(255*alpha));
         }
 
         internal void Draw(ConquestCanvas canvas,ConquestRect chart,PlanetMapViewport view)

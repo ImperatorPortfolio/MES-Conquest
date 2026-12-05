@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using VRageMath;
+
+namespace Conquest
+{
+    internal sealed partial class GalaxyCampaignScreen
+    {
+        private GalaxyFogView paintedIntel;
+        private int paintedIntelRevision=-1;
+        private int[] trueSurface;
+
+        private void UpdateFoggedAtlas(GalaxyCampaignSave s,GalaxyWorld world,bool force=false)
+        {
+            if(world==null||trueSurface==null){runs.Clear();commandOwnership=null;paintedIntel=null;return;}
+            var intel=runtime.SurfaceIntel(world.Id);
+            if(!force&&intel==paintedIntel&&intel.Revision==paintedIntelRevision)return;
+            paintedIntel=intel;paintedIntelRevision=intel.Revision;
+            var pixels=new int[trueSurface.Length];
+            for(int y=0;y<MapH;y++)for(int x=0;x<MapW;x++)
+            {
+                int i=y*MapW+x;
+                pixels[i]=intel.Pixel(x,y,trueSurface[i]);
+            }
+            commandOwnership=pixels;
+            runs.Clear();
+            for(int y=0;y<MapH;y++)
+            {
+                int x=0;
+                while(x<MapW)
+                {
+                    int owner=pixels[y*MapW+x];if(owner==-1){x++;continue;}
+                    bool edge=owner>=0&&Edge(pixels,x,y,owner);
+                    int n=x+1;
+                    while(n<MapW&&pixels[y*MapW+n]==owner&&(owner>=0&&Edge(pixels,n,y,owner))==edge)n++;
+                    runs.Add(new Run{X=x,Y=y,Len=n-x,Owner=owner,Edge=edge});x=n;
+                }
+            }
+            RefreshKnownFactions(s,world,intel);
+        }
+
+        private void RefreshKnownFactions(GalaxyCampaignSave s,GalaxyWorld w,GalaxyFogView intel)
+        {
+            localSlots.Clear();
+            foreach(var h in s.Sites)if(h.World==w.Id&&h.Owner==runtime.ReconOwner())
+            {localSlots.Add(h.Owner);break;}
+            foreach(var seen in intel.Memory.Contacts)
+                if(seen.Owner>=0&&seen.Owner<s.Factions.Count&&!localSlots.Contains(seen.Owner))localSlots.Add(seen.Owner);
+            localSlots.Sort((a,b)=>string.CompareOrdinal(s.Factions[a].Tag,s.Factions[b].Tag));
+            page=Math.Min(page,LastPage());
+        }
+
+        private string SurfaceIntelLabel(GalaxyCampaignSave s,GalaxyWorld world,Vector3D direction,out string detail)
+        {
+            var intel=runtime.SurfaceIntel(world.Id);
+            int sector=TerritorialControl.Region(direction);
+            detail=null;
+            if(intel.IsLive(direction))
+            {
+                int slot=world.Control[sector];
+                var fight=GalaxyFronts.Conflict(s,world.Id,sector);
+                if(fight!=null)
+                {
+                    var h=GalaxyFronts.Site(s,world.Id,sector);
+                    if(intel.IsLive(h==null?TerritorialControl.Centre(sector):h.Position-world.Centre))
+                        detail="Contested by "+s.Factions[fight.Attacker].Tag+" / Hold "+fight.Progress;
+                }
+                if(detail==null)detail=runtime.SectorReport(world.Id,sector);
+                return "LIVE / "+(slot>=0&&slot<s.Factions.Count?s.Factions[slot].Name:"Unclaimed");
+            }
+            int known=intel.Known(direction);
+            if(known==GalaxyFogView.Unknown)return "UNEXPLORED / Territory and contacts unknown";
+            detail=runtime.SectorReport(world.Id,sector);
+            return "LAST KNOWN / "+(known>=0&&known<s.Factions.Count?s.Factions[known].Name:"Unclaimed when seen");
+        }
+
+        private void AddIntelMarkers(GalaxyFogView intel,Rectangle bounds,ConquestRect chart,PlanetMapViewport view)
+        {
+            foreach(var record in intel.Memory.Contacts)
+            {
+                bool live=intel.IsLive(record.Direction);
+                if(live&&record.Kind<2)continue;
+                if(record.Kind==3&&runtime.State.Turn-record.Turn>12)continue;
+                if(record.Kind==1&&view.Zoom<GalaxyMapSymbols.UnitDetailZoom)continue;
+                var shape=record.Kind==0?AtlasSymbol.Facility:record.Kind==1?AtlasSymbol.Troops:AtlasSymbol.Prospector;
+                AddMarker(new PlanetMarker{Shape=shape,Radius=record.Kind>=2?7:4,Colour=live?CommandOrange:new Color(117,135,150),
+                    Intel=record,HistoricIntel=!live},record.Direction,bounds,chart,view);
+            }
+        }
+
+        private void DrawScoutPlot(GalaxyCampaignSave s,GalaxyWorld w,ConquestRect chart,PlanetMapViewport view)
+        {
+            if(w==null)return;
+            int owner=runtime.ReconOwner();
+            foreach(var op in s.Operations)
+            {
+                if(op.Kind!=GalaxyOperations.Scout||op.Owner!=owner||op.World!=w.Id||op.Target<0||
+                    GalaxyExpeditions.HoldsCargo(s,op.Id))continue;
+                int phase=GalaxyScout.Phase(op);
+                if(phase==GalaxyScout.Ready||phase==GalaxyScout.Service)continue;
+                var from=runtime.PhysicalDirection(op,w,s.Turn);
+                var target=phase==GalaxyScout.Return?GalaxyScout.Home(op):GalaxyScout.Objective(op);
+                if(from.LengthSquared()<.1||target.LengthSquared()<.1)continue;
+                double length=ForecastFrontier.Distance(from,target,w.Radius);
+                var col=phase==GalaxyScout.Return?CommandGreen:CommandBlue;
+                Vector2 prior;
+                bool visible=view.Project(PlanetMapProjection.Coordinates(from),chart,out prior);
+                for(int i=1;i<=16;i++)
+                {
+                    Vector2 next;
+                    var direction=ForecastFrontier.AtDistance(from,target,length*i/16,w.Radius);
+                    bool within=view.Project(PlanetMapProjection.Coordinates(direction),chart,out next);
+                    if(within&&visible&&Math.Abs(next.X-prior.X)<chart.W*.45f&&(i%2)==1)
+                        canvas.LinePixels(canvas.ToPixels(prior),canvas.ToPixels(next),col*.73f);
+                    prior=next;visible=within;
+                }
+                if(visible)canvas.RingPixels(canvas.ToPixels(prior),7,col);
+            }
+        }
+    }
+}
