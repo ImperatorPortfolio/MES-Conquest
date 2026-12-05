@@ -8,19 +8,26 @@ namespace Conquest
     {
         private GalaxyFogView paintedIntel;
         private int paintedIntelRevision=-1;
+        private bool paintedWithFog=true;
         private int[] trueSurface;
 
         private void UpdateFoggedAtlas(GalaxyCampaignSave s,GalaxyWorld world,bool force=false)
         {
             if(world==null||trueSurface==null){runs.Clear();commandOwnership=null;paintedIntel=null;return;}
             var intel=runtime.SurfaceIntel(world.Id);
-            if(!force&&intel==paintedIntel&&intel.Revision==paintedIntelRevision)return;
+            bool fog=runtime.SurfaceFogEnabled;
+            if(!force&&fog==paintedWithFog&&(!fog||intel==paintedIntel&&intel.Revision==paintedIntelRevision))return;
+            paintedWithFog=fog;
             paintedIntel=intel;paintedIntelRevision=intel.Revision;
-            var pixels=new int[trueSurface.Length];
-            for(int y=0;y<MapH;y++)for(int x=0;x<MapW;x++)
+            var pixels=trueSurface;
+            if(fog)
             {
-                int i=y*MapW+x;
-                pixels[i]=intel.Pixel(x,y,trueSurface[i]);
+                pixels=new int[trueSurface.Length];
+                for(int y=0;y<MapH;y++)for(int x=0;x<MapW;x++)
+                {
+                    int i=y*MapW+x;
+                    pixels[i]=intel.Pixel(x,y,trueSurface[i]);
+                }
             }
             commandOwnership=pixels;
             runs.Clear();
@@ -42,7 +49,9 @@ namespace Conquest
         private void RefreshKnownFactions(GalaxyCampaignSave s,GalaxyWorld w,GalaxyFogView intel)
         {
             localSlots.Clear();
-            foreach(var h in s.Sites)if(h.World==w.Id&&h.Owner==runtime.ReconOwner())
+            if(!runtime.SurfaceFogEnabled)
+                localSlots.AddRange(GalaxyOpeningPopulation.Slots(w));
+            foreach(var h in s.Sites)if(h.World==w.Id&&h.Owner==runtime.ReconOwner()&&!localSlots.Contains(h.Owner))
             {localSlots.Add(h.Owner);break;}
             foreach(var seen in intel.Memory.Contacts)
                 if(seen.Owner>=0&&seen.Owner<s.Factions.Count&&!localSlots.Contains(seen.Owner))localSlots.Add(seen.Owner);
@@ -55,18 +64,19 @@ namespace Conquest
             var intel=runtime.SurfaceIntel(world.Id);
             int sector=TerritorialControl.Region(direction);
             detail=null;
-            if(intel.IsLive(direction))
+            bool fog=runtime.SurfaceFogEnabled;
+            if(!fog||intel.IsLive(direction))
             {
                 int slot=world.Control[sector];
                 var fight=GalaxyFronts.Conflict(s,world.Id,sector);
                 if(fight!=null)
                 {
                     var h=GalaxyFronts.Site(s,world.Id,sector);
-                    if(intel.IsLive(h==null?TerritorialControl.Centre(sector):h.Position-world.Centre))
+                    if(!fog||intel.IsLive(h==null?TerritorialControl.Centre(sector):h.Position-world.Centre))
                         detail="Contested by "+s.Factions[fight.Attacker].Tag+" / Hold "+fight.Progress;
                 }
                 if(detail==null)detail=runtime.SectorReport(world.Id,sector);
-                return "LIVE / "+(slot>=0&&slot<s.Factions.Count?s.Factions[slot].Name:"Unclaimed");
+                return (fog?"LIVE / ":"ADMIN VIEW / ")+(slot>=0&&slot<s.Factions.Count?s.Factions[slot].Name:"Unclaimed");
             }
             int known=intel.Known(direction);
             if(known==GalaxyFogView.Unknown)return "UNEXPLORED / Territory and contacts unknown";
@@ -85,6 +95,20 @@ namespace Conquest
                 var shape=record.Kind==0?AtlasSymbol.Facility:record.Kind==1?AtlasSymbol.Troops:AtlasSymbol.Prospector;
                 AddMarker(new PlanetMarker{Shape=shape,Radius=record.Kind>=2?7:4,Colour=live?CommandOrange:new Color(117,135,150),
                     Intel=record,HistoricIntel=!live},record.Direction,bounds,chart,view);
+            }
+        }
+
+        private void AddAdminSieges(GalaxyCampaignSave s,GalaxyWorld world,Rectangle bounds,ConquestRect chart,PlanetMapViewport view)
+        {
+            foreach(var siege in s.Sieges)
+            {
+                if(siege.World!=world.Id)continue;
+                var h=GalaxyFronts.Site(s,world.Id,siege.Cell);
+                var direction=h==null?TerritorialControl.Centre(siege.Cell):h.Position-world.Centre;
+                var item=new GalaxyFogContact{Name="Contested sector "+(siege.Cell+1),Kind=2,Turn=siege.Updated,
+                    Detail=s.Factions[siege.Attacker].Tag+" vs "+s.Factions[siege.Defender].Tag+" / Hold "+siege.Progress};
+                AddMarker(new PlanetMarker{Shape=AtlasSymbol.Prospector,Radius=7,Colour=CommandOrange,Intel=item},
+                    direction,bounds,chart,view);
             }
         }
 

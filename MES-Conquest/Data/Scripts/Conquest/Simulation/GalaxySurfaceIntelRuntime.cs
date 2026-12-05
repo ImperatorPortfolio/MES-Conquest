@@ -7,6 +7,20 @@ namespace Conquest
 {
     internal sealed partial class GalaxyCampaignRuntime
     {
+        private bool revealSurfaceForAdmin;
+        internal bool CanManageFog
+        {
+            get
+            {
+                var session=MyAPIGateway.Session;
+                return session!=null&&session.CreativeMode&&CanAdmin;
+            }
+        }
+        // Display-only and session-local. Exploration sampling and saves never use this flag.
+        internal bool SurfaceFogEnabled {get{return !revealSurfaceForAdmin||!CanManageFog;}}
+        internal void ToggleSurfaceFog()
+        {if(CanManageFog)revealSurfaceForAdmin=!revealSurfaceForAdmin;}
+
         private const string FogSaveKey="MES_CONQUEST_SURFACE_INTEL_V1";
         private GalaxyFogSave fogMemory;
         private long fogObserver;
@@ -81,6 +95,7 @@ namespace Conquest
 
         private void UpdateSurfaceIntel()
         {
+            if(revealSurfaceForAdmin&&!CanManageFog)revealSurfaceForAdmin=false;
             var session=MyAPIGateway.Session;
             if(State==null||session==null||session.Player==null)return;
             LoadFog();SetFogObserver();fogTouched.Clear();

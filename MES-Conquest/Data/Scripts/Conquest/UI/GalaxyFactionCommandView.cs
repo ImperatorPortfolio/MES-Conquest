@@ -109,9 +109,13 @@ namespace Conquest
 
             if(!commandOrbit)
             {
-                CommandMapKey(.033f,.690f,CommandBlue,"Live visibility");
-                CommandMapKey(.033f,.716f,new Color(102,122,143),"Last known");
-                CommandMapKey(.033f,.742f,new Color(17,26,40),"Unexplored");
+                if(runtime.SurfaceFogEnabled)
+                {
+                    CommandMapKey(.033f,.690f,CommandBlue,"Live visibility");
+                    CommandMapKey(.033f,.716f,new Color(102,122,143),"Last known");
+                    CommandMapKey(.033f,.742f,new Color(17,26,40),"Unexplored");
+                }
+                else canvas.Text("ADMIN VIEW / Fog of War off",.033f,.742f,.224f,.54f,CommandOrange);
                 if(world!=null)CommandScale(world);
                 if(!commandTarget&&canvas.HasCursor&&CommandChart.Contains(canvas.Cursor)&&s!=null&&world!=null)
                 {
@@ -130,7 +134,7 @@ namespace Conquest
                             name=(m.HistoricIntel?"LAST KNOWN":"LIVE")+" / R"+m.Intel.Turn;
                             detail=m.Intel.Detail;
                         }
-                        else if(m.Operation!=null){label=CommandName(m.Operation)+" #"+m.Operation.Id;name=m.Operation.Owner==owner?"OWN ASSET":"LIVE CONTACT";}
+                        else if(m.Operation!=null){label=CommandName(m.Operation)+" #"+m.Operation.Id;name=m.Operation.Owner==owner?"OWN ASSET":runtime.SurfaceFogEnabled?"LIVE CONTACT":"ADMIN VIEW";}
                         else if(m.Headquarters!=null)label="Headquarters";
                         else if(m.Market!=null)label="Trade station";
                     }
