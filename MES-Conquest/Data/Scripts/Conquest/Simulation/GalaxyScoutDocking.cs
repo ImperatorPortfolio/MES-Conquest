@@ -14,7 +14,9 @@ namespace Conquest
     {
         private const string ActivateBehavior="ActivateBehavior";
         private const double PadClearance=36;
-        private const double LowerGateHeight=12;
+        private const double DescentGateClearance=12;
+        private const double BrakeGateClearance=4;
+        private const float CruiseSpeed=8, LineupSpeed=2, CaptureSpeed=1;
         private const int CruiseApproach=1, PrecisionDescent=2, HoverAlignment=3;
         private sealed class Waypoint : IMyAutopilotWaypoint
         {
@@ -31,10 +33,13 @@ namespace Conquest
         private bool retried;
         private double bestHeight;
         private double approachHeight;
+        private float speedCap;
         private string reason;
         private Sandbox.ModAPI.IMyTerminalBlock activeTimer;
         private Sandbox.ModAPI.IMyFunctionalBlock activeAutoConnect;
-        private int captureStarted=-1;
+        private int captureStarted=-1, attemptStarted=-1;
+
+        internal int Elapsed(int ticks){return attemptStarted<0?-1:ticks-attemptStarted;}
 
         internal bool Active{get{return stage>0||retried&&stage==0;}}
         internal void Cancel(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
@@ -48,7 +53,7 @@ namespace Conquest
                 remote.ClearWaypoints();
                 remote.SetDockingMode(false);
             }
-            stage=0;padId=0;reason=null;pendingCount=0;retried=false;quietSince=0;
+            stage=0;padId=0;reason=null;pendingCount=0;retried=false;quietSince=0;attemptStarted=-1;
         }
 
         private static void Stop(Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move)
@@ -106,7 +111,9 @@ namespace Conquest
                     }
                     if(ticks-captureStarted<3)return "Connecting to Scout Pad";
                 }
+                int elapsedFrom=attemptStarted;
                 Cancel(remote,recorder,move);
+                attemptStarted=elapsedFrom;
                 dock.Connect();
                 return "Connecting to Scout Pad";
             }
@@ -114,6 +121,7 @@ namespace Conquest
             if(stage<0)return reason;
             if(side>350||height>650)
             {Cancel(remote,recorder,move);return "Waiting outside automatic docking range";}
+            if(attemptStarted<0)attemptStarted=ticks;
 
             Sandbox.ModAPI.IMyPathRecorderComponent route;
             var activate=move==null?null:move.GetProperty(ActivateBehavior) as ITerminalProperty<bool>;
@@ -141,20 +149,22 @@ namespace Conquest
             // connector's. Preserve that rigid offset at every target.
             var recorderFromDock=recorder.WorldMatrix*MatrixD.Invert(dock.WorldMatrix);
             var mate=MatrixD.CreateWorld(pad.GetPosition()+up*mateGap,-up,padMatrix.Up);
-            var authored=recorded?RecordedRoute(padMatrix):null;
-            if(authored!=null)
+            if(recorded)
             {
-                // Keep the recorded yaw for cruise and alignment too; the
-                // raised pad's facing labels do not prescribe cockpit heading.
-                var authoredDock=MatrixD.Invert(recorderFromDock)*authored[0];
-                mate=MatrixD.CreateWorld(mate.Translation,authoredDock.Forward,authoredDock.Up);
+                // Preserve the Mk1's demonstrated arrival yaw, but do not use
+                // the hand-flown pitch, roll, or positions as target geometry.
+                var recorderHeading=MatrixD.CreateWorld(Vector3D.Zero,padMatrix.Right-.0352*padMatrix.Up,up);
+                var authoredDock=MatrixD.Invert(recorderFromDock)*recorderHeading;
+                var heading=authoredDock.Up-up*Vector3D.Dot(authoredDock.Up,up);
+                if(heading.LengthSquared()>.5)
+                    mate=MatrixD.CreateWorld(mate.Translation,-up,Vector3D.Normalize(heading));
             }
             bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,mate.Up)>.96;
             double speed=remote.GetShipSpeed();
             // An already hovering scout can enter precision from its present height.
             // A failed descent still gets the existing full overhead recovery once.
-            bool resumeClose=stage==0&&!retried&&height>=mateGap+4&&height<PadClearance
-                &&side<=3&&aligned&&headingAligned&&speed<.75&&(!recorded||height>=14);
+            bool resumeClose=stage==0&&!retried&&height>=mateGap+2&&height<PadClearance
+                &&side<=(height>=14?3:.8)&&aligned&&headingAligned&&speed<.75;
             if(resumeClose)approachHeight=height;
 
             // Cross the last few meters and turn at constant altitude. Do not
@@ -173,7 +183,7 @@ namespace Conquest
                 var start=mate;start.Translation=dock.GetPosition();
                 // Both points command the same heading; only the second
                 // translates sideways. This route never commands a climb.
-                QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*start,"CQ Pad / Turn at hover"),
+                QueueRoute(move,route,false,LineupSpeed,headingAligned?null:new Waypoint(recorderFromDock*start,"CQ Pad / Turn at hover"),
                     new Waypoint(recorderFromDock*center,"CQ Pad / Center at hover"));
                 stage=HoverAlignment;started=ticks;deadline=ticks+35;
                 log("AI Recorder lining up at current height over Scout Pad "+pad.EntityId);
@@ -186,7 +196,7 @@ namespace Conquest
                 var entry=recorder.WorldMatrix;
                 entry.Translation+=up*(approachHeight-height);
                 bool climb=approachHeight-height>4&&side>3;
-                QueueRoute(move,route,true,3,climb?new Waypoint(entry,"CQ Pad / Clear apron"):null,
+                QueueRoute(move,route,true,retried?3:ApproachSpeed(side,approachHeight-height),climb?new Waypoint(entry,"CQ Pad / Clear apron"):null,
                     new Waypoint(recorderFromDock*approach,"CQ Pad / Overhead"));
                 stage=CruiseApproach;started=ticks;deadline=ticks+(int)Math.Ceiling((Math.Abs(approachHeight-height)+side)/2+45);
                 log("AI Recorder approaching Scout Pad "+pad.EntityId);
@@ -201,33 +211,35 @@ namespace Conquest
                     return Hold(recorder,move,"Docking held: Scout Pad descent lane is obstructed");
                 if(recordedEntry)approachHeight=height;
                 started=ticks;deadline=ticks+70;progressAt=ticks;bestHeight=height;quietSince=0;
-                // Keep alignment and descent in one Recorder run. Starting a new
-                // run with the connector as its first target can finish short.
-                var gate=mate;gate.Translation=pad.GetPosition()+up*approachHeight;
-                var lower=mate;lower.Translation=pad.GetPosition()+up*Math.Min(LowerGateHeight,(approachHeight+mateGap)*.5);
-                // Aim the ship connector at the pad block center, not the estimated
-                // mating gap. Transform that pose to the Recorder's own reference.
-                // The exact connector pair still has to become connectable to lock.
+                // The pad's Forward is its mating normal. Every flight target
+                // is a desired ship connector pose on that normal, converted
+                // to the Recorder's reference frame by the live rigid offset.
+                // Keep one route active while adjusting its speed, not one
+                // stop/restart per gate. A low entry skips gates above it.
                 var capture=mate;capture.Translation=pad.GetPosition();
-                if(authored!=null)
-                {
-                    QueueRoute(move,route,false,1,new Waypoint(authored[0],"CQ Pad / Mk1 down 1"),
-                        new Waypoint(authored[1],"CQ Pad / Mk1 down 2"),
-                        new Waypoint(authored[2],"CQ Pad / Mk1 down 3"),
-                        new Waypoint(authored[3],"CQ Pad / Mk1 final"));
-                    stage=PrecisionDescent;
-                    log("AI Recorder flying the four recorded Scout Mk1 descent points to pad "+pad.EntityId);
-                    return "AI Flight descending to Scout Pad";
-                }
-                QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*gate,"CQ Pad / Precision alignment"),
-                    new Waypoint(recorderFromDock*lower,"CQ Pad / Lower approach"),
-                    new Waypoint(recorderFromDock*capture,"CQ Pad / Connector center"));
-                stage=PrecisionDescent;log(resumeClose?"AI Recorder resuming precision descent from current hover at Scout Pad "+pad.EntityId:
-                    "AI Recorder staged precision descent to Scout Pad "+pad.EntityId);
+                var brake=mate;brake.Translation=capture.Translation+up*(mateGap+BrakeGateClearance);
+                var descent=mate;descent.Translation=capture.Translation+up*(mateGap+DescentGateClearance);
+                var lineup=mate;lineup.Translation=capture.Translation+up*height;
+                bool needsLineup=side>1.25||!aligned||!headingAligned;
+                var first=needsLineup?new Waypoint(recorderFromDock*lineup,"CQ Pad / Precision alignment"):null;
+                var upper=height>mateGap+DescentGateClearance+3?
+                    new Waypoint(recorderFromDock*descent,"CQ Pad / Descent gate"):null;
+                var lower=height>mateGap+BrakeGateClearance+2?
+                    new Waypoint(recorderFromDock*brake,"CQ Pad / Brake gate"):null;
+                if(first==null&&upper==null&&lower==null)
+                    first=new Waypoint(recorderFromDock*lineup,"CQ Pad / Precision alignment");
+                var final=new Waypoint(recorderFromDock*capture,"CQ Pad / Connector center");
+                QueueRoute(move,route,false,DescentSpeed(height-mateGap,side,aligned&&headingAligned,retried),
+                    first,upper,lower,final);
+                stage=PrecisionDescent;
+                log("AI Recorder flying connector-axis descent to Scout Pad "+pad.EntityId+
+                    " with "+pendingCount+" points; stock avoidance off inside checked lane");
                 return "AI Flight descending to Scout Pad";
             }
             if(stage==HoverAlignment)
             {
+                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
+                    return Hold(recorder,move,"Docking held: Scout Pad lineup lane became obstructed");
                 if(side>12||Math.Abs(height-approachHeight)>4||!aligned)
                     return Hold(recorder,move,"Docking held: scout drifted out of the hover alignment area");
                 if(ticks>deadline)
@@ -240,6 +252,7 @@ namespace Conquest
             }
             if(stage==CruiseApproach)
             {
+                SetSpeed(move,retried?3:ApproachSpeed(side,approachHeight-height));
                 if(ticks>deadline)
                 {
                     var f=System.Globalization.CultureInfo.InvariantCulture;
@@ -250,6 +263,7 @@ namespace Conquest
                 return "AI Flight approaching Scout Pad";
             }
 
+            SetSpeed(move,DescentSpeed(height-mateGap,side,aligned&&headingAligned,retried));
             bool driving=route.IsPlaying&&move.IsAutoPilotEnabled;
             if(driving)quietSince=0;
             else if(quietSince==0)quietSince=ticks;
@@ -262,9 +276,9 @@ namespace Conquest
                 log("precision sample: driver=AI Flight, height="+height.ToString("F1",f)+" m, lateral="+
                     side.ToString("F1",f)+" m, speed="+remote.GetShipSpeed().ToString("F1",f)+" m/s, waypoint="+
                     (waypoint==null?"none":waypoint.Name)+", aboveMate="+(height-mateGap).ToString("F1",f)+" m"+
-                    ", moveAlt="+move.MinimalAltitude.ToString("F1",f)+" m, dock="+dock.Status+", pad="+pad.Status);
+                    ", cap="+speedCap.ToString("F1",f)+" m/s, dock="+dock.Status+", pad="+pad.Status);
             }
-            if(height>mateGap+1&&ticks%3==0&&!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
+            if(height>mateGap+1&&(speedCap>CaptureSpeed||ticks%3==0)&&!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
                 return Hold(recorder,move,"Docking held: Scout Pad descent lane became obstructed");
 
             string missed=null;
@@ -300,11 +314,12 @@ namespace Conquest
             move.CollisionAvoidance=avoidance;
             move.PrecisionMode=true;
             move.SpeedLimit=speed;
+            speedCap=speed;
             if(first!=null)route.AddWaypoint(first);
-            route.AddWaypoint(last);
+            if(last!=null)route.AddWaypoint(last);
             if(final!=null)route.AddWaypoint(final);
             if(fourth!=null)route.AddWaypoint(fourth);
-            pendingCount=(first==null?1:2)+(final==null?0:1)+(fourth==null?0:1);
+            pendingCount=(first==null?0:1)+(last==null?0:1)+(final==null?0:1)+(fourth==null?0:1);
         }
 
         private void DisarmCapture()
@@ -318,26 +333,28 @@ namespace Conquest
             captureStarted=-1;
         }
 
-        // Recorder positions and attitudes measured in the working pad's frame.
-        // No save-specific world position, block ID or beacon is baked in.
-        private static MatrixD[] RecordedRoute(MatrixD pad)
+        private static float ApproachSpeed(double side,double vertical)
         {
-            return new[]
-            {
-                Pose(pad,-1.00016,0.02863,13.53574,0.99935,-0.03511,-0.00855,0.00854,-0.00058,0.99996),
-                Pose(pad,-1.05025,0.03206,7.66905,0.99935,-0.03511,-0.00855,0.00854,-0.00058,0.99996),
-                Pose(pad,-1.08624,0.03452,3.45229,0.99935,-0.03512,-0.00855,0.00854,-0.00058,0.99996),
-                Pose(pad,-0.99319,0.03558,1.51727,0.99938,-0.0352,0,0,-0.00001,1)
-            };
+            // Fly the open approach faster; lower the cap as the hover gate
+            // gets close, whether this leg is lateral or vertical.
+            double remaining=Math.Max(side,Math.Abs(vertical));
+            return (float)Math.Min(CruiseSpeed,Math.Max(3,remaining*.28));
         }
 
-        private static MatrixD Pose(MatrixD pad,double x,double y,double z,
-            double fx,double fy,double fz,double ux,double uy,double uz)
+        private static float DescentSpeed(double aboveMate,double side,bool aligned,bool retry)
         {
-            var p=pad.Translation+pad.Right*x+pad.Up*y+pad.Forward*z;
-            var forward=pad.Right*fx+pad.Up*fy+pad.Forward*fz;
-            var up=pad.Right*ux+pad.Up*uy+pad.Forward*uz;
-            return MatrixD.CreateWorld(p,Vector3D.Normalize(forward),Vector3D.Normalize(up));
+            if(retry||aboveMate<=5)return CaptureSpeed;
+            if(!aligned||side>1.5)return LineupSpeed;
+            // Blend into the stock 1 m/s capture instead of arriving at the
+            // connector with the higher descent cap. Updates are ~1 s apart.
+            return (float)Math.Min(4,1+(aboveMate-5)*.25);
+        }
+
+        private void SetSpeed(Sandbox.ModAPI.IMyFlightMovementBlock move,float target)
+        {
+            if(Math.Abs(speedCap-target)<.05f)return;
+            move.SpeedLimit=target;
+            speedCap=target;
         }
 
         private static bool ClearLane(Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,

@@ -321,6 +321,7 @@ namespace Conquest
 
             if(connected)
             {
+                int dockSeconds=sample.Docking.Elapsed(ticks);
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 var other=dock.OtherConnector;
                 if(other==null||other.EntityId!=pad.EntityId)return "Connected to another grid";
@@ -329,7 +330,8 @@ namespace Conquest
                 if(sample.DockNotice!="Exact pad lock")
                 {
                     sample.DockNotice="Exact pad lock";
-                    runtime.RecordScoutDock(op.Id,"verified connector lock to Scout Pad "+pad.EntityId);
+                    runtime.RecordScoutDock(op.Id,"verified connector lock to Scout Pad "+pad.EntityId+
+                        (dockSeconds<0?"":" after "+dockSeconds+" s"));
                 }
                 if(phase==GalaxyScout.Return)runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.ServiceAtHome(a,state.Turn));
                 else if(phase==GalaxyScout.Service&&reserves>=.85&&chargeCap>0&&charge/chargeCap>=.60&&payload&&
