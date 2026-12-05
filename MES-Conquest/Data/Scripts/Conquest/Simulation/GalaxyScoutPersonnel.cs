@@ -373,7 +373,7 @@ namespace Conquest
             var visit=Visit(p);
             if(visit.Awaiting||ticks<visit.NextSpawn)return;
             visit.NextSpawn=ticks+8;
-            if(cockpit==null||!cockpit.IsFunctional||!cockpit.Enabled){visit.Status="Delivery waiting: cockpit offline";return;}
+            if(cockpit==null||!cockpit.IsFunctional){visit.Status="Delivery waiting: cockpit offline";return;}
             if(cockpit.Pilot!=null){visit.Status="Delivery waiting: cockpit occupied";return;}
 
             // Create the AiEnabled character just above the hull and attach it in
@@ -398,7 +398,7 @@ namespace Conquest
                     log("GALAXY SCOUT "+p.Ship+" "+visit.Status);return;
                 }
                 if(p.Bot!=0||p.Lost||p.ArrivalComplete||grid.Closed||grid.MarkedForClose||
-                    cockpit.Closed||cockpit.MarkedForClose||!cockpit.IsFunctional||!cockpit.Enabled||cockpit.Pilot!=null)
+                    cockpit.Closed||cockpit.MarkedForClose||!cockpit.IsFunctional||cockpit.Pilot!=null)
                 {GalaxyScoutCrewApi.Hide(bot.EntityId);visit.Status="Delivery cockpit became unavailable; retrying";return;}
                 try
                 {
