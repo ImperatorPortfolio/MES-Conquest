@@ -71,9 +71,12 @@ namespace Conquest
             var planet=Surface(site.World);
             if((recipe.Kind==GalaxyOperations.Escort||recipe.Kind==GalaxyOperations.LightAttack||recipe.Kind==GalaxyOperations.HeavyAssault||recipe.Kind==GalaxyOperations.SiegeBomber||recipe.Kind==GalaxyOperations.RecoveryCraft||recipe.Kind==GalaxyOperations.Interceptor)&&(!world.AtmosphericWings||planet==null||planet.Entity.GetAirDensity(position)<.60))
             {say("This airframe needs a dense atmosphere at its production site. No credits charged.");return;}
-            var prefab=MyDefinitionManager.Static.GetPrefabDefinition(recipe.Prefab);
-            if(prefab==null||prefab.CubeGrids==null||prefab.CubeGrids.Length!=1)
-            {say("No compatible "+recipe.Name+" prefab is installed. No credits charged.");return;}
+            if(recipe.Kind!=GalaxyOperations.Scout)
+            {
+                var prefab=MyDefinitionManager.Static.GetPrefabDefinition(recipe.Prefab);
+                if(prefab==null||prefab.CubeGrids==null||prefab.CubeGrids.Length!=1)
+                {say("No compatible "+recipe.Name+" prefab is installed. No credits charged.");return;}
+            }
             if(!GalaxyOperations.PlayerUnitRoom(State,world,owner,recipe.Kind))
             {say("Your faction has reached field capacity for this unit on this planet.");return;}
             Vector3D pad=Vector3D.Zero,bedside=Vector3D.Zero;
@@ -103,8 +106,8 @@ namespace Conquest
             if(scoutPad!=null)
             {
                 var faction=copy.Factions[owner];
-                physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,MyAPIGateway.Session.Player.IdentityId,scoutPad,unit.Id,scoutBed,bedside);
-                say("Scout #"+unit.Id+" ordered: crew to the Scout Bed, Mk I to the Scout Pad.");
+                physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,MyAPIGateway.Session.Player.IdentityId,scoutPad,unit.Id,scoutBed);
+                say("Scout #"+unit.Id+" ordered: Mk I to the Scout Pad, then pilot to the Scout Bed.");
             }
             else say(recipe.Name+" #"+unit.Id+" ready to deploy from "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
         }

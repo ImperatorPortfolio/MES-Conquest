@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Sandbox.Definitions;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Ingame;
 using VRage.Game.ModAPI;
@@ -18,7 +19,7 @@ namespace Conquest
     public sealed class GalaxyScoutPerson
     {
         public long Id,Faction,Identity,World,Bed,Pad,Ship,Bot;
-        public bool Lost;
+        public bool Lost,Delivered;
     }
 
     internal sealed partial class GalaxyPhysicalAssets
@@ -76,13 +77,31 @@ namespace Conquest
             var builder=MyAPIGateway.Session.Factions.TryGetPlayerFaction(native.BuiltBy);
             return builder!=null&&builder.FactionId==faction;
         }
+        private static readonly string[] ScoutSurnames=
+            {"Davies","Ward","Navarro","Okafor","Sato","Costa","Reyes","Singh","Keller","Haddad",
+             "Ndlovu","Larsen","Park","Mercer","Dubois","Alvarez","Mori","Bennett","Shaw","Novak"};
+
         private static string CrewName(GalaxyScoutPerson p)
-        {return "CQ Scout Crew "+p.Faction.ToString(CultureInfo.InvariantCulture)+"/"+p.Id;}
-        private static bool CrewNameMatches(GalaxyScoutPerson p,IMyCharacter bot)
         {
-            string label=CrewName(p),name=bot.DisplayName??"";
-            return name==label||name.StartsWith(label+" ",StringComparison.Ordinal);
+            long index=Math.Max(0L,p.Id-1), batch=index/ScoutSurnames.Length;
+            string initial="";
+            while(batch>0)
+            {
+                batch--;
+                initial=(char)('A'+batch%26)+initial;
+                batch/=26;
+            }
+            return "Lt. "+(initial.Length==0?"":initial+". ")+ScoutSurnames[(int)(index%ScoutSurnames.Length)];
         }
+        private static bool LegacyCrewNameMatches(GalaxyScoutPerson p,IMyCharacter bot)
+        {
+            string label="CQ Scout Crew "+p.Faction.ToString(CultureInfo.InvariantCulture)+"/"+p.Id;
+            return MatchesCrewLabel(bot.DisplayName,label);
+        }
+        private static bool MatchesCrewLabel(string name,string label)
+        {return name!=null&&(name==label||name.StartsWith(label+" ",StringComparison.Ordinal));}
+        private static bool CrewNameMatches(GalaxyScoutPerson p,IMyCharacter bot)
+        {return MatchesCrewLabel(bot.DisplayName,CrewName(p))||LegacyCrewNameMatches(p,bot);}
         private IMyCharacter CrewEntity(GalaxyScoutPerson p)
         {
             var bot=Entity(p.Bot) as IMyCharacter;
@@ -118,6 +137,21 @@ namespace Conquest
         {
             LoadRoster(s);berth=null;position=Vector3D.Zero;
             if(!GalaxyScoutCrewApi.Available)return "Spawning a scout needs the loaded AiEnabled crew API.";
+            if(ship==0)
+            {
+                try
+                {
+                    var prefab=MyDefinitionManager.Static.GetPrefabDefinition(CustomScoutPrefab);
+                    if(prefab==null||prefab.CubeGrids==null||prefab.CubeGrids.Length!=1||
+                        !CustomScoutDefinition(prefab.CubeGrids[0]))
+                        return "The installed Scout Mk I prefab is missing or incomplete.";
+                }
+                catch(Exception e)
+                {
+                    log("GALAXY SCOUT prefab rejected before order: "+e.Message);
+                    return "Space Engineers could not load the Scout Mk I prefab.";
+                }
+            }
             if(pad==null||!pad.CubeGrid.IsStatic||!pad.IsWorking||!CrewOwns(pad,faction))
                 return "Set an owned, powered connector to Scout Pad first.";
             var existing=roster.People.Find(x=>!x.Lost&&x.Pad==pad.EntityId);
@@ -162,13 +196,13 @@ namespace Conquest
         }
 
         internal void CompleteScoutPair(long world,long faction,long identity,Sandbox.ModAPI.IMyShipConnector pad,long ship,
-            Sandbox.ModAPI.IMyCryoChamber berth,Vector3D position)
+            Sandbox.ModAPI.IMyCryoChamber berth)
         {
             var existing=roster.People.Find(x=>!x.Lost&&x.Pad==pad.EntityId);
             if(existing!=null){existing.Ship=ship;SaveRoster();return;}
             var person=new GalaxyScoutPerson{Id=roster.Next++,Faction=faction,Identity=identity,World=world,
                 Bed=berth.EntityId,Pad=pad.EntityId,Ship=ship};
-            roster.People.Add(person);SaveRoster();QueueCrew(person,berth,position);
+            roster.People.Add(person);SaveRoster();
             log("GALAXY SCOUT "+ship+" paired with crew #"+person.Id+" at Scout Bed "+person.Bed);
         }
 
@@ -191,7 +225,7 @@ namespace Conquest
             LoadRoster(s);
             var p=roster.People.Find(x=>x.Faction==faction&&x.World==world&&x.Ship==ship&&!x.Lost);
             if(p==null)p=roster.People.Find(x=>x.Faction==faction&&x.World==world&&!x.Lost);
-            return p==null?"No scout crew recruited":"Crew #"+p.Id+" / "+(Visit(p).Status??"At base");
+            return p==null?"No scout crew recruited":CrewName(p)+" / "+(Visit(p).Status??(p.Delivered?"At base":"Waiting for Mk I delivery"));
         }
 
         internal string AuthorizeScoutPerson(GalaxyCampaignSave s,GalaxyOperation op)
@@ -351,6 +385,21 @@ namespace Conquest
                 var op=p.Ship==0?null:s.Operations.Find(x=>x.Id==p.Ship);
                 bool flying=op!=null&&GalaxyScout.Phase(op)>=GalaxyScout.Outbound&&GalaxyScout.Phase(op)<=GalaxyScout.Return;
                 bool near=Vector3D.DistanceSquared(player,bed.GetPosition())<120*120;
+                if(!p.Delivered)
+                {
+                    GalaxyPhysicalAssetRecord record;
+                    var hull=op!=null&&byId.TryGetValue(op.Id,out record)?Entity(record.Grid) as IMyCubeGrid:null;
+                    if(hull==null||!CrewDocked(hull,p.Pad)&&!CrewDocked(hull,op.ScoutAlternatePad))
+                    {
+                        string why;
+                        visit.Status=op!=null&&notices.TryGetValue(op.Id,out why)?why:"Waiting for Mk I delivery at Scout Pad";
+                        continue;
+                    }
+                    p.Delivered=true;SaveRoster();
+                }
+                if(!flying&&bot!=null&&bot.Parent==null&&LegacyCrewNameMatches(p,bot)&&
+                    Vector3D.DistanceSquared(bot.GetPosition(),bed.GetPosition())<8*8&&GalaxyScoutCrewApi.Hide(bot.EntityId))
+                {p.Bot=0;bot=null;SaveRoster();}
                 if(!near&&!flying&&bot!=null&&bot.Parent==null&&
                     Vector3D.DistanceSquared(bot.GetPosition(),bed.GetPosition())<8*8&&GalaxyScoutCrewApi.Hide(bot.EntityId))
                 {p.Bot=0;visit.Status="Off duty / stored";SaveRoster();continue;}

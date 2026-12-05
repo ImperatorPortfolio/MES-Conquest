@@ -258,7 +258,7 @@ namespace Conquest
                         var updated=State.Operations.Find(x=>x.Id==current.Id);
                         if(updated==null||updated.ScoutPadEntity!=pad.EntityId){say(assigned);return;}
                     }
-                    physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,identity,pad,current.Id,berth,bedside);
+                    physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,identity,pad,current.Id,berth);
                     say("Scout crew assigned to your existing Mk I #"+current.Id+".");return;
                 }
                 var copy=GalaxyCampaignRules.Copy(State);
@@ -267,9 +267,9 @@ namespace Conquest
                 if(a==null){say("Scout order unavailable: "+fault);return;}
                 a.ScoutPadEntity=pad.EntityId;
                 CommitRecon(copy);
-                physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,identity,pad,a.Id,berth,bedside);
+                physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,identity,pad,a.Id,berth);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
-                say("Scout #"+a.Id+" ordered: crew to the Scout Bed, Mk I to the Scout Pad.");
+                say("Scout #"+a.Id+" ordered: Mk I to the Scout Pad, then pilot to the Scout Bed.");
                 return;
             }
             if(cmd=="drop"&&args.Length>=5&&long.TryParse(args[3],out id))
