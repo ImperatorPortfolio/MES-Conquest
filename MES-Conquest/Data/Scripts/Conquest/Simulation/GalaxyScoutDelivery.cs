@@ -13,7 +13,7 @@ namespace Conquest
     internal sealed partial class GalaxyPhysicalAssets
     {
         private const double ScoutDeliveryClearance=10;
-        private const double ScoutArrivalDistance=2000;
+        private const double ScoutArrivalDistance=500;
         internal const double ScoutApproachHeight=80;
 
         internal static double ScoutArrivalRadius(EarthPlanet planet,Vector3D from,Vector3D to)
@@ -123,7 +123,7 @@ namespace Conquest
                 if(hits.Count>0)
                 {waiting="Delivery waiting: clear the space directly above the Scout Pad";return false;}
             }
-            waiting="Delivery waiting: no clear approach from 2 km";
+            waiting="Delivery waiting: no clear approach near 500 m";
             for(int i=0;i<8;i++)
             {
                 var angle=i*Math.PI/4;
@@ -131,7 +131,7 @@ namespace Conquest
                 var from=center+bearing*ScoutArrivalDistance;
                 var radial=Vector3D.Normalize(from-planet.Centre);
                 var pos=planet.Centre+radial*ScoutArrivalRadius(planet,from,center);
-                if(Blocked(pos,20))continue;
+                if(Vector3D.DistanceSquared(pos,center)>575*575||Blocked(pos,20))continue;
                 var toward=center-pos;
                 var forward=Vector3D.Normalize(toward-radial*Vector3D.Dot(toward,radial));
                 pose=GalaxyFieldFlight.Orient(builder,MatrixD.CreateWorld(pos,forward,radial));
