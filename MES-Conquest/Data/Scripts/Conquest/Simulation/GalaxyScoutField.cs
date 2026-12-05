@@ -12,9 +12,8 @@ namespace Conquest
     {
         private sealed class Sample
         {
-            public int Near,LastTick,Ticks,Mode,DockLeg,DockProgressTick,DockSettleTick,DockRetries;
-            public double DockTargetHeight,DockStartsHeight,DockBest;
-            public Vector3D DockWaypoint;
+            public int Near,LastTick,Ticks,Mode;
+            public readonly GalaxyScoutDocking Docking=new GalaxyScoutDocking();
             public long Grid;
         }
         private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
@@ -73,13 +72,15 @@ namespace Conquest
             if(sample.LastTick==ticks)return null;
             sample.LastTick=ticks;
             int phase=GalaxyScout.Phase(op);
-            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;sample.DockLeg=0;sample.DockSettleTick=0;sample.DockRetries=0;}
+            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;}
             sample.Ticks++;
             blocks.Clear();grid.GetBlocks(blocks);
             Sandbox.ModAPI.IMyCameraBlock camera=null;
             Sandbox.ModAPI.IMyRadioAntenna antenna=null;
             Sandbox.ModAPI.IMyShipConnector dock=null;
             Sandbox.ModAPI.IMyRemoteControl remote=null;
+            Sandbox.ModAPI.IMyPathRecorderBlock recorder=null;
+            Sandbox.ModAPI.IMyFlightMovementBlock move=null;
             Sandbox.ModAPI.Ingame.IMyLightingBlock light=null;
             double fuel=0,charge=0,fuelCap=0,chargeCap=0;bool humanPilot=false,singleSeat=false;
             foreach(var b in blocks)
@@ -94,6 +95,8 @@ namespace Conquest
                 if(term.CustomName=="CQ Scout | Uplink")antenna=term as Sandbox.ModAPI.IMyRadioAntenna;
                 if(term.CustomName=="CQ Scout | Dock")dock=term as Sandbox.ModAPI.IMyShipConnector;
                 if(term.CustomName=="CQ / Flight controller")remote=term as Sandbox.ModAPI.IMyRemoteControl;
+                if(term.CustomName=="CQ Scout | Recorder / mission route")recorder=term as Sandbox.ModAPI.IMyPathRecorderBlock;
+                if(term.CustomName=="CQ Scout | Flight / gravity and obstacle avoidance")move=term as Sandbox.ModAPI.IMyFlightMovementBlock;
                 if(term.CustomName=="CQ Scout | Status")light=term as Sandbox.ModAPI.Ingame.IMyLightingBlock;
                 var tank=term as Sandbox.ModAPI.Ingame.IMyGasTank;
                 if(tank!=null&&tank.IsFunctional){fuel+=tank.FilledRatio*tank.Capacity;fuelCap+=tank.Capacity;}
@@ -107,6 +110,7 @@ namespace Conquest
             }
                                     if(humanPilot)
             {
+                sample.Docking.Cancel(recorder,move);
                 if(remote!=null&&remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
                 return observer>0?"Manual pilot / NPC observer aboard":"Manual pilot";
             }
@@ -117,7 +121,10 @@ namespace Conquest
                     "Controller offline; no report"));
             }
             if(remote==null||!remote.IsWorking||remote.IsUnderControl)
+            {
+                sample.Docking.Cancel(recorder,move);
                 return "Flight controller unavailable; no observation";
+            }
             remote.DampenersOverride=true;
             var here=grid.GetPosition();
             var direction=Vector3D.Normalize(here-world.Centre);
@@ -143,6 +150,7 @@ namespace Conquest
             bool connected=dock!=null&&dock.Status==MyShipConnectorStatus.Connected;
             if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
             {
+                sample.Docking.Cancel(recorder,move);
                 if(observer<0)
                 {
                     if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
@@ -235,15 +243,21 @@ namespace Conquest
             bool player=s.Factions[op.Owner].Player;
             if(phase==GalaxyScout.Ready&&!connected&&(!player||op.ScoutPad.LengthSquared()<1||observer<=0))
             {
+                sample.Docking.Cancel(recorder,move);
                 if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
                 return observer>0?(singleSeat?"Parked / NPC in cockpit":"Parked / NPC scout aboard / pilot seat available"):
                     "Parked / waiting for NPC scout";
             }
             var home=GalaxyScout.Home(op);
             double separation=ForecastFrontier.Distance(direction,home,world.Radius);
-            if(phase==GalaxyScout.Return&&separation>95)return flight.Follow(op,grid,planet,ticks);
+            if(phase==GalaxyScout.Return&&separation>95&&!sample.Docking.Active)
+            {
+                sample.Docking.Cancel(recorder,move);
+                return flight.Follow(op,grid,planet,ticks);
+            }
             if(!player&&op.ScoutPad.LengthSquared()<1)
             {
+                sample.Docking.Cancel(recorder,move);
                 if(phase==GalaxyScout.Return)
                 {
                     remote.SetAutoPilotEnabled(false);
@@ -253,12 +267,21 @@ namespace Conquest
                     runtime.AssertScoutState(op.Id,phase,(state,w,a)=>{if(GalaxyScout.Fund(state.Factions[a.Owner],a,GalaxyScout.ServiceCost)){a.ScoutPhase=GalaxyScout.Ready;a.ScoutCondition=null;}});
                 return "At home holding point";
             }
-            if(dock==null||!dock.IsWorking)return HoldDock(remote,"Dock connector offline; repair required");
+            if(dock==null||!dock.IsWorking)
+            {
+                sample.Docking.Cancel(recorder,move);
+                return HoldDock(remote,"Dock connector offline; repair required");
+            }
             var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
-            if(pad==null)return HoldDock(remote,"Home connector not available as a Scout Pad");
+            if(pad==null)
+            {
+                sample.Docking.Cancel(recorder,move);
+                return HoldDock(remote,"Home connector not available as a Scout Pad");
+            }
 
             if(connected)
             {
+                sample.Docking.Cancel(recorder,move);
                 var other=dock.OtherConnector;
                 if(other==null||other.EntityId!=pad.EntityId)return "Connected to another grid";
                 remote.SetAutoPilotEnabled(false);
@@ -270,90 +293,13 @@ namespace Conquest
                 return !payload?"Docked / repair required":
                     phase==GalaxyScout.Ready?"Docked at Scout Pad / awaiting orders":"Docked / recharging and refuelling";
             }
-            var normal=pad.WorldMatrix.Forward;
-            if(Vector3D.Dot(normal,home)<.90)return HoldDock(remote,"Scout Pad must face up");
-            var offset=dock.GetPosition()-pad.GetPosition();
-            double height=Vector3D.Dot(offset,normal);
-            var side=offset-normal*height;
-            double lateral=side.LengthSquared();
-            if(phase==GalaxyScout.Ready&&(lateral>350*350||height>650))
-                return HoldDock(remote,"Waiting outside automatic docking range");
-            bool aligned=Vector3D.Dot(dock.WorldMatrix.Forward,normal)<-.96;
-            if(aligned&&height>=0&&offset.LengthSquared()<6.25&&
-                dock.Status==MyShipConnectorStatus.Connectable&&pad.Status==MyShipConnectorStatus.Connectable)
+            if(Vector3D.Dot(pad.WorldMatrix.Forward,home)<.90)
             {
-                HoldDock(remote,null);
-                dock.Connect();
-                return "Connecting to Scout Pad";
+                sample.Docking.Cancel(recorder,move);
+                return HoldDock(remote,"Scout Pad must face up");
             }
-            if(pad.Status==MyShipConnectorStatus.Connected)
-                return HoldDock(remote,"Home Scout Pad is occupied");
-
-            // Use one stable native waypoint per approach leg. Using Forward
-            // for vertical travel lets the remote pitch toward the waypoint.
-            // Use its vertical flight directions instead and hold on overshoot.
-            int leg=lateral>2.25?(height<18?1:2):3;
-            if(leg==3&&!aligned)return HoldDock(remote,"Docking held: scout connector is not facing the pad");
-            if(leg==3&&height<.35)return HoldDock(remote,"Docking held: clear or inspect the two connectors");
-            if(sample.DockLeg<0)return HoldDock(remote,"Docking held: native waypoint did not converge");
-            // Brake between native legs so climb velocity does not carry into
-            // the lateral waypoint, and lateral velocity does not carry into descent.
-            if(sample.DockLeg!=leg)
-            {
-                if(sample.DockSettleTick==0)sample.DockSettleTick=ticks;
-                if(remote.GetShipSpeed()>1.5)
-                {
-                    sample.DockLeg=ticks-sample.DockSettleTick>=8?-1:0;
-                    return HoldDock(remote,sample.DockLeg<0?"Docking held: unable to settle":
-                        "Settling before Scout Pad approach");
-                }
-            }
-            sample.DockSettleTick=0;
-            if(sample.DockLeg!=leg)
-            {
-                var p=remote.GetPosition();
-                sample.DockTargetHeight=leg==1?20:leg==2?Math.Max(20,height):.65;
-                sample.DockWaypoint=p+(leg==1?Vector3D.Zero:-side)+normal*(sample.DockTargetHeight-height);
-                sample.DockLeg=leg;sample.DockProgressTick=ticks;sample.DockStartsHeight=height;
-                sample.DockBest=leg==2?lateral:Vector3D.DistanceSquared(p,sample.DockWaypoint);
-                remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
-                remote.SetCollisionAvoidance(leg==2);
-                remote.SpeedLimit=leg==3?1:leg==2?3:5;
-                remote.Direction=leg==1?Base6Directions.Direction.Up:leg==3?Base6Directions.Direction.Down:
-                    Base6Directions.Direction.Forward;
-                remote.FlightMode=FlightMode.OneWay;
-                remote.AddWaypoint(sample.DockWaypoint,"CQ Scout Pad / "+(leg==1?"climb":leg==2?"approach":"final"));
-                remote.SetAutoPilotEnabled(true);
-                runtime.RecordScoutDock(op.Id,"native leg "+leg+" starting at "+GalaxyPlayerHq.PowerText(height)+" m above pad");
-            }
-            else
-            {
-                double remaining=leg==2?lateral:Vector3D.DistanceSquared(remote.GetPosition(),sample.DockWaypoint);
-                if(remaining+.25<sample.DockBest)
-                {sample.DockBest=remaining;sample.DockProgressTick=ticks;}
-                bool wrongHeight=leg==1?height>sample.DockTargetHeight+8:
-                    leg==2?height>sample.DockTargetHeight+8||height<sample.DockTargetHeight-8:
-                    height>sample.DockStartsHeight+5;
-                if(wrongHeight||ticks-sample.DockProgressTick>=20)
-                {
-                    // Collision avoidance can briefly climb during the lateral
-                    // leg. Allow one level retry from the settled clearance.
-                    if(leg==2&&wrongHeight&&height>sample.DockTargetHeight&&
-                        height<=sample.DockTargetHeight+20&&sample.DockRetries==0)
-                    {
-                        sample.DockRetries++;
-                        sample.DockLeg=0;
-                        runtime.RecordScoutDock(op.Id,"retrying native approach from "+GalaxyPlayerHq.PowerText(height)+" m above pad");
-                        return HoldDock(remote,"Settling for one Scout Pad approach retry");
-                    }
-                    sample.DockLeg=-1;
-                    runtime.RecordScoutDock(op.Id,"native leg "+leg+" held at "+GalaxyPlayerHq.PowerText(height)+
-                        " m above pad, "+GalaxyPlayerHq.PowerText(Math.Sqrt(lateral))+" m lateral: "+
-                        (wrongHeight?"altitude deviation":"no progress"));
-                    return HoldDock(remote,"Docking held: native waypoint did not converge");
-                }
-            }
-            return leg==3?"Descending to Scout Pad":"Approaching Scout Pad";
+            return sample.Docking.Follow(remote,recorder,move,dock,pad,ticks,
+                line=>runtime.RecordScoutDock(op.Id,line));
         }
 
         private static string HoldDock(Sandbox.ModAPI.IMyRemoteControl remote,string status)
