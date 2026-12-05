@@ -73,14 +73,35 @@ namespace Conquest
                 loAlong=Math.Min(loAlong,z);hiAlong=Math.Max(hiAlong,z);
                 top=Math.Max(top,Vector3D.Dot(offset,axis));
             }
-            // Sample the projected hull from above its spawn point down
-            // to the mating plane, not just the line between connectors.
-            var hits=new List<IHitInfo>();
-            for(int x=0;x<=4;x++)for(int z=0;z<=4;z++)
+            // Test the actual swept footprint instead of rejecting an entire
+            // station because its world bounds happen to surround the pad.
+            var low=center+axis*(mateGap+.15);
+            var high=target.Translation+axis*(top+.5);
+            double reach=Math.Max(Math.Max(Math.Abs(loRight),Math.Abs(hiRight)),Math.Max(Math.Abs(loAlong),Math.Abs(hiAlong)));
+            var midpoint=(low+high)*.5;
+            var nearLane=new BoundingSphereD(midpoint,(high-low).Length()*.5+2*reach+2);
+            nearby.Clear();
+            MyAPIGateway.Entities.GetEntities(nearby,e=>e is IMyCharacter&&!e.MarkedForClose&&e.WorldAABB.Intersects(nearLane));
+            foreach(var e in nearby)
             {
-                var shift=frame.Right*(loRight+(hiRight-loRight)*x*.25)+frame.Up*(loAlong+(hiAlong-loAlong)*z*.25);
+                var person=e.WorldAABB.Center-low;
+                double x=Vector3D.Dot(person,frame.Right),z=Vector3D.Dot(person,frame.Up),h=Vector3D.Dot(person,axis);
+                const double margin=1.25;
+                if(x>=loRight-margin&&x<=hiRight+margin&&z>=loAlong-margin&&z<=hiAlong+margin&&
+                    h>=-margin&&h<=(high-low).Length()+margin)
+                {waiting="Delivery waiting: someone is in the Scout Pad landing lane";return false;}
+            }
+
+            // Sample the voxel/grid collision geometry across the full hull
+            // from above the spawn point down to the mating plane.
+            int across=Math.Min(24,Math.Max(4,(int)Math.Ceiling((hiRight-loRight)/.65)));
+            int along=Math.Min(24,Math.Max(4,(int)Math.Ceiling((hiAlong-loAlong)/.65)));
+            var hits=new List<IHitInfo>();
+            for(int x=0;x<=across;x++)for(int z=0;z<=along;z++)
+            {
+                var shift=frame.Right*(loRight+(hiRight-loRight)*x/across)+frame.Up*(loAlong+(hiAlong-loAlong)*z/along);
                 hits.Clear();
-                MyAPIGateway.Physics.CastRay(target.Translation+axis*(top+.5)+shift,center+axis*(mateGap+.15)+shift,hits,0);
+                MyAPIGateway.Physics.CastRay(high+shift,low+shift,hits,0);
                 if(hits.Count>0)
                 {waiting="Delivery waiting: clear the space directly above the Scout Pad";return false;}
             }

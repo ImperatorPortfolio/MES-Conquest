@@ -654,7 +654,9 @@ namespace Conquest
             if(far&&!commissionOffscreen){notices[op.Id]=fixedSite?"Approach within 4.5 km of the site":"Approach within 3.5 km of contact";return;}
             if(commissionedPatrol&&op.Target<0&&TerritorialControl.Region(Vector3D.Normalize(pose.Translation-w.Centre))!=op.Home)
             {notices[op.Id]="Deployment blocked: no space in the producing facility's sector";return;}
-            if(Blocked(pose.Translation,clearance)){notices[op.Id]="Placement obstructed by a grid or character";return;}
+            // Pad delivery already checked the swept hull; a generic grid AABB sphere
+            // also sees the assigned station even when its connector column is empty.
+            if(!padDelivery&&Blocked(pose.Translation,clearance)){notices[op.Id]="Placement obstructed by a grid or character";return;}
             if(!restore||!fixedSite&&!garrison)builder.PositionAndOrientation=new VRage.MyPositionAndOrientation(pose.Translation,(Vector3)pose.Forward,(Vector3)pose.Up);
             builder.IsStatic=fixedSite||garrison;
             builder.LinearVelocity=Vector3.Zero;builder.AngularVelocity=Vector3.Zero;
