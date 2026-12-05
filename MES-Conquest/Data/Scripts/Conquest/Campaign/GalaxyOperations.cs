@@ -496,28 +496,33 @@ namespace Conquest
             {a.ScoutPhase=GalaxyScout.Ready;a.ScoutCondition=null;}
         }
 
+        private const int CustomStarterScoutAirframe=5;
+
         internal static GalaxyOperation PlayerScout(GalaxyCampaignSave s,GalaxyWorld w,int owner,
-            GalaxyHeadquarters home,Vector3D pad)
+            GalaxyHeadquarters home,Vector3D pad,out string fault)
         {
-            if(s.Operations.Exists(x=>x.Owner==owner&&x.World==w.Id&&x.Kind==Scout))return null;
+            fault=null;
+            if(s.Operations.Exists(x=>x.Owner==owner&&x.World==w.Id&&x.Kind==Scout))
+            {fault="You already have a scout on this world.";return null;}
             var f=s.Factions[owner];
-            if(!f.Player||f.Defeated)return null;
+            if(!f.Player||f.Defeated){fault="An active player faction is required.";return null;}
                         bool hasScout=s.Operations.Exists(x=>x.Owner==owner&&x.Kind==Scout);
             // Recover at most one pre-revision starter lost before delivering
             // any intel. Existing aircraft and wrecks are never replaced in place.
-            bool legacyLoss=f.StarterScoutIssued&&f.StarterScoutAirframe<4&&!s.Recon.Exists(x=>x.Owner==owner);
+            bool legacyLoss=f.StarterScoutIssued&&f.StarterScoutAirframe<CustomStarterScoutAirframe&&!s.Recon.Exists(x=>x.Owner==owner);
             bool starter=(!f.StarterScoutIssued||legacyLoss)&&!hasScout;
             if(!starter)
             {
                 GalaxyOperation ordered;
-                if(GalaxyProduction.Queue(s,w,owner,home.Cell,null,GalaxyProduction.Find(Scout),true,pad,out ordered)!=null)return null;
+                fault=GalaxyProduction.Queue(s,w,owner,home.Cell,null,GalaxyProduction.Find(Scout),true,pad,out ordered);
+                if(fault!=null)return null;
                 ordered.ScoutPad=pad;
-                f.StarterScoutIssued=true;f.StarterScoutAirframe=4;
+                f.StarterScoutIssued=true;f.StarterScoutAirframe=CustomStarterScoutAirframe;
                 return ordered;
             }
             // One non-transferable airframe requisition at the player's first HQ,
             // not a treasury grant. All additional airframes are fully paid.
-            f.StarterScoutIssued=true;f.StarterScoutAirframe=4;
+            f.StarterScoutIssued=true;f.StarterScoutAirframe=CustomStarterScoutAirframe;
             var a=new GalaxyOperation{Id=s.NextOperation++,Owner=owner,World=w.Id,Home=home.Cell,Kind=Scout,
                 Ready=s.Turn,Paid=GalaxyScout.Purchase,ScoutAllowance=GalaxyScout.StarterAllowance,
                 ScoutHome=pad-w.Centre,ScoutPad=pad};

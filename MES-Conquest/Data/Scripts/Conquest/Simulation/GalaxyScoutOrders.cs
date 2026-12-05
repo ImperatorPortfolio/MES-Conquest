@@ -180,8 +180,9 @@ namespace Conquest
                 var existing=copy.Operations.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Kind==GalaxyOperations.Scout);
                 if(existing!=null)
                 {{ScoutBoardingWaypoint(existing.Id);return;}}
-                var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition());
-                if(a==null){say("Scout order unavailable: check HQ supply, its build queue, and 75,000 credits above the reserve.");return;}
+                string fault;
+                var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition(),out fault);
+                if(a==null){say("Scout order unavailable: "+fault);return;}
                                 CommitRecon(copy);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
                 say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" registered. Surveying clear ground near your pad. ":" ordered; survey starts after production. ")+
