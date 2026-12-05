@@ -5,6 +5,7 @@ using Sandbox.ModAPI.Ingame;
 using VRage.Game;
 using VRage.Game.Components;
 using VRage.Game.ModAPI;
+using VRage.ModAPI;
 using VRageMath;
 
 namespace Conquest
@@ -33,45 +34,106 @@ namespace Conquest
         private Sandbox.ModAPI.IMyCockpit ScoutCrewSeat(IMyCubeGrid grid)
         {return ScoutSeat(grid,ScoutSingleSeat)??ScoutSeat(grid,ScoutObserverSeat);}
 
-        private static IMyCharacter SpawnedScout(GalaxyPhysicalAssetRecord r)
+        private readonly List<IMyPlayer> scoutPlayers=new List<IMyPlayer>();
+        private readonly HashSet<IMyEntity> scoutCandidates=new HashSet<IMyEntity>();
+        private readonly HashSet<long> scoutBoardingLogged=new HashSet<long>();
+
+        private bool ScoutCharacter(GalaxyPhysicalAssetRecord r,IMyCharacter bot,bool knownId)
         {
-            // The native spawner returns the character entity ID. Names can change,
-            // so do not treat a changed or truncated display name as a casualty.
-            var bot=Entity(r.ScoutObserver) as IMyCharacter;
-            return bot!=null&&bot.IsBot&&!bot.IsPlayer?bot:null;
+            if(bot==null||bot.Closed||bot.MarkedForClose)return false;
+            if(knownId&&bot.IsBot&&!bot.IsPlayer)return true;
+            // Native spawns can append a serial to the requested name. Match the
+            // complete operation token and role, not the end of the display name.
+            var name=bot.DisplayName??"";
+            string role=" scout "+r.Operation+" "+Token(r.Operation);
+            int marker=name.IndexOf(role,StringComparison.Ordinal);
+            if(!name.StartsWith("CQ ",StringComparison.Ordinal)||marker<3)return false;
+            int end=marker+role.Length;
+            if(end<name.Length)
+            {
+                if(name[end++]!=' '||end==name.Length)return false;
+                for(int i=end;i<name.Length;i++)if(name[i]<'0'||name[i]>'9')return false;
+            }
+            // Never use the marker to take over a real player's character.
+            scoutPlayers.Clear();
+            MyAPIGateway.Players.GetPlayers(scoutPlayers,p=>!p.IsBot);
+            foreach(var p in scoutPlayers)
+                if(p.Character!=null&&p.Character.EntityId==bot.EntityId)return false;
+            return true;
         }
 
-        // +1 = actual faction bot seated, 0 = pending/missing seat, -1 = confirmed loss.
+        private IMyCharacter SpawnedScout(GalaxyPhysicalAssetRecord r)
+        {
+            var bot=Entity(r.ScoutObserver) as IMyCharacter;
+            return ScoutCharacter(r,bot,true)?bot:null;
+        }
+
+        private IMyCharacter FindScoutForSeat(GalaxyPhysicalAssetRecord r,Sandbox.ModAPI.IMyCockpit seat)
+        {
+            var bot=SpawnedScout(r);
+            if(bot!=null)return bot;
+            var point=seat.GetPosition();
+            scoutCandidates.Clear();
+            MyAPIGateway.Entities.GetEntities(scoutCandidates,e=>e is IMyCharacter&&
+                Vector3D.DistanceSquared(e.GetPosition(),point)<=18*18);
+            foreach(var candidate in scoutCandidates)
+            {
+                var c=candidate as IMyCharacter;
+                if(!ScoutCharacter(r,c,false))continue;
+                if(bot!=null)return null; // Ambiguous; never pick a duplicate arbitrarily.
+                bot=c;
+            }
+            return bot;
+        }
+
+        // +1 = actual faction pilot in this seat, 0 = pending, -1 = observer lost.
         private int TryScoutObserver(GalaxyPhysicalAssetRecord r,GalaxyOperation op,IMyCubeGrid grid)
         {
-            if(r.ScoutObserverLost)return -1;
             var seat=ScoutCrewSeat(grid);
-            if(seat==null||!seat.IsFunctional)return 0;
+            if(seat==null||!seat.IsFunctional)return r.ScoutObserverLost?-1:0;
             var seated=seat.Pilot as IMyCharacter;
             if(seated!=null)
             {
-                if(r.ScoutObserver==seated.EntityId&&seated.IsBot&&!seated.IsPlayer&&!seated.IsDead)return 1;
-                return 0; // Never eject a player or commandeer an unrelated character.
+                if(r.ScoutObserver==0||seated.IsDead||!ScoutCharacter(r,seated,r.ScoutObserver==seated.EntityId))
+                    return 0; // Never eject a player or commandeer an unrelated character.
+                if(r.ScoutObserver!=seated.EntityId||r.ScoutObserverLost||observerRequested.Remove(op.Id))
+                {
+                    r.ScoutObserver=seated.EntityId;r.ScoutObserverLost=false;
+                    observerRequested.Remove(op.Id);scoutBoardingLogged.Remove(op.Id);Save();
+                    log("GALAXY SCOUT "+op.Id+" seated native scout "+seated.EntityId);
+                }
+                return 1;
             }
             if(r.ScoutObserver!=0)
             {
-                var bot=SpawnedScout(r);
+                var bot=FindScoutForSeat(r,seat);
                 if(bot!=null&&!bot.IsDead)
                 {
-                    if(Vector3D.DistanceSquared(bot.GetPosition(),seat.GetPosition())>100)return 0;
+                    if(r.ScoutObserver!=bot.EntityId||r.ScoutObserverLost)
+                    {r.ScoutObserver=bot.EntityId;r.ScoutObserverLost=false;Save();}
+                    if(bot.Parent!=null||Vector3D.DistanceSquared(bot.GetPosition(),seat.GetPosition())>18*18||
+                        !seat.IsWorking)return 0;
                     seat.AttachPilot(bot);
                     var pilot=seat.Pilot as IMyCharacter;
-                    if(pilot==null||pilot.EntityId!=bot.EntityId)return 0;
+                    if(pilot==null||pilot.EntityId!=bot.EntityId)
+                    {
+                        if(scoutBoardingLogged.Add(op.Id))
+                            log("GALAXY SCOUT "+op.Id+" found native scout "+bot.EntityId+" but cockpit did not accept attachment");
+                        return 0;
+                    }
+                    observerRequested.Remove(op.Id);scoutBoardingLogged.Remove(op.Id);
                     log("GALAXY SCOUT "+op.Id+" seated native scout "+bot.EntityId);
-                    observerRequested.Remove(op.Id);return 1;
+                    return 1;
                 }
+                if(r.ScoutObserverLost)return -1;
                 int at;
                 if(!observerRequested.TryGetValue(op.Id,out at)){observerRequested[op.Id]=ticks;return 0;}
-                if(bot==null&&ticks-at<25)return 0;
+                if(bot==null&&ticks-at<45)return 0;
                 r.ScoutObserverLost=true;Save();
-                log("GALAXY SCOUT "+op.Id+" lost native observer");
+                log("GALAXY SCOUT "+op.Id+(bot==null?" could not resolve native scout ":" native scout died ")+r.ScoutObserver);
                 return -1;
             }
+            if(r.ScoutObserverLost)return -1;
             int next;
             if(observerRequested.TryGetValue(op.Id,out next)&&ticks<next)return 0;
             observerRequested[op.Id]=ticks+10;
@@ -87,13 +149,8 @@ namespace Conquest
                 "CQ "+f.Tag+" scout "+op.Id+" "+Token(op.Id),f.Tag,null,null,null,grid.EntityId);
             if(id<=0)return 0;
             r.ScoutObserver=id;observerRequested[op.Id]=ticks;Save();
-            var spawned=SpawnedScout(r);
-            if(spawned==null)return 0;
-            seat.AttachPilot(spawned);
-            var attached=seat.Pilot as IMyCharacter;
-            if(attached==null||attached.EntityId!=id)return 0;
-            observerRequested.Remove(op.Id);
-            log("GALAXY SCOUT "+op.Id+" seated native scout "+id);return 1;
+            log("GALAXY SCOUT "+op.Id+" native spawn registered "+id+"; waiting for cockpit boarding");
+            return 0;
         }
 
         private bool ReleaseScoutObserverForArchive(GalaxyPhysicalAssetRecord r,IMyCubeGrid grid)
@@ -104,12 +161,12 @@ namespace Conquest
             var attached=observer==null?null:observer.Pilot as IMyCharacter;
             if(attached!=null)
             {
-                if(attached.EntityId!=r.ScoutObserver||attached.IsPlayer||!attached.IsBot)return false;
+                if(attached.EntityId!=r.ScoutObserver||!ScoutCharacter(r,attached,true))return false;
                 observer.RemovePilot();
             }
             var bot=SpawnedScout(r);
             if(bot!=null&&!bot.IsDead)bot.Close();
-            r.ScoutObserver=0;observerRequested.Remove(r.Operation);Save();
+            r.ScoutObserver=0;observerRequested.Remove(r.Operation);scoutBoardingLogged.Remove(r.Operation);Save();
             return true;
         }
 
@@ -117,7 +174,7 @@ namespace Conquest
         {
             // An ejected surviving trooper stays in the scene. The airframe
             // mission ends, but a crash does not silently delete the character.
-            r.ScoutObserver=0;observerRequested.Remove(r.Operation);
+            r.ScoutObserver=0;observerRequested.Remove(r.Operation);scoutBoardingLogged.Remove(r.Operation);
         }
 
         internal string RetireLegacyScout(GalaxyCampaignSave s,GalaxyOperation op,Vector3D player)
@@ -135,7 +192,7 @@ namespace Conquest
             if(pilot!=null&&pilot.Pilot!=null)
                 return "Exit the pilot seat before retrofitting.";
             var seated=observer==null?null:observer.Pilot as IMyCharacter;
-            if(seated!=null&&(seated.EntityId!=r.ScoutObserver||!seated.IsBot||seated.IsPlayer))
+            if(seated!=null&&(seated.EntityId!=r.ScoutObserver||!ScoutCharacter(r,seated,true)))
                 return "Leave the observer seat empty before retrofitting.";
             if(((VRage.Game.ModAPI.Ingame.IMyCubeGrid)grid).LinearVelocity.LengthSquared()>4)
                 return "Stop the old scout before retrofitting.";

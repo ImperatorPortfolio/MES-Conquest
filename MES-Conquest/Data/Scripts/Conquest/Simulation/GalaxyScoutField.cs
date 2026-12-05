@@ -87,7 +87,7 @@ namespace Conquest
                 var occupant=pilot==null?null:pilot.Pilot as IMyCharacter;
                 if(term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat)singleSeat=true;
                 if((term.CustomName=="CQ Scout | Pilot"||term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat)&&
-                    occupant!=null&&occupant.IsPlayer)humanPilot=true;
+                    occupant!=null&&occupant.IsPlayer&&!(term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat&&observer>0))humanPilot=true;
                 if(term.CustomName=="CQ Scout | Survey Camera")camera=term as Sandbox.ModAPI.IMyCameraBlock;
                 if(term.CustomName=="CQ Scout | Uplink")antenna=term as Sandbox.ModAPI.IMyRadioAntenna;
                 if(term.CustomName=="CQ Scout | Dock")dock=term as Sandbox.ModAPI.IMyShipConnector;
