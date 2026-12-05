@@ -1272,7 +1272,7 @@
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_PathRecorderBlock">
               <SubtypeName>SmallPathRecorderBlock</SubtypeName>
               <EntityId>127753850765535928</EntityId>
-              <Min x="0" y="8" z="10" />
+              <Min x="0" y="4" z="10" />
               <ColorMaskHSV x="0" y="0.15" z="0.25" />
               <ShareMode>Faction</ShareMode>
               <ComponentContainer>
@@ -1309,7 +1309,7 @@
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_FlightMovementBlock">
               <SubtypeName>SmallFlightMovement</SubtypeName>
               <EntityId>100325748926849082</EntityId>
-              <Min x="0" y="8" z="11" />
+              <Min x="0" y="4" z="6" />
               <ColorMaskHSV x="0" y="0.15" z="0.25" />
               <ShareMode>Faction</ShareMode>
               <ComponentContainer>
@@ -1321,8 +1321,8 @@
                       <FlightMode>0</FlightMode>
                       <CurrentWaypointIndex>-1</CurrentWaypointIndex>
                       <Waypoints />
-                      <DockingModeEnabled>false</DockingModeEnabled>
-                      <CollisionAvoidance>true</CollisionAvoidance>
+                      <DockingModeEnabled>true</DockingModeEnabled>
+                      <CollisionAvoidance>false</CollisionAvoidance>
                       <Direction>0</Direction>
                       <WaitForFreeWay>false</WaitForFreeWay>
                       <WaypointThresholdDistance>0</WaypointThresholdDistance>
@@ -1331,15 +1331,15 @@
                       <LookAtPosition xsi:nil="true" />
                       <FacingDirection>Forward</FacingDirection>
                       <AlignToGravity>true</AlignToGravity>
-                      <MinHeightAboveTerrain>60</MinHeightAboveTerrain>
+                      <MinHeightAboveTerrain>0</MinHeightAboveTerrain>
                       <IsWorkAreaReturningToStart>false</IsWorkAreaReturningToStart>
                       <WorkAreaStartForward>
                         <X>0</X>
                         <Y>0</Y>
                         <Z>0</Z>
                       </WorkAreaStartForward>
-                      <PitchAngle>0.7853982</PitchAngle>
-                      <RollAngle>0.7853982</RollAngle>
+                      <PitchAngle>0.191986218</PitchAngle>
+                      <RollAngle>0.191986218</RollAngle>
                     </Component>
                   </ComponentData>
                   <ComponentData>
@@ -2428,9 +2428,9 @@
               <ShowInToolbarConfig>true</ShowInToolbarConfig>
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>5</NumberInGrid>
-              <Enabled>true</Enabled>
+              <Enabled>false</Enabled>
               <Toolbar>
-                <ToolbarType>Character</ToolbarType>
+                <ToolbarType>ButtonPanel</ToolbarType>
                 <SelectedSlot xsi:nil="true" />
                 <Slots>
                   <Slot>
@@ -2449,17 +2449,17 @@
                       <BlockEntityId>85428822643179964</BlockEntityId>
                     </Data>
                   </Slot>
-                </Slots>
+                <Slot><Index>2</Index><Item /><Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock"><Action>Lock</Action><BlockEntityId>133356898119009046</BlockEntityId></Data></Slot></Slots>
                 <SlotsGamepad />
               </Toolbar>
               <Threshold>0</Threshold>
               <ANDGate>false</ANDGate>
-              <SelectedEvent>7</SelectedEvent>
+              <SelectedEvent>20</SelectedEvent>
               <SelectedBlocks>
                 <long>133356898119009046</long>
               </SelectedBlocks>
               <ConditionInvert>false</ConditionInvert>
-              <CustomName>CQ Scout | Connector locked</CustomName>
+              <CustomName>CQ Scout | Auto-connect</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_EventControllerBlock">
               <SubtypeName>EventControllerSmall</SubtypeName>
@@ -4246,8 +4246,8 @@
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_TransponderBlock">
               <SubtypeName>SmallBlockTransponder</SubtypeName>
               <EntityId>101575599972164449</EntityId>
-              <Min x="0" y="4" z="6" />
-              <BlockOrientation Forward="Right" Up="Down" />
+              <Min x="0" y="8" z="11" />
+              <BlockOrientation Forward="Right" Up="Up" />
               <ColorMaskHSV x="0" y="0.15" z="0.25" />
               <ShareMode>Faction</ShareMode>
               <ComponentContainer>
@@ -4301,8 +4301,8 @@
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_RadioAntenna">
               <SubtypeName>SmallBlockRadioAntenna</SubtypeName>
               <EntityId>143756244060492092</EntityId>
-              <Min x="0" y="4" z="10" />
-              <BlockOrientation Forward="Backward" Up="Up" />
+              <Min x="0" y="8" z="10" />
+              <BlockOrientation Forward="Forward" Up="Up" />
               <ColorMaskHSV x="0" y="0.15" z="0.25" />
               <ShareMode>Faction</ShareMode>
               <ShowOnHUD>false</ShowOnHUD>
@@ -5047,6 +5047,17 @@
               <Min x="-1" y="3" z="7" />
               <BlockOrientation Forward="Left" Up="Backward" />
               <ColorMaskHSV x="0" y="-0.8" z="-0.3" />
+            </MyObjectBuilder_CubeBlock>
+            <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_TimerBlock">
+              <SubtypeName>TimerBlockSmall</SubtypeName>
+              <EntityId>134178859681203418</EntityId>
+              <Min x="0" y="4" z="11" />
+              <ColorMaskHSV x="0" y="0.15" z="0.25" />
+              <ShareMode>Faction</ShareMode>
+              <CustomName>CQ Scout | Final dock timer</CustomName>
+              <Enabled>true</Enabled>
+              <Toolbar><ToolbarType>ButtonPanel</ToolbarType><SelectedSlot xsi:nil="true" /><Slots><Slot><Index>0</Index><Item /><Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock"><Action>Lock</Action><BlockEntityId>133356898119009046</BlockEntityId></Data></Slot></Slots><SlotsGamepad /></Toolbar>
+              <Delay>2000</Delay><CurrentTime>0</CurrentTime><IsCountingDown>false</IsCountingDown><Silent>false</Silent>
             </MyObjectBuilder_CubeBlock>
           </CubeBlocks>
           <XMirroxPlane x="0" y="6" z="1" />

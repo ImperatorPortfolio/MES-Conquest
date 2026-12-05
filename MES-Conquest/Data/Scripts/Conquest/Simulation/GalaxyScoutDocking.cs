@@ -32,11 +32,15 @@ namespace Conquest
         private double bestHeight;
         private double approachHeight;
         private string reason;
+        private Sandbox.ModAPI.IMyTerminalBlock activeTimer;
+        private Sandbox.ModAPI.IMyFunctionalBlock activeAutoConnect;
+        private int captureStarted=-1;
 
         internal bool Active{get{return stage>0||retried&&stage==0;}}
         internal void Cancel(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
             Sandbox.ModAPI.IMyFlightMovementBlock move)
         {
+            DisarmCapture();
             Stop(recorder,move);
             if(remote!=null&&remote.CurrentWaypoint.Name=="CQ Pad / Remote capture")
             {
@@ -57,15 +61,18 @@ namespace Conquest
 
         private string Hold(Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move,string why)
         {
-            Stop(recorder,move);stage=-1;reason=why;pendingCount=0;return why;
+            DisarmCapture();Stop(recorder,move);stage=-1;reason=why;pendingCount=0;return why;
         }
 
         internal string Follow(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
             Sandbox.ModAPI.IMyFlightMovementBlock move,Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,
+            Sandbox.ModAPI.IMyTerminalBlock timer,Sandbox.ModAPI.IMyFunctionalBlock autoConnect,
             int ticks,Action<string> log)
         {
             if(padId!=pad.EntityId){Cancel(remote,recorder,move);padId=pad.EntityId;}
             if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+            bool recorded=timer!=null;
+            activeTimer=timer;activeAutoConnect=autoConnect;
             if(pad.Status==MyShipConnectorStatus.Connected)
             {
                 bool exact=dock.Status==MyShipConnectorStatus.Connected&&dock.OtherConnector!=null&&dock.OtherConnector.EntityId==pad.EntityId;
@@ -80,14 +87,29 @@ namespace Conquest
             double side=(offset-up*height).Length();
             double mateGap=.5*(pad.CubeGrid.GridSize+dock.CubeGrid.GridSize)+.05;
             bool aligned=Vector3D.Dot(dock.WorldMatrix.Forward,up)<-.98;
-            if(aligned&&height>=0&&offset.LengthSquared()<(mateGap+1.25)*(mateGap+1.25)&&remote.GetShipSpeed()<1.6&&
+            bool exactCapture=aligned&&height>=0&&offset.LengthSquared()<(mateGap+1.25)*(mateGap+1.25)&&remote.GetShipSpeed()<1.6&&
                 dock.Status==MyShipConnectorStatus.Connectable&&pad.Status==MyShipConnectorStatus.Connectable&&
-                dock.OtherConnector!=null&&dock.OtherConnector.EntityId==pad.EntityId)
+                dock.OtherConnector!=null&&dock.OtherConnector.EntityId==pad.EntityId;
+            if(exactCapture)
             {
+                if(recorded&&stage==PrecisionDescent)
+                {
+                    if(captureStarted<0)
+                    {
+                        Stop(recorder,move);
+                        captureStarted=ticks;
+                        if(autoConnect!=null)autoConnect.Enabled=true;
+                        var start=timer.GetActionWithName("Start");
+                        if(start!=null)start.Apply(timer);
+                        log("Scout Mk1 final dock timer started for assigned pad "+pad.EntityId);
+                    }
+                    if(ticks-captureStarted<3)return "Connecting to Scout Pad";
+                }
                 Cancel(remote,recorder,move);
                 dock.Connect();
                 return "Connecting to Scout Pad";
             }
+            if(captureStarted>=0)return Hold(recorder,move,"Docking held: assigned connector moved out of capture range");
             if(stage<0)return reason;
             if(side>350||height>650)
             {Cancel(remote,recorder,move);return "Waiting outside automatic docking range";}
@@ -118,18 +140,26 @@ namespace Conquest
             // connector's. Preserve that rigid offset at every target.
             var recorderFromDock=recorder.WorldMatrix*MatrixD.Invert(dock.WorldMatrix);
             var mate=MatrixD.CreateWorld(pad.GetPosition()+up*mateGap,-up,padMatrix.Up);
-            bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,padMatrix.Up)>.96;
+            var authored=recorded?RecordedRoute(padMatrix):null;
+            if(authored!=null)
+            {
+                // Keep the recorded yaw for cruise and alignment too; the
+                // raised pad's facing labels do not prescribe cockpit heading.
+                var authoredDock=MatrixD.Invert(recorderFromDock)*authored[0];
+                mate=MatrixD.CreateWorld(mate.Translation,authoredDock.Forward,authoredDock.Up);
+            }
+            bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,mate.Up)>.96;
             double speed=remote.GetShipSpeed();
             // An already hovering scout can enter precision from its present height.
             // A failed descent still gets the existing full overhead recovery once.
             bool resumeClose=stage==0&&!retried&&height>=mateGap+4&&height<PadClearance
-                &&side<=3&&aligned&&headingAligned&&speed<.75;
+                &&side<=3&&aligned&&headingAligned&&speed<.75&&(!recorded||height>=14);
             if(resumeClose)approachHeight=height;
 
             // Cross the last few meters and turn at constant altitude. Do not
             // ask the same short waypoint to brake, turn and descend at once.
             bool canAlignHere=!retried&&height>=mateGap+5&&height<=PadClearance+3
-                &&side<=10&&aligned&&speed<=1.5;
+                &&side<=10&&aligned&&speed<=1.5&&(!recorded||height>=14);
             if(!resumeClose&&(stage==0||stage==CruiseApproach)&&canAlignHere&&
                 ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
             {
@@ -173,6 +203,16 @@ namespace Conquest
                 // mating gap. Transform that pose to the Recorder's own reference.
                 // The exact connector pair still has to become connectable to lock.
                 var capture=mate;capture.Translation=pad.GetPosition();
+                if(authored!=null)
+                {
+                    QueueRoute(move,route,false,1,new Waypoint(authored[0],"CQ Pad / Mk1 down 1"),
+                        new Waypoint(authored[1],"CQ Pad / Mk1 down 2"),
+                        new Waypoint(authored[2],"CQ Pad / Mk1 down 3"),
+                        new Waypoint(authored[3],"CQ Pad / Mk1 final"));
+                    stage=PrecisionDescent;
+                    log("AI Recorder flying the four recorded Scout Mk1 descent points to pad "+pad.EntityId);
+                    return "AI Flight descending to Scout Pad";
+                }
                 QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*gate,"CQ Pad / Precision alignment"),
                     new Waypoint(recorderFromDock*lower,"CQ Pad / Lower approach"),
                     new Waypoint(recorderFromDock*capture,"CQ Pad / Connector center"));
@@ -239,7 +279,7 @@ namespace Conquest
             return "AI Flight descending to Scout Pad";
         }
 
-        private void QueueRoute(Sandbox.ModAPI.IMyFlightMovementBlock move,Sandbox.ModAPI.IMyPathRecorderComponent route,bool avoidance,float speed,Waypoint first,Waypoint last,Waypoint final=null)
+        private void QueueRoute(Sandbox.ModAPI.IMyFlightMovementBlock move,Sandbox.ModAPI.IMyPathRecorderComponent route,bool avoidance,float speed,Waypoint first,Waypoint last,Waypoint final=null,Waypoint fourth=null)
         {
             if(route.IsPlaying)route.StopPlay();
             route.DeleteAllWaypoints();
@@ -254,7 +294,41 @@ namespace Conquest
             if(first!=null)route.AddWaypoint(first);
             route.AddWaypoint(last);
             if(final!=null)route.AddWaypoint(final);
-            pendingCount=(first==null?1:2)+(final==null?0:1);
+            if(fourth!=null)route.AddWaypoint(fourth);
+            pendingCount=(first==null?1:2)+(final==null?0:1)+(fourth==null?0:1);
+        }
+
+        private void DisarmCapture()
+        {
+            if(activeAutoConnect!=null&&!activeAutoConnect.Closed&&activeAutoConnect.Enabled)activeAutoConnect.Enabled=false;
+            if(captureStarted>=0&&activeTimer!=null&&!activeTimer.Closed)
+            {
+                var stop=activeTimer.GetActionWithName("Stop");
+                if(stop!=null)stop.Apply(activeTimer);
+            }
+            captureStarted=-1;
+        }
+
+        // Recorder positions and attitudes measured in the working pad's frame.
+        // No save-specific world position, block ID or beacon is baked in.
+        private static MatrixD[] RecordedRoute(MatrixD pad)
+        {
+            return new[]
+            {
+                Pose(pad,-1.00016,0.02863,13.53574,0.99935,-0.03511,-0.00855,0.00854,-0.00058,0.99996),
+                Pose(pad,-1.05025,0.03206,7.66905,0.99935,-0.03511,-0.00855,0.00854,-0.00058,0.99996),
+                Pose(pad,-1.08624,0.03452,3.45229,0.99935,-0.03512,-0.00855,0.00854,-0.00058,0.99996),
+                Pose(pad,-0.99319,0.03558,1.51727,0.99938,-0.0352,0,0,-0.00001,1)
+            };
+        }
+
+        private static MatrixD Pose(MatrixD pad,double x,double y,double z,
+            double fx,double fy,double fz,double ux,double uy,double uz)
+        {
+            var p=pad.Translation+pad.Right*x+pad.Up*y+pad.Forward*z;
+            var forward=pad.Right*fx+pad.Up*fy+pad.Forward*fz;
+            var up=pad.Right*ux+pad.Up*uy+pad.Forward*uz;
+            return MatrixD.CreateWorld(p,Vector3D.Normalize(forward),Vector3D.Normalize(up));
         }
 
         private static bool ClearLane(Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,

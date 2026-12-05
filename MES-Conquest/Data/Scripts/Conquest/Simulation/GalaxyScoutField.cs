@@ -114,6 +114,8 @@ namespace Conquest
             Sandbox.ModAPI.IMyRemoteControl remote=null;
             Sandbox.ModAPI.IMyPathRecorderBlock recorder=null;
             Sandbox.ModAPI.IMyFlightMovementBlock move=null;
+            Sandbox.ModAPI.IMyTerminalBlock dockTimer=null;
+            Sandbox.ModAPI.IMyFunctionalBlock autoConnect=null;
             Sandbox.ModAPI.Ingame.IMyLightingBlock light=null;
             double fuel=0,charge=0,fuelCap=0,chargeCap=0;bool humanPilot=false,singleSeat=false;
             foreach(var b in blocks)
@@ -130,6 +132,8 @@ namespace Conquest
                 if(term.CustomName=="CQ / Flight controller")remote=term as Sandbox.ModAPI.IMyRemoteControl;
                 if(term.CustomName=="CQ Scout | Recorder / mission route")recorder=term as Sandbox.ModAPI.IMyPathRecorderBlock;
                 if(term.CustomName=="CQ Scout | Flight / gravity and obstacle avoidance")move=term as Sandbox.ModAPI.IMyFlightMovementBlock;
+                if(term.CustomName=="CQ Scout | Final dock timer")dockTimer=term;
+                if(term.CustomName=="CQ Scout | Auto-connect")autoConnect=term as Sandbox.ModAPI.IMyFunctionalBlock;
                 if(term.CustomName=="CQ Scout | Status")light=term as Sandbox.ModAPI.Ingame.IMyLightingBlock;
                 var tank=term as Sandbox.ModAPI.Ingame.IMyGasTank;
                 if(tank!=null&&tank.IsFunctional){fuel+=tank.FilledRatio*tank.Capacity;fuelCap+=tank.Capacity;}
@@ -344,7 +348,7 @@ namespace Conquest
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 return HoldDock(remote,"Waiting: assigned Scout Pad is occupied or reserved");
             }
-            var status=sample.Docking.Follow(remote,recorder,move,dock,pad,ticks,
+            var status=sample.Docking.Follow(remote,recorder,move,dock,pad,dockTimer,autoConnect,ticks,
                 line=>runtime.RecordScoutDock(op.Id,line));
             if(status.StartsWith("Docking held:",StringComparison.Ordinal)||
                 status=="Waiting outside automatic docking range")ReleasePad(op.Id,sample);
