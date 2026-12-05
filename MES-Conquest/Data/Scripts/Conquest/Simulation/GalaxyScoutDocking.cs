@@ -187,9 +187,9 @@ namespace Conquest
                 // Keep the precision drop above the terrain-avoidance stall before taking over.
                 double targetHeight=HandoffFromPad(padAboveGround,mateGap);
                 if(height+padAboveGround>=GroundHandoff&&height>=mateGap+.65&&height<=targetHeight+15&&
-                    side<=.8&&aligned&&speed<=.55)
+                    side<=GalaxyScoutDrop.MaxHandoffOffset&&aligned&&speed<=.55)
                 {
-                    if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
+                    if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right,true))
                         return Hold(recorder,move,"Docking held: controlled-drop lane is obstructed");
                     var ready=GalaxyScoutDrop.TryStart(remote,dock,pad,mateGap,log);
                     if(ready==null)return Hold(recorder,move,"Docking held: controlled drop needs spare lift and no manual thrust overrides");
@@ -273,7 +273,7 @@ namespace Conquest
                 &&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&speed<.75;
             if(resumeClose||recordedEntry||atAlignment)
             {
-                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
+                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right,true))
                     return Hold(recorder,move,"Docking held: Scout Pad descent lane is obstructed");
                 if(recordedEntry)approachHeight=height;
                 started=ticks;deadline=ticks+70;progressAt=ticks;bestHeight=height;quietSince=0;
@@ -304,7 +304,7 @@ namespace Conquest
             }
             if(stage==HoverAlignment)
             {
-                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
+                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right,true))
                     return Hold(recorder,move,"Docking held: Scout Pad lineup lane became obstructed");
                 if(side>12||Math.Abs(height-approachHeight)>4||!aligned)
                     return Hold(recorder,move,"Docking held: scout drifted out of the hover alignment area");
@@ -445,13 +445,14 @@ namespace Conquest
         }
 
         internal static bool ClearLane(Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,
-            Vector3D up,double mateGap,Vector3D forward,Vector3D right)
+            Vector3D up,double mateGap,Vector3D forward,Vector3D right,bool centerFirst=false)
         {
             var position=dock.GetPosition();
             var bottom=pad.GetPosition()+up*(mateGap+.15);
             var grid=dock.CubeGrid;
             var bounds=grid.LocalAABB;
             var frame=grid.WorldMatrix;
+            var centered=bottom+up*Vector3D.Dot(position-bottom,up);
             double loF=0,hiF=0,loR=0,hiR=0;
             for(int i=0;i<8;i++)
             {
@@ -466,7 +467,14 @@ namespace Conquest
             for(int f=0;f<3;f++)for(int r=0;r<3;r++)
             {
                 var shift=forward*(loF+(hiF-loF)*f*.5)+right*(loR+(hiR-loR)*r*.5);
-                hits.Clear();MyAPIGateway.Physics.CastRay(position+shift,bottom+shift,hits,0);
+                hits.Clear();
+                if(centerFirst&&Vector3D.DistanceSquared(position,centered)>.01)
+                    MyAPIGateway.Physics.CastRay(position+shift,centered+shift,hits,0);
+                foreach(var hit in hits)
+                    if(hit.HitEntity==null||hit.HitEntity.EntityId!=grid.EntityId&&hit.HitEntity.EntityId!=dock.EntityId)
+                        return false;
+                hits.Clear();
+                MyAPIGateway.Physics.CastRay((centerFirst?centered:position)+shift,bottom+shift,hits,0);
                 foreach(var hit in hits)
                     if(hit.HitEntity==null||hit.HitEntity.EntityId!=grid.EntityId&&hit.HitEntity.EntityId!=dock.EntityId)
                         return false;

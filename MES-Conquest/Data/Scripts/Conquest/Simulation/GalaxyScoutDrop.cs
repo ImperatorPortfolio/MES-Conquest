@@ -18,7 +18,9 @@ namespace Conquest
         private readonly Action<string> log;
         private int steps;
         private bool stopped;
-        private bool connecting;
+        private bool connecting,descentStarted;
+        internal const double MaxHandoffOffset=1.4;
+        private const double CenteredOffset=.65;
 
         private GalaxyScoutDrop(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyShipConnector dock,
             Sandbox.ModAPI.IMyShipConnector pad,double gap,List<Sandbox.ModAPI.Ingame.IMyThrust> jets,Action<string> log)
@@ -93,11 +95,16 @@ namespace Conquest
             if(height<gap-.2)return "scout reached mating height without connector lock";
             int step=++steps;
             if(step>750)return "controlled drop timed out";
-            if(step%5==1&&height>gap+.65&&!GalaxyScoutDocking.ClearLane(dock,pad,axis,gap,pad.WorldMatrix.Up,pad.WorldMatrix.Right))
+            if(step%5==1&&height>gap+.65&&!GalaxyScoutDocking.ClearLane(dock,pad,axis,gap,pad.WorldMatrix.Up,pad.WorldMatrix.Right,!descentStarted))
                 return "the descent lane became obstructed";
 
             double above=height-gap;
-            double down=above>2.5?1.35:above>.8?.55:.25;
+            if(!descentStarted&&lateral.LengthSquared()<=CenteredOffset*CenteredOffset)
+            {
+                descentStarted=true;
+                log("Scout centered over the assigned connector; descending");
+            }
+            double down=!descentStarted?0:above>2.5?1.35:above>.8?.55:.25;
             var correction=-lateral*.85;
             double length=correction.Length();
             if(length>.45)correction*=.45/length;
