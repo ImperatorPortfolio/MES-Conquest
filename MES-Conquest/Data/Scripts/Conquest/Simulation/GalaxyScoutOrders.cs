@@ -56,6 +56,9 @@ namespace Conquest
                 say("Scout #"+id+" | "+GalaxyScout.Status(scout,copy.Turn));
         }
 
+        internal void RecordScoutDock(long id,string status)
+        {log("GALAXY SCOUT "+id+" docking: "+status);}
+
         internal void RecordScoutAttitude(long id,int phase,int tick,string hull,string controller,string lift,string speed)
         {log("GALAXY SCOUT "+id+" attitude phase="+phase+" tick="+tick+" hullUp="+hull+" remoteUp="+controller+" liftN="+lift+" speed="+speed);}
 

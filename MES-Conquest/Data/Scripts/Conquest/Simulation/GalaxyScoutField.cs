@@ -12,7 +12,9 @@ namespace Conquest
     {
         private sealed class Sample
         {
-            public int Near,LastTick,Ticks,Mode,DockLeg;
+            public int Near,LastTick,Ticks,Mode,DockLeg,DockProgressTick;
+            public double DockTargetHeight,DockStartsHeight,DockBest;
+            public Vector3D DockWaypoint;
             public long Grid;
         }
         private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
@@ -254,8 +256,7 @@ namespace Conquest
             if(dock==null||!dock.IsWorking)return HoldDock(remote,"Dock connector offline; repair required");
             var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId);
             if(pad==null)return HoldDock(remote,"Home pad unavailable");
-            if(phase==GalaxyScout.Ready&&!connected&&Vector3D.DistanceSquared(here,pad.GetPosition())>350*350)
-                return HoldDock(remote,"Waiting outside automatic docking range");
+
             if(connected)
             {
                 var other=dock.OtherConnector;
@@ -275,6 +276,8 @@ namespace Conquest
             double height=Vector3D.Dot(offset,normal);
             var side=offset-normal*height;
             double lateral=side.LengthSquared();
+            if(phase==GalaxyScout.Ready&&(lateral>350*350||height>650))
+                return HoldDock(remote,"Waiting outside automatic docking range");
             bool aligned=Vector3D.Dot(dock.WorldMatrix.Forward,normal)<-.96;
             if(aligned&&height>=0&&offset.LengthSquared()<6.25&&
                 dock.Status==MyShipConnectorStatus.Connectable&&pad.Status==MyShipConnectorStatus.Connectable)
@@ -286,24 +289,44 @@ namespace Conquest
             if(pad.Status==MyShipConnectorStatus.Connected)
                 return HoldDock(remote,"Home Scout Pad is occupied");
 
-            // Approach from above: climb vertically, cross above the pad,
-            // then make a low-speed connector-to-connector descent.
+            // Use one stable native waypoint per approach leg. Using Forward
+            // for vertical travel lets the remote pitch toward the waypoint.
+            // Use its vertical flight directions instead and hold on overshoot.
             int leg=lateral>2.25?(height<18?1:2):3;
             if(leg==3&&!aligned)return HoldDock(remote,"Docking held: scout connector is not facing the pad");
             if(leg==3&&height<.35)return HoldDock(remote,"Docking held: clear or inspect the two connectors");
-            if(leg!=sample.DockLeg||sample.Ticks%5==1||!remote.IsAutoPilotEnabled)
+            if(sample.DockLeg<0)return HoldDock(remote,"Docking held: native waypoint did not converge");
+            if(sample.DockLeg!=leg)
             {
                 var p=remote.GetPosition();
-                var waypoint=leg==1?p+normal*(20-height):leg==2?p-side+normal*(20-height):
-                    p-side+normal*(.50-height);
+                sample.DockTargetHeight=leg==1?20:leg==2?Math.Max(20,height):.65;
+                sample.DockWaypoint=p+(leg==1?Vector3D.Zero:-side)+normal*(sample.DockTargetHeight-height);
+                sample.DockLeg=leg;sample.DockProgressTick=ticks;sample.DockStartsHeight=height;
+                sample.DockBest=Vector3D.DistanceSquared(p,sample.DockWaypoint);
                 remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
                 remote.SetCollisionAvoidance(leg==2);
                 remote.SpeedLimit=leg==3?1:5;
-                remote.Direction=Base6Directions.Direction.Forward;
+                remote.Direction=leg==1?Base6Directions.Direction.Up:leg==3?Base6Directions.Direction.Down:
+                    Base6Directions.Direction.Forward;
                 remote.FlightMode=FlightMode.OneWay;
-                remote.AddWaypoint(waypoint,"CQ Scout Pad / "+(leg==1?"climb":leg==2?"approach":"final"));
+                remote.AddWaypoint(sample.DockWaypoint,"CQ Scout Pad / "+(leg==1?"climb":leg==2?"approach":"final"));
                 remote.SetAutoPilotEnabled(true);
-                sample.DockLeg=leg;
+                runtime.RecordScoutDock(op.Id,"native leg "+leg+" starting at "+GalaxyPlayerHq.PowerText(height)+" m above pad");
+            }
+            else
+            {
+                double remaining=Vector3D.DistanceSquared(remote.GetPosition(),sample.DockWaypoint);
+                if(remaining+.25<sample.DockBest)
+                {sample.DockBest=remaining;sample.DockProgressTick=ticks;}
+                bool wrongHeight=leg==1?height>sample.DockTargetHeight+8:
+                    leg==2?height>sample.DockTargetHeight+8||height<sample.DockTargetHeight-8:
+                    height>sample.DockStartsHeight+5;
+                if(wrongHeight||ticks-sample.DockProgressTick>=20)
+                {
+                    sample.DockLeg=-1;
+                    runtime.RecordScoutDock(op.Id,"native approach held at "+GalaxyPlayerHq.PowerText(height)+" m above pad");
+                    return HoldDock(remote,"Docking held: native waypoint did not converge");
+                }
             }
             return leg==3?"Descending to Scout Pad":"Approaching Scout Pad";
         }
