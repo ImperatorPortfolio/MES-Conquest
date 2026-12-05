@@ -25,15 +25,31 @@ namespace Conquest
                 nativeCreativeTools=false;
                 try
                 {
-                    // The checkpoint builder is an in-memory ModAPI snapshot of the current
-                    // session. CreativeTools is the actual Alt+F10 list, not the admin rank.
+                    // Offline saves can carry Alt+F10 state on the player builder rather
+                    // than the session-wide list. Read both from the in-memory checkpoint.
                     var checkpoint=session.GetCheckpoint("Conquest creative access");
-                    nativeCreativeTools=checkpoint!=null&&checkpoint.CreativeTools!=null&&
-                        checkpoint.CreativeTools.Contains(creativeToolsUser);
+                    nativeCreativeTools=HasNativeCreativeTools(checkpoint,creativeToolsUser);
                 }
                 catch(Exception e){log("GALAXY ADMIN Creative Tools check unavailable: "+e.Message);}
             }
             return nativeCreativeTools;
+        }
+
+        private static bool HasNativeCreativeTools(VRage.Game.MyObjectBuilder_Checkpoint checkpoint,ulong user)
+        {
+            if(checkpoint==null)return false;
+            if(checkpoint.CreativeTools!=null&&checkpoint.CreativeTools.Contains(user))return true;
+            if(checkpoint.AllPlayersData==null)return false;
+            var players=checkpoint.AllPlayersData.Dictionary;
+            if(players==null)return false;
+
+            VRage.Game.MyObjectBuilder_Player player;
+            if(players.TryGetValue(new VRage.Game.MyObjectBuilder_Checkpoint.PlayerId(user,0),out player)&&
+                player!=null&&player.CreativeToolsEnabled)return true;
+            var multiplayer=MyAPIGateway.Multiplayer;
+            return multiplayer!=null&&multiplayer.IsServer&&!multiplayer.MultiplayerActive&&
+                players.TryGetValue(new VRage.Game.MyObjectBuilder_Checkpoint.PlayerId(0,0),out player)&&
+                player!=null&&player.CreativeToolsEnabled;
         }
 
         // Display-only and session-local. Exploration sampling and saves never use this flag.
