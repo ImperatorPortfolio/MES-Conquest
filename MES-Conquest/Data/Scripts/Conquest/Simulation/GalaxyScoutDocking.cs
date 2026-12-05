@@ -86,7 +86,8 @@ namespace Conquest
             double height=Vector3D.Dot(offset,up);
             double side=(offset-up*height).Length();
             double mateGap=.5*(pad.CubeGrid.GridSize+dock.CubeGrid.GridSize)+.05;
-            bool aligned=Vector3D.Dot(dock.WorldMatrix.Forward,up)<-.98;
+            double facing=-Vector3D.Dot(dock.WorldMatrix.Forward,up);
+            bool aligned=facing>.98;
             bool exactCapture=aligned&&height>=0&&offset.LengthSquared()<(mateGap+1.25)*(mateGap+1.25)&&remote.GetShipSpeed()<1.6&&
                 dock.Status==MyShipConnectorStatus.Connectable&&pad.Status==MyShipConnectorStatus.Connectable&&
                 dock.OtherConnector!=null&&dock.OtherConnector.EntityId==pad.EntityId;
@@ -160,7 +161,11 @@ namespace Conquest
             // ask the same short waypoint to brake, turn and descend at once.
             bool canAlignHere=!retried&&height>=mateGap+5&&height<=PadClearance+3
                 &&side<=10&&aligned&&speed<=1.5&&(!recorded||height>=14);
-            if(!resumeClose&&(stage==0||stage==CruiseApproach)&&canAlignHere&&
+            // The authored descent itself supplies orientation. Permit its
+            // first high waypoint to finish lining up a settled, upright ship.
+            bool recordedEntry=recorded&&(stage==0||stage==CruiseApproach||stage==HoverAlignment)
+                &&height>=14&&height<=PadClearance+4&&side<=2.5&&facing>.85&&speed<.85;
+            if(!recordedEntry&&!resumeClose&&(stage==0||stage==CruiseApproach)&&canAlignHere&&
                 ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
             {
                 approachHeight=height;
@@ -174,7 +179,7 @@ namespace Conquest
                 log("AI Recorder lining up at current height over Scout Pad "+pad.EntityId);
                 return "AI Flight lining up with Scout Pad";
             }
-            if(stage==0&&!resumeClose)
+            if(stage==0&&!resumeClose&&!recordedEntry)
             {
                 approachHeight=PadClearance;
                 var approach=mate;approach.Translation=pad.GetPosition()+up*approachHeight;
@@ -190,10 +195,11 @@ namespace Conquest
 
             bool atAlignment=(stage==CruiseApproach||stage==HoverAlignment)&&side<1.5
                 &&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&speed<.75;
-            if(resumeClose||atAlignment)
+            if(resumeClose||recordedEntry||atAlignment)
             {
                 if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
                     return Hold(recorder,move,"Docking held: Scout Pad descent lane is obstructed");
+                if(recordedEntry)approachHeight=height;
                 started=ticks;deadline=ticks+70;progressAt=ticks;bestHeight=height;quietSince=0;
                 // Keep alignment and descent in one Recorder run. Starting a new
                 // run with the connector as its first target can finish short.
@@ -239,7 +245,7 @@ namespace Conquest
                     var f=System.Globalization.CultureInfo.InvariantCulture;
                     return Hold(recorder,move,"Docking held: native AI did not align above pad (height="+
                         height.ToString("F1",f)+" m, lateral="+side.ToString("F1",f)+" m, facing="+
-                        aligned+", heading="+headingAligned+", speed="+speed.ToString("F1",f)+" m/s)");
+                        facing.ToString("F3",f)+", heading="+headingAligned+", speed="+speed.ToString("F1",f)+" m/s)");
                 }
                 return "AI Flight approaching Scout Pad";
             }
@@ -262,7 +268,10 @@ namespace Conquest
                 return Hold(recorder,move,"Docking held: Scout Pad descent lane became obstructed");
 
             string missed=null;
-            if(side>5||height<.1||!aligned)missed="scout left the precision docking lane";
+            // Keep the exact lock gate strict. At the top of an authored
+            // descent, allow the Recorder to settle its own recorded pose.
+            bool highAlignment=recorded&&height>=14&&facing>.85;
+            if(side>5||height<.1||(!aligned&&!highAlignment))missed="scout left the precision docking lane";
             else if(height<mateGap-.35)missed="scout passed the expected capture height without connector lock";
             else if(quietSince!=0&&ticks-quietSince>=2)missed="AI Flight ended its waypoint without connector lock";
             else if(ticks-progressAt>13||ticks>deadline)missed="AI Flight stopped closing on the pad";
