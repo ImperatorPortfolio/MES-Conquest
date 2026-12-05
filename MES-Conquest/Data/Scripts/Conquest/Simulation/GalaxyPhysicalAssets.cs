@@ -580,6 +580,7 @@ namespace Conquest
             var builder=restore?MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(r.Snapshot):
                 MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(MyAPIGateway.Utilities.SerializeToXML(source));
             if(builder==null||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return;
+            if(!restore&&op.Kind==GalaxyOperations.Scout)GalaxyScoutLivery.Apply(builder,f);
             if(GalaxyFieldFlight.IsAircraft(op))GalaxyFieldFlight.Prepare(builder);
             bool padDelivery=!restore&&op.Kind==GalaxyOperations.Scout&&s.Factions[op.Owner].Player&&
                 GalaxyScout.Phase(op)==GalaxyScout.Ready&&op.ScoutPad.LengthSquared()>1;
