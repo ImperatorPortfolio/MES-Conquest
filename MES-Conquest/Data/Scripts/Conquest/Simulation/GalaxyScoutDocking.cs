@@ -117,7 +117,14 @@ namespace Conquest
             // connector's. Preserve that rigid offset at every target.
             var recorderFromDock=recorder.WorldMatrix*MatrixD.Invert(dock.WorldMatrix);
             var mate=MatrixD.CreateWorld(pad.GetPosition()+up*mateGap,-up,padMatrix.Up);
-            if(stage==0)
+            bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,padMatrix.Up)>.96;
+            double speed=remote.GetShipSpeed();
+            // An already hovering scout can enter precision from its present height.
+            // A failed descent still gets the existing full overhead recovery once.
+            bool resumeClose=stage==0&&!retried&&height>=mateGap+4&&height<PadClearance
+                &&side<=3&&aligned&&headingAligned&&speed<.75;
+            if(resumeClose)approachHeight=height;
+            if(stage==0&&!resumeClose)
             {
                 approachHeight=PadClearance;
                 var approach=mate;approach.Translation=pad.GetPosition()+up*approachHeight;
@@ -131,8 +138,7 @@ namespace Conquest
                 return "AI Flight approaching Scout Pad";
             }
 
-            bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,padMatrix.Up)>.96;
-            if(stage==1&&side<1.5&&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&remote.GetShipSpeed()<.75)
+            if(resumeClose||(stage==1&&side<1.5&&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&speed<.75))
             {
                 if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
                     return Hold(recorder,move,"Docking held: Scout Pad descent lane is obstructed");
@@ -140,7 +146,7 @@ namespace Conquest
                 // Keep alignment and descent in one Recorder run. Starting a new
                 // run with the connector as its first target can finish short.
                 var gate=mate;gate.Translation=pad.GetPosition()+up*approachHeight;
-                var lower=mate;lower.Translation=pad.GetPosition()+up*Math.Max(LowerGateHeight,mateGap+4);
+                var lower=mate;lower.Translation=pad.GetPosition()+up*Math.Min(LowerGateHeight,(approachHeight+mateGap)*.5);
                 // Aim the ship connector at the pad block center, not the estimated
                 // mating gap. Transform that pose to the Recorder's own reference.
                 // The exact connector pair still has to become connectable to lock.
@@ -148,12 +154,19 @@ namespace Conquest
                 QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*gate,"CQ Pad / Precision alignment"),
                     new Waypoint(recorderFromDock*lower,"CQ Pad / Lower approach"),
                     new Waypoint(recorderFromDock*capture,"CQ Pad / Connector center"));
-                stage=2;log("AI Recorder staged precision descent to Scout Pad "+pad.EntityId);
+                stage=2;log(resumeClose?"AI Recorder resuming precision descent from current hover at Scout Pad "+pad.EntityId:
+                    "AI Recorder staged precision descent to Scout Pad "+pad.EntityId);
                 return "AI Flight descending to Scout Pad";
             }
             if(stage==1)
             {
-                if(ticks>deadline)return Hold(recorder,move,"Docking held: native AI did not align above pad");
+                if(ticks>deadline)
+                {
+                    var f=System.Globalization.CultureInfo.InvariantCulture;
+                    return Hold(recorder,move,"Docking held: native AI did not align above pad (height="+
+                        height.ToString("F1",f)+" m, lateral="+side.ToString("F1",f)+" m, facing="+
+                        aligned+", heading="+headingAligned+", speed="+speed.ToString("F1",f)+" m/s)");
+                }
                 return "AI Flight approaching Scout Pad";
             }
 
