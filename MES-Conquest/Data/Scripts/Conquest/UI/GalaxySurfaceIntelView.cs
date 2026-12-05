@@ -123,7 +123,8 @@ namespace Conquest
                 if(phase==GalaxyScout.Ready||phase==GalaxyScout.Service)continue;
                 var from=runtime.PhysicalDirection(op,w,s.Turn);
                 bool returning=phase==GalaxyScout.Return;
-                var target=returning?GalaxyScout.Home(op):GalaxyScout.Objective(op);
+                bool fort=GalaxyScout.SupplyStop(op);
+                var target=GalaxyScout.FlightGoal(op,w.Centre);
                 if(from.LengthSquared()<.1||target.LengthSquared()<.1)continue;
                 double length=ForecastFrontier.Distance(from,target,w.Radius);
                 var col=returning?CommandGreen:CommandBlue;
@@ -144,7 +145,7 @@ namespace Conquest
                     }
                 }
                 else visible=view.Project(PlanetMapProjection.Coordinates(target),chart,out prior);
-                if(visible)DrawScoutDestination(prior,chart,col,returning);
+                if(visible)DrawScoutDestination(prior,chart,col,returning,fort);
             }
         }
 
@@ -164,7 +165,7 @@ namespace Conquest
             carry=offset-length;
         }
 
-        private void DrawScoutDestination(Vector2 at,ConquestRect chart,Color colour,bool returning)
+        private void DrawScoutDestination(Vector2 at,ConquestRect chart,Color colour,bool returning,bool fort)
         {
             var tip=canvas.ToPixels(at);
             var head=tip-new Vector2(0,12);
@@ -176,7 +177,7 @@ namespace Conquest
             if(x+.105f>chart.X+chart.W)x=at.X-.115f;
             float y=at.Y-.028f;
             if(y<chart.Y+.003f)y=at.Y+.006f;
-            canvas.MapLabel(returning?"Scout Pad":"Survey destination",new Vector2(x,y),.105f,colour);
+            canvas.MapLabel(fort?"Frontier Fort / Resupply":returning?"Scout Pad":"Survey destination",new Vector2(x,y),.105f,colour);
         }
     }
 }

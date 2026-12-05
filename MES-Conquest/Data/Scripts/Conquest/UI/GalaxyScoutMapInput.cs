@@ -90,9 +90,12 @@ namespace Conquest
                 canvas.Text("Left-click the scout / Right-click a destination",box.X+.008f,box.Y+.026f,box.W-.016f,.50f,Muted);
                 return;
             }
-            canvas.Text("SCOUT MK I #"+scout.Id+"  /  "+CommandShortStatus(scout,s.Turn),
+            int phase=GalaxyScout.Phase(scout);
+            canvas.Text("SCOUT #"+scout.Id+"  /  "+(GalaxyScout.Range(scout)/1000).ToString("0")+" KM PER LEG  /  "+CommandShortStatus(scout,s.Turn),
                 box.X+.008f,box.Y+.005f,box.W-.016f,.53f,CommandBlue);
-            string hint=string.IsNullOrEmpty(scoutMapFeedback)?"Right-click a point to survey  /  Drag to pan":scoutMapFeedback;
+            string hint=phase==GalaxyScout.Ready?
+                (string.IsNullOrEmpty(scoutMapFeedback)?"Right-click a point to survey  /  Drag to pan":scoutMapFeedback):
+                runtime.ScoutCrewStatus(scout.World,scout.Owner,scout.Id)+"  /  "+runtime.ScoutMapFlightStatus(scout);
             canvas.Text(hint,box.X+.008f,box.Y+.026f,box.W-.016f,.50f,Color.White);
         }
     }

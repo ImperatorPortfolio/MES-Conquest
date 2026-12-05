@@ -134,6 +134,18 @@ namespace Conquest
             view.WatchArea(offset,world.Radius,metres);
         }
 
+        private void RecordSimulatedScoutSurvey(long worldId,Vector3D direction)
+        {
+            var world=GalaxyCampaignRules.Find(State,worldId);
+            if(world==null)return;
+            LoadFog();SetFogObserver();
+            if(fogObserver==0)return;
+            var view=SurfaceIntel(worldId);
+            if(!view.RememberSurvey(world,direction,1500))return;
+            if(!fogMemory.Worlds.Contains(view.Memory))fogMemory.Worlds.Add(view.Memory);
+            fogDirty=true;
+        }
+
         private void UpdateSurfaceIntel()
         {
             if(revealSurfaceForAdmin&&!CanManageFog)revealSurfaceForAdmin=false;

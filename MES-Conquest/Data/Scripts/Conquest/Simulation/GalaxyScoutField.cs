@@ -101,7 +101,7 @@ namespace Conquest
             return camera&&radio&&controller&&primaryFuel;
         }
 
-        internal static Sandbox.ModAPI.IMyShipConnector FindPad(Vector3D at,double range,long faction,long exact=0)
+        internal static Sandbox.ModAPI.IMyShipConnector FindPad(Vector3D at,double range,long faction,long exact=0,long gridId=0)
         {
             var grids=new HashSet<IMyEntity>();
             var sphere=new BoundingSphereD(at,range);
@@ -110,7 +110,7 @@ namespace Conquest
             var parts=new List<IMySlimBlock>();
             foreach(var e in grids)
             {
-                var g=(IMyCubeGrid)e;if(!g.IsStatic)continue;
+                var g=(IMyCubeGrid)e;if(!g.IsStatic||gridId!=0&&g.EntityId!=gridId)continue;
                 parts.Clear();g.GetBlocks(parts,b=>b.FatBlock is Sandbox.ModAPI.IMyShipConnector);
                 foreach(var b in parts)
                 {
@@ -239,7 +239,12 @@ namespace Conquest
             if(connected){sample.LastBurnTick=0;sample.BurnSamples=0;sample.FuelBurn=0;sample.ChargeBurn=0;}
             else if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
                 ObserveBurn(sample,ticks,reserves,battery);
-            if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
+            var goal=GalaxyScout.FlightGoal(op,world.Centre);
+            bool fortStop=GalaxyScout.SupplyStop(op);
+            double distanceToGoal=ForecastFrontier.Distance(direction,goal,world.Radius);
+            bool homeLaunch=connected&&dock.OtherConnector!=null&&
+                (dock.OtherConnector.EntityId==op.ScoutPadEntity||dock.OtherConnector.EntityId==op.ScoutAlternatePad);
+            if((phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)&&(!fortStop||homeLaunch||distanceToGoal>95&&!sample.Docking.Active))
             {
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 if(observer<0)
@@ -254,7 +259,8 @@ namespace Conquest
                     if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
                     return "Awaiting scout crew boarding";
                 }
-                double returnTime=25+ForecastFrontier.Distance(direction,GalaxyScout.Home(op),world.Radius)/10;
+                var reservePoint=op.ScoutSupplyLeg==2?Vector3D.Normalize(op.ScoutSupplyPad-world.Centre):GalaxyScout.Home(op);
+                double returnTime=25+ForecastFrontier.Distance(direction,reservePoint,world.Radius)/10;
                 bool earlyFuel=sample.BurnSamples>=8&&reserves<.13+1.3*sample.FuelBurn*returnTime;
                 bool earlyPower=sample.BurnSamples>=8&&battery<.15+1.3*sample.ChargeBurn*returnTime;
                 if(!payload||reserves<.13||battery<.15||earlyFuel||earlyPower)
@@ -310,7 +316,7 @@ namespace Conquest
                     }
                     return "Climbing from boarding apron";
                 }
-                var aim=GalaxyScout.Objective(op);
+                var aim=goal;
                 double distance=ForecastFrontier.Distance(direction,aim,world.Radius);
                                 if(distance>20)
                 {
@@ -374,7 +380,12 @@ namespace Conquest
                 return observer==Uncrewed?"Parked / uncrewed":observer==1?(singleSeat?"Parked / NPC in cockpit":"Parked / NPC scout aboard / pilot seat available"):
                     "Parked / waiting for NPC scout";
             }
-            var home=GalaxyScout.Home(op);
+            if((phase==GalaxyScout.Return||fortStop)&&player&&observer<=0&&!connected)
+            {
+                if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+                return "Holding for crew restoration";
+            }
+            var home=fortStop?goal:GalaxyScout.Home(op);
             double separation=ForecastFrontier.Distance(direction,home,world.Radius);
             if(phase==GalaxyScout.Return&&separation>95&&!sample.Docking.Active)
             {
@@ -398,14 +409,14 @@ namespace Conquest
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 return HoldDock(remote,"Dock connector offline; repair required");
             }
-            var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
+            var pad=fortStop?runtime.ScoutFortPad(s,world,op):FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
             if(pad==null)
             {
                 CancelDocking(op.Id,sample,remote,recorder,move);
-                return HoldDock(remote,"Home connector not available as a Scout Pad");
+                return HoldDock(remote,fortStop?"Frontier Fort Scout Pad unavailable":"Home connector not available as a Scout Pad");
             }
 
-            if(player&&phase==GalaxyScout.Return&&!connected&&op.ScoutAlternatePad==0&&pad.Status==MyShipConnectorStatus.Connected)
+            if(!fortStop&&player&&phase==GalaxyScout.Return&&!connected&&op.ScoutAlternatePad==0&&pad.Status==MyShipConnectorStatus.Connected)
             {
                 if(sample.PadWaitSince<0)sample.PadWaitSince=ticks;
                 if(ticks-sample.PadWaitSince>=8)
@@ -419,7 +430,7 @@ namespace Conquest
                     }
                 }
             }
-            if(player&&op.ScoutAlternatePad!=0)
+            if(!fortStop&&player&&op.ScoutAlternatePad!=0)
             {
                 var alternate=FindPad(pad.GetPosition(),150,s.Factions[op.Owner].NativeId,op.ScoutAlternatePad);
                 if(alternate!=null&&alternate.CubeGrid.EntityId==pad.CubeGrid.EntityId)pad=alternate;
@@ -486,6 +497,20 @@ namespace Conquest
                 var other=dock.OtherConnector;
                 if(other==null||other.EntityId!=pad.EntityId)return "Connected to another grid";
                 remote.SetAutoPilotEnabled(false);
+                if(fortStop)
+                {
+                    if(reserves<.85||battery<.60){SetServiceMode(true);return "Refuelling and charging at Frontier Fort";}
+                    if(!payload)return "Frontier Fort / repair required";
+                    if(SetServiceMode(false))return "Frontier Fort / preparing departure";
+                    dock.Disconnect();
+                    runtime.AssertScoutState(op.Id,phase,(state,w,a)=>
+                    {
+                        a.ScoutSupplyLeg++;
+                        GalaxyScout.Leg(a,w,state.Turn,direction,phase==GalaxyScout.Return);
+                        a.ScoutCondition="Resupplied at Frontier Fort";
+                    });
+                    return "Resupplied at Frontier Fort";
+                }
                 SetServiceMode(true);
                 if(sample.DockNotice!="Exact pad lock")
                 {

@@ -85,14 +85,14 @@ namespace Conquest
             }
             var here=grid.GetPosition();
             var up=Vector3D.Normalize(here-planet.Centre);
-            var toward=op.Kind==GalaxyOperations.Scout?(op.Returning?GalaxyScout.Home(op):GalaxyScout.Objective(op)):
+            var toward=op.Kind==GalaxyOperations.Scout?GalaxyScout.FlightGoal(op,planet.Centre):
                 GalaxyEscort.Is(op)&&escortContact.HasValue?escortContact.Value:
                 GalaxyAirPatrol.AirWing(op)&&op.ResponseDirection.LengthSquared()>.5?op.ResponseDirection:TerritorialControl.Centre(op.Returning?op.Home:op.Target);
             double distance=ForecastFrontier.Distance(up,toward,planet.Radius);
             if(distance<(op.Kind==GalaxyOperations.Scout?15:120)&&!remote.IsAutoPilotEnabled)return op.Returning?"Over home site":GalaxyInterceptor.Is(op)?"On interceptor station":GalaxyAirPatrol.Is(op)?"Providing air cover":GalaxyEscort.Is(op)?"On escort station":op.Kind==GalaxyOperations.Prospector?"Over survey site":"Over scout objective";
             bool scout=op.Kind==GalaxyOperations.Scout;
             bool same=route.Target==op.Target&&route.Returning==op.Returning&&route.Depart==op.Depart&&
-                (!GalaxyEscort.Is(op)||Vector3D.DistanceSquared(route.Goal,toward)*planet.Radius*planet.Radius<160*160);
+                (!GalaxyEscort.Is(op)&&!scout||Vector3D.DistanceSquared(route.Goal,toward)*planet.Radius*planet.Radius<160*160);
             if(!same){route.Stalls=0;route.ProgressCheck=ticks+18;route.LastProgress=here;}
             if(scout&&same&&route.Stalls>=3)
             {if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);return RouteBlocked;}

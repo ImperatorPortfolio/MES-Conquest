@@ -30,10 +30,19 @@ namespace Conquest
             return true;
         }
 
+        // Operating radius from the last supply point. Physical reserve checks still apply.
+        internal static double Range(GalaxyOperation op)
+        {return 20000+10000*(Math.Max(1,Math.Min(5,op.Level))-1);}
+
         internal static Vector3D Home(GalaxyOperation op)
         {return op.ScoutHome.LengthSquared()>.5?Vector3D.Normalize(op.ScoutHome):TerritorialControl.Centre(op.Home);}
         internal static Vector3D Objective(GalaxyOperation op)
         {return op.ResponseDirection.LengthSquared()>.5?op.ResponseDirection:TerritorialControl.Centre(op.Target);}
+        internal static bool SupplyStop(GalaxyOperation op)
+        {return op.ScoutSupplyFort!=0&&(op.ScoutSupplyLeg==1||op.ScoutSupplyLeg==3);}
+        internal static Vector3D FlightGoal(GalaxyOperation op,Vector3D centre)
+        {return SupplyStop(op)?Vector3D.Normalize(op.ScoutSupplyPad-centre):op.Returning?Home(op):Objective(op);}
+
         internal static int Phase(GalaxyOperation op)
         {return op.ScoutPhase==Ready&&op.Target>=0?(op.Returning?Return:Outbound):op.ScoutPhase;}
         internal static bool IsOwnReady(GalaxyOperation op,int turn)
@@ -42,18 +51,23 @@ namespace Conquest
         {
             op.ScoutFrom=from;op.ScoutPhase=returning?Return:Outbound;op.Returning=returning;
             op.Depart=turn;
-            op.Arrival=turn+Math.Max(1,(int)Math.Ceiling(ForecastFrontier.Distance(from,returning?Home(op):Objective(op),w.Radius)/19000));
+            op.Arrival=turn+Math.Max(1,(int)Math.Ceiling(ForecastFrontier.Distance(from,FlightGoal(op,w.Centre),w.Radius)/19000));
         }
         internal static void Dispatch(GalaxyOperation op,GalaxyWorld w,int turn,int cell,Vector3D direction)
         {op.Target=cell;op.ResponseDirection=direction;op.ScoutFix=Vector3D.Zero;op.ScoutCondition=null;Leg(op,w,turn,Home(op),false);}
         internal static void Recall(GalaxyOperation op,GalaxyWorld w,int turn,Vector3D from,string why)
-        {op.ScoutCondition=why;Leg(op,w,turn,from,true);}
+        {
+            op.ScoutCondition=why;
+            if(op.ScoutSupplyLeg==1)op.ScoutSupplyLeg=4;
+            else if(op.ScoutSupplyLeg==2)op.ScoutSupplyLeg=3;
+            Leg(op,w,turn,from,true);
+        }
         internal static Vector3D Direction(GalaxyOperation op,GalaxyWorld w,int turn)
         {
             int phase=Phase(op);
             if(phase==Observe)return Objective(op);
             if(phase==Ready||phase==Service||op.Target<0)return Home(op);
-            var to=phase==Return?Home(op):Objective(op);
+            var to=FlightGoal(op,w.Centre);
             var from=op.ScoutFrom.LengthSquared()>.5?op.ScoutFrom:phase==Return?Objective(op):Home(op);
             double distance=ForecastFrontier.Distance(from,to,w.Radius);
             double f=Math.Max(0,Math.Min(1,(turn-op.Depart)/(double)Math.Max(1,op.Arrival-op.Depart)));
@@ -81,10 +95,13 @@ namespace Conquest
                 }
             }
             s.Recon.Add(report);op.Completed=s.Turn;op.Stock=cell+1;op.ScoutFix=fix;op.ScoutCondition="Report sent";
-            Leg(op,w,s.Turn,Objective(op),true);
+            Recall(op,w,s.Turn,Objective(op),"Report sent");
         }
         internal static void ServiceAtHome(GalaxyOperation op,int turn)
-        {op.Target=-1;op.Returning=false;op.ResponseDirection=Vector3D.Zero;op.ScoutPhase=Service;op.Arrival=turn+1;}
+        {
+            op.Target=-1;op.Returning=false;op.ResponseDirection=Vector3D.Zero;op.ScoutPhase=Service;op.Arrival=turn+1;
+            op.ScoutSupplyLeg=0;op.ScoutSupplyFort=0;op.ScoutSupplyPad=Vector3D.Zero;
+        }
         internal static string Status(GalaxyOperation op,int turn)
         {
             if(turn<op.Ready)return "Commissioning / "+(op.Ready-turn)+" round(s)";

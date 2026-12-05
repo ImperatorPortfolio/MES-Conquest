@@ -59,6 +59,21 @@ namespace Conquest
         {return (byte)(owner>=0&&owner<254?owner+2:1);}
         internal int Known(Vector3D direction)
         {return Memory.Chart[Index(direction)]-2;}
+        internal bool RememberSurvey(GalaxyWorld world,Vector3D direction,double metres)
+        {
+            var centre=Vector3D.Normalize(direction);
+            double limit=Math.Cos(Math.Min(Math.PI,metres/world.Radius));
+            bool changed=false;int centreIndex=Index(centre);
+            for(int i=0;i<Size;i++)
+            {
+                if(i!=centreIndex&&Vector3D.Dot(centre,directions[i])<limit)continue;
+                byte owner=Encode(world.Control[TerritorialControl.Region(i==centreIndex?centre:directions[i])]);
+                if(Memory.Chart[i]==owner)continue;
+                Memory.Chart[i]=owner;changed=true;
+            }
+            if(changed)Revision++;
+            return changed;
+        }
         internal bool IsLive(Vector3D direction)
         {
             if(direction.LengthSquared()<.1)return false;

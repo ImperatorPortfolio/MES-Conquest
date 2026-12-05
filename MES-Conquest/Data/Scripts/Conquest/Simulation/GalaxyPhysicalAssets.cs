@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Sandbox.Definitions;
+using Sandbox.Common.ObjectBuilders;
 using Sandbox.ModAPI;
 using VRage.Game;
 using VRage.Game.ModAPI;
@@ -22,9 +23,11 @@ namespace Conquest
     {
         public long Operation,Grid,Faction,ScoutObserver,PendingPatrolCrew;
         public int SurveyAttempt,CrewLost,OriginalBlocks;
-        public bool Surveyed,Closing,ScoutObserverLost,DedicatedScoutPilot;
+        public bool Surveyed,Closing,ScoutObserverLost,DedicatedScoutPilot,ScoutCruise;
         public string Snapshot;
-        public Vector3D Position;
+        public double ScoutSimMetres;
+        public int ScoutResupplyTicks;
+        public Vector3D Position,ScoutServicePad;
         public List<long> Crew=new List<long>();
     }
 
@@ -118,7 +121,7 @@ namespace Conquest
         internal Vector3D Direction(GalaxyOperation a,GalaxyWorld w,int turn,double fraction)
         {
             GalaxyPhysicalAssetRecord r;
-            if(byId.TryGetValue(a.Id,out r)&&(r.Grid!=0||(GalaxyOperations.Facility(a)||GalaxyOperations.FixedDetachment(a))&&r.Surveyed))
+            if(byId.TryGetValue(a.Id,out r)&&(r.Grid!=0||r.ScoutCruise||(GalaxyOperations.Facility(a)||GalaxyOperations.FixedDetachment(a))&&r.Surveyed))
                 return Vector3D.Normalize(r.Position-w.Centre);
             return LogicalDirection(a,w,turn,fraction);
         }
@@ -136,6 +139,7 @@ namespace Conquest
                 return notices.TryGetValue(a.Id,out details)?details:"Physical asset nearby";
             }
             if(notices.TryGetValue(a.Id,out details))return details;
+            if(r!=null&&r.ScoutCruise)return "In flight / outside local range";
             Vector3D confirmed;
             if(GalaxyOperations.Facility(a))return TryFixedPosition(a.Id,out confirmed)?"Verified site / streams in within 4.5 km":
                 "Planned site / click to request verified GPS";
@@ -377,19 +381,30 @@ namespace Conquest
 
         private bool Pack(GalaxyPhysicalAssetRecord r,IMyCubeGrid grid,GalaxyOperation op)
         {
-            if(r.PendingPatrolCrew!=0||op.Kind==GalaxyOperations.Scout&&ActiveScoutCrew(op.Id))return false;
-                        if(op.Kind==GalaxyOperations.Scout&&!ReleaseScoutObserverForArchive(r,grid))return false;
-            if(Blocked(grid.GetPosition(),15,grid.EntityId)&&r.Crew.Count==0)return false;
+            if(r.PendingPatrolCrew!=0)return false;
+            bool playerScout=op.Kind==GalaxyOperations.Scout&&op.ScoutPadEntity!=0;
+            if(playerScout&&(GalaxyScout.Phase(op)!=GalaxyScout.Outbound&&GalaxyScout.Phase(op)!=GalaxyScout.Return||
+                !scoutField.CanObserve(grid)||MyAPIGateway.Players==null||MyAPIGateway.Players.GetPlayerControllingEntity(grid)!=null||
+                ScoutSeenByOtherPlayer(grid.GetPosition())||
+                !ArchiveFlightCrew(op.Id,grid)))return false;
+            if(!playerScout&&op.Kind==GalaxyOperations.Scout&&ActiveScoutCrew(op.Id))return false;
+                        if(!playerScout&&op.Kind==GalaxyOperations.Scout&&!ReleaseScoutObserverForArchive(r,grid))return false;
+            if(!playerScout&&Blocked(grid.GetPosition(),15,grid.EntityId)&&r.Crew.Count==0)return false;
             if(op.Kind==GalaxyOperations.Scout)scoutField.SuspendDrop(op.Id);
             var builder=grid.GetObjectBuilder() as MyObjectBuilder_CubeGrid;
             if(builder==null||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return false;
             var xml=MyAPIGateway.Utilities.SerializeToXML(builder);
             var verified=MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(xml);
             if(verified==null||verified.EntityId!=grid.EntityId||verified.CubeBlocks.Count!=builder.CubeBlocks.Count)return false;
-                        if(op.Kind==GalaxyOperations.Scout)
+                        if(op.Kind==GalaxyOperations.Scout&&!playerScout)
                 runtime.StreamScoutOut(op.Id,grid.GetPosition(),!r.ScoutObserverLost&&scoutField.CanObserve(grid));
             CheckCrew(r);RemoveCrew(r);
-            r.Snapshot=xml;r.Closing=true;r.Position=grid.GetPosition();
+            r.Snapshot=xml;r.Closing=true;r.Position=grid.GetPosition();r.ScoutCruise=playerScout;
+            if(playerScout)
+            {
+                r.ScoutSimMetres=0;r.ScoutResupplyTicks=0;
+                log("GALAXY SCOUT "+op.Id+" transferred to the campaign simulation");
+            }
             notices.Remove(r.Operation);flight.Forget(r.Operation);scoutField.Forget(r.Operation);Save();
             grid.Close();return true;
         }
@@ -427,7 +442,8 @@ namespace Conquest
                     }
                     r.Closing=false;r.Grid=0;Save();
                 }
-                if(grid!=null&&r.Closing){r.Closing=false;r.Snapshot=null;Save();}
+                if(grid!=null&&r.Closing)
+                {r.Closing=false;r.Snapshot=null;r.ScoutCruise=false;Save();}
                 if(op==null)
                 {
                     if(grid==null)
@@ -442,7 +458,11 @@ namespace Conquest
                     if(SafeOwner(grid,r.Faction))grid.Close();
                     RemoveCrew(r);Forget(r);return;
                 }
-                if(grid==null)continue;
+                if(grid==null)
+                {
+                    if(r.ScoutCruise&&TickArchivedScout(s,op,r,view,player))return;
+                    continue;
+                }
                 r.Position=grid.GetPosition();
                 // Commissioned manual orbital ships remain native property.
                 // Never pack them away to the original surface yard.
@@ -457,6 +477,7 @@ namespace Conquest
                 if(GalaxyOperations.Facility(op)&&(ticks+i)%5==0)
                 {
                     if(CheckFacilityCondition(op,r,grid))return;
+                    if(op.Kind==(int)InstallationKind.FrontierFort)RefreshScoutServicePad(r,grid);
                     bool powered;
                     if(GalaxyProduction.Producer((InstallationKind)op.Kind)&&TryProductionPower(op.Id,out powered)&&
                         op.NativeProductionPowerOff==powered)
@@ -490,7 +511,7 @@ namespace Conquest
             }
             if(ticks<3)return;
             if(ticks%2==0&&runtime.RefundUnsupportedMineSurveys())return;
-            GalaxyOperation best=null;Vector3D position=Vector3D.Zero;double distance=double.MaxValue;
+            GalaxyOperation best=null;Vector3D position=Vector3D.Zero,bestObserver=view;double distance=double.MaxValue;
             int priority=0;
             foreach(var op in s.Operations)
             {
@@ -502,24 +523,168 @@ namespace Conquest
                 var p=runtime.Surface(w.Id);if(p==null)continue;
                 bool fixedSite=GalaxyOperations.Facility(op);
                 if(fixedSite&&w.Control[op.Home]!=op.Owner&&!GalaxyExpeditions.AwaitingFoundation(s,op.Id))continue;
-                var dir=LogicalDirection(op,w,s.Turn,fraction);
+                var dir=r!=null&&r.ScoutCruise?Vector3D.Normalize(r.Position-w.Centre):LogicalDirection(op,w,s.Turn,fraction);
                 var rough=w.Centre+dir*w.Radius;
                 bool requested=fixedSite&&ticks%3==0&&runtime.WantsFixedSiteSurvey(op.Id)&&
                     (r==null||string.IsNullOrEmpty(r.Snapshot));
                 int priorityHere=!requested?0:runtime.WantsUserSiteGps(op.Id)?2:1;
                 double start=fixedSite?FacilityStart:Start;
                 double slack=start+(p.MaximumRadius-p.MinimumRadius)+1800;
-                if(!requested&&(r==null||!r.Surveyed||!fixedSite)&&Vector3D.DistanceSquared(rough,view)>slack*slack)continue;
+                var observer=r!=null&&r.ScoutCruise&&Vector3D.DistanceSquared(rough,player)<Vector3D.DistanceSquared(rough,view)?player:view;
+                if(!requested&&(r==null||!r.Surveyed||!fixedSite)&&Vector3D.DistanceSquared(rough,observer)>slack*slack)continue;
                 var candidate=(fixedSite||GalaxyOperations.FixedDetachment(op))&&r!=null&&r.Surveyed?r.Position:p.ProjectSurface(rough);
-                double d=Vector3D.DistanceSquared(candidate,view);
+                double d=Vector3D.DistanceSquared(candidate,observer);
                 double reach=fixedSite&&(r==null||!r.Surveyed)?start+2400:start;
                 if(!requested&&d>reach*reach||best!=null&&(priority>priorityHere||priorityHere==priority&&d>=distance))continue;
-                best=op;distance=d;position=candidate;priority=priorityHere;
+                best=op;distance=d;position=candidate;priority=priorityHere;bestObserver=observer;
             }
             if(best==null)return;
             retry[best.Id]=ticks+(GalaxyOperations.Facility(best)?2:4);
-            try{Spawn(s,best,view,position,fraction);}
+            try{Spawn(s,best,bestObserver,position,fraction);}
             catch(Exception e){retry[best.Id]=ticks+120;notices[best.Id]="Spawn failed; retry scheduled";log("GALAXY ASSET "+best.Id+" could not deploy: "+e.Message);}
+        }
+
+        private void RefreshScoutServicePad(GalaxyPhysicalAssetRecord r,IMyCubeGrid grid)
+        {
+            var pad=GalaxyScoutField.FindPad(grid.GetPosition(),160,r.Faction,0,grid.EntityId);
+            bool supplied=false;
+            if(pad!=null&&pad.CubeGrid.EntityId==grid.EntityId)
+            {
+                facilityBlocks.Clear();grid.GetBlocks(facilityBlocks);
+                foreach(var part in facilityBlocks)
+                {
+                    var tank=part.FatBlock as Sandbox.ModAPI.Ingame.IMyGasTank;
+                    if(tank!=null&&tank.IsWorking&&tank.FilledRatio>=.20&&
+                        (tank.BlockDefinition.SubtypeName??"").IndexOf("Hydrogen",StringComparison.OrdinalIgnoreCase)>=0)
+                    {supplied=true;break;}
+                }
+            }
+            var position=supplied?pad.GetPosition():Vector3D.Zero;
+            if(position!=r.ScoutServicePad){r.ScoutServicePad=position;Save();}
+        }
+
+        internal static bool ScoutFortActive(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation fort,int owner)
+        {
+            return fort!=null&&fort.World==w.Id&&fort.Owner==owner&&fort.Kind==(int)InstallationKind.FrontierFort&&(!fort.Occupation||fort.Fortified)&&
+                GalaxyFacilityBalance.Active(s,w,fort)&&w.Control[fort.Home]==owner;
+        }
+
+        internal Sandbox.ModAPI.IMyShipConnector ScoutFortPad(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation scout)
+        {
+            var fort=s.Operations.Find(x=>x.Id==scout.ScoutSupplyFort);
+            GalaxyPhysicalAssetRecord r;
+            if(!ScoutFortActive(s,w,fort,scout.Owner)||!byId.TryGetValue(fort.Id,out r)||Grid(r)==null)return null;
+            var pad=GalaxyScoutField.FindPad(scout.ScoutSupplyPad,4,r.Faction,0,r.Grid);
+            return pad!=null&&pad.CubeGrid.EntityId==r.Grid?pad:null;
+        }
+
+        internal bool PlanScoutFort(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation scout,Vector3D objective,double range,
+            out long fortId,out Vector3D point)
+        {
+            fortId=0;point=Vector3D.Zero;double best=double.MaxValue;
+            foreach(var fort in s.Operations)
+            {
+                if(!ScoutFortActive(s,w,fort,scout.Owner))continue;
+                GalaxyPhysicalAssetRecord r;
+                if(!byId.TryGetValue(fort.Id,out r)||r.ScoutServicePad.LengthSquared()<1)continue;
+                var dir=Vector3D.Normalize(r.ScoutServicePad-w.Centre);
+                double first=ForecastFrontier.Distance(GalaxyScout.Home(scout),dir,w.Radius);
+                double second=ForecastFrontier.Distance(dir,objective,w.Radius);
+                if(first>range||second>range||first+second>=best)continue;
+                best=first+second;fortId=fort.Id;point=r.ScoutServicePad;
+            }
+            return fortId!=0;
+        }
+
+        private bool ScoutSeenByOtherPlayer(Vector3D position)
+        {
+            if(MyAPIGateway.Players==null)return true;
+            onlinePatrolPlayers.Clear();
+            MyAPIGateway.Players.GetPlayers(onlinePatrolPlayers,p=>!p.IsBot);
+            foreach(var p in onlinePatrolPlayers)
+                if(p.Character!=null&&Vector3D.DistanceSquared(p.Character.GetPosition(),position)<=Stop*Stop)return true;
+            return false;
+        }
+
+        private bool TickArchivedScout(GalaxyCampaignSave s,GalaxyOperation op,GalaxyPhysicalAssetRecord r,Vector3D view,Vector3D player)
+        {
+            var w=GalaxyCampaignRules.Find(s,op.World);
+            var planet=runtime.Surface(op.World);
+            if(w==null||planet==null)return false;
+            var from=Vector3D.Normalize(r.Position-w.Centre);
+            if(Vector3D.DistanceSquared(view,r.Position)<=Start*Start||Vector3D.DistanceSquared(player,r.Position)<=Start*Start)return false;
+            bool returning=GalaxyScout.Phase(op)==GalaxyScout.Return;
+            var target=GalaxyScout.FlightGoal(op,w.Centre);
+            double remaining=ForecastFrontier.Distance(from,target,w.Radius);
+            if(remaining<=20)
+            {
+                if(GalaxyScout.SupplyStop(op))
+                {
+                    GalaxyPhysicalAssetRecord fortRecord;
+                    if(!ScoutFortActive(s,w,s.Operations.Find(x=>x.Id==op.ScoutSupplyFort),op.Owner)||
+                        !byId.TryGetValue(op.ScoutSupplyFort,out fortRecord)||fortRecord.ScoutServicePad.LengthSquared()<1)
+                    {
+                        notices[op.Id]="Frontier Fort no longer supplies this route";
+                        if(!returning)runtime.AssertScoutState(op.Id,GalaxyScout.Outbound,(state,world,scout)=>
+                            GalaxyScout.Recall(scout,world,state.Turn,from,"Frontier Fort unavailable"));
+                        return !returning;
+                    }
+                    if(!GalaxyScout.CanFund(s.Factions[op.Owner],op,GalaxyScout.ServiceCost))
+                    {notices[op.Id]="At Frontier Fort / awaiting supply funds";return false;}
+                    notices[op.Id]="At Frontier Fort / restocking off-screen";
+                    if(++r.ScoutResupplyTicks<45){if(ticks%15==0)Save();return false;}
+                    var builder=MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(r.Snapshot);
+                    if(builder==null||builder.CubeBlocks==null)return false;
+                    ApplyScoutCruiseSupplies(builder,0,true);
+                    r.Snapshot=MyAPIGateway.Utilities.SerializeToXML(builder);
+                    r.ScoutSimMetres=0;r.ScoutResupplyTicks=0;Save();
+                    notices.Remove(op.Id);
+                    runtime.CompleteArchivedRefuel(op.Id,from,returning);
+                    return true;
+                }
+                if(!returning){Save();runtime.CompleteArchivedSurvey(op.Id,from);return true;}
+                return false; // Keep the crew in holding; physically dock when a player returns.
+            }
+            double movement=Math.Min(16,remaining);
+            var direction=ForecastFrontier.AtDistance(from,target,movement,w.Radius);
+            r.Position=w.Centre+direction*w.Radius;r.ScoutSimMetres+=movement;
+            if(ticks%15==0)Save();
+            return false;
+        }
+
+        private static void ApplyScoutCruiseSupplies(MyObjectBuilder_CubeGrid builder,double distance,bool resupply)
+        {
+            foreach(var part in builder.CubeBlocks)
+            {
+                // Storage only. Never repair damage, replace missing parts, or refresh ammunition.
+                var gas=part as MyObjectBuilder_GasTank;
+                if(gas!=null&&part.SubtypeName.IndexOf("Hydrogen",StringComparison.OrdinalIgnoreCase)>=0)
+                {
+                    if(resupply&&part.BuildPercent>=.9f&&part.IntegrityPercent>=.9f)
+                        gas.FilledRatio=Math.Max(gas.FilledRatio,.90f);
+                    else if(!resupply)gas.FilledRatio=Math.Max(0,gas.FilledRatio-(float)(distance*.000014));
+                    gas.IsStockpiling=false;
+                }
+                var battery=part as MyObjectBuilder_BatteryBlock;
+                if(battery!=null)
+                {
+                    MyCubeBlockDefinition definition;
+                    if(MyDefinitionManager.Static.TryGetCubeBlockDefinition(new MyDefinitionId(part.TypeId,part.SubtypeName),out definition))
+                    {
+                        var batteryDefinition=definition as MyBatteryBlockDefinition;
+                        if(batteryDefinition!=null)
+                        {
+                            float capacity=batteryDefinition.MaxStoredPower;
+                            if(resupply&&part.BuildPercent>=.9f&&part.IntegrityPercent>=.9f)
+                                battery.CurrentStoredPower=Math.Max(battery.CurrentStoredPower,capacity*.80f);
+                            else if(!resupply)battery.CurrentStoredPower=Math.Max(0,battery.CurrentStoredPower-capacity*(float)(distance*.000005));
+                        }
+                    }
+                    battery.ChargeMode=0;
+                }
+                var rc=part as MyObjectBuilder_RemoteControl;
+                if(rc!=null){rc.AutoPilotEnabled=false;rc.CurrentWaypointIndex=0;}
+            }
         }
 
         private void UpdateMineDisplay(GalaxyOperation op,IMyCubeGrid grid,int turn)
@@ -599,6 +764,7 @@ namespace Conquest
             var builder=restore?MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(r.Snapshot):
                 MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(MyAPIGateway.Utilities.SerializeToXML(source));
             if(builder==null||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return;
+            if(restore&&r.ScoutCruise)ApplyScoutCruiseSupplies(builder,r.ScoutSimMetres,false);
             if(!restore&&op.Kind==GalaxyOperations.Scout)GalaxyScoutLivery.Apply(builder,f);
             if(GalaxyFieldFlight.IsAircraft(op))GalaxyFieldFlight.Prepare(builder);
             bool padDelivery=!restore&&op.Kind==GalaxyOperations.Scout&&s.Factions[op.Owner].Player&&
@@ -685,7 +851,7 @@ namespace Conquest
             MyAPIGateway.Entities.RemapObjectBuilder(builder);
             var grid=MyAPIGateway.Entities.CreateFromObjectBuilderAndAdd(builder) as IMyCubeGrid;
             if(grid==null)return;
-            if(padDelivery)
+            if(padDelivery||restore&&r.ScoutCruise)
             {
                 facilityBlocks.Clear();grid.GetBlocks(facilityBlocks);
                 foreach(var block in facilityBlocks)
@@ -709,7 +875,7 @@ namespace Conquest
                 grid.Close();notices[op.Id]="Foundation placement could not be registered";return;
             }
             notices.Remove(op.Id);
-            grid.Save=true;r.Grid=grid.EntityId;r.Faction=f.FactionId;r.Position=grid.GetPosition();r.Snapshot=null;r.Closing=false;
+            grid.Save=true;r.Grid=grid.EntityId;r.Faction=f.FactionId;r.Position=grid.GetPosition();r.Snapshot=null;r.Closing=false;r.ScoutCruise=false;
             if(fixedSite||garrison)r.Surveyed=true;
             Save();
             if(commissionOffscreen&&Pack(r,grid,op))
@@ -827,7 +993,7 @@ namespace Conquest
                     return ScoutApron(w,planet,op,built,observer,out pose,out detail);
                 var p=planet.Surface(d)+d*65;
                 if(Blocked(p,24))return false;
-                var heading=op.Target<0?SurfaceSiteSurvey.Forward(d):op.Kind==GalaxyOperations.Scout?(op.Returning?GalaxyScout.Home(op):GalaxyScout.Objective(op)):TerritorialControl.Centre(op.Returning?op.Home:op.Target);
+                var heading=op.Target<0?SurfaceSiteSurvey.Forward(d):op.Kind==GalaxyOperations.Scout?GalaxyScout.FlightGoal(op,w.Centre):TerritorialControl.Centre(op.Returning?op.Home:op.Target);
                 heading-=d*Vector3D.Dot(heading,d);
                 if(heading.LengthSquared()<1e-8)heading=SurfaceSiteSurvey.Forward(d);
                 pose=GalaxyFieldFlight.Orient(built,MatrixD.CreateWorld(p,Vector3D.Normalize(heading),d));

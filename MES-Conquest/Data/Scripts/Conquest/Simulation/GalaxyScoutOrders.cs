@@ -77,6 +77,37 @@ namespace Conquest
             });
         }
 
+        internal Sandbox.ModAPI.IMyShipConnector ScoutFortPad(GalaxyCampaignSave state,GalaxyWorld world,GalaxyOperation scout)
+        {return physicalAssets.ScoutFortPad(state,world,scout);}
+
+        internal void CompleteArchivedRefuel(long id,Vector3D direction,bool returning)
+        {
+            AssertScoutState(id,returning?GalaxyScout.Return:GalaxyScout.Outbound,(state,w,scout)=>
+            {
+                if(!GalaxyScout.Fund(state.Factions[scout.Owner],scout,GalaxyScout.ServiceCost))return;
+                scout.ScoutSupplyLeg++;
+                GalaxyScout.Leg(scout,w,state.Turn,direction,returning);
+                scout.ScoutCondition="Resupplied at Frontier Fort";
+            });
+        }
+
+        internal void CompleteArchivedSurvey(long id,Vector3D direction)
+        {
+            AssertScoutState(id,GalaxyScout.Outbound,(state,w,scout)=>
+            {
+                // A simulated strategic survey never fabricates a camera hit or GPS fix.
+                scout.ScoutPhase=GalaxyScout.Observe;
+                GalaxyScout.Report(state,w,scout,w.Centre+direction*w.Radius,false,null);
+                scout.ScoutCondition="Simulated survey complete; no camera fix";
+            });
+            var op=State.Operations.Find(x=>x.Id==id);
+            if(op!=null&&op.Owner==ReconOwner())
+                RecordSimulatedScoutSurvey(op.World,direction);
+        }
+
+        internal string ScoutMapFlightStatus(GalaxyOperation scout)
+        {return physicalAssets.Status(scout,State.Turn);}
+
         internal bool ScoutPairExists(long world,int owner,long ship)
         {return State!=null&&owner>=0&&ship!=0&&physicalAssets.HasScoutPerson(State,world,State.Factions[owner].NativeId,ship);}
         internal string ScoutCrewStatus(long world,int owner,long ship)
@@ -111,17 +142,27 @@ namespace Conquest
             if(w==null||direction.LengthSquared()<.1)return;
             direction=Vector3D.Normalize(direction);
             int cell=TerritorialControl.Region(direction),target=SurfaceIntel(worldId).Known(direction);
-            if(ForecastFrontier.Distance(GalaxyScout.Home(op),direction,w.Radius)>Math.Min(w.Radius*1.65,110000))
-            {say("That destination is outside this scout's range.");return;}
+            double range=GalaxyScout.Range(op);
+            double distance=ForecastFrontier.Distance(GalaxyScout.Home(op),direction,w.Radius);
+            long fort=0;
+            Vector3D supply=Vector3D.Zero;
+            if(distance>range&&!physicalAssets.PlanScoutFort(State,w,op,direction,range,out fort,out supply))
+            {say("Scout range: "+(range/1000).ToString("0")+" km per leg. No verified friendly Frontier Fort Scout Pad can reach the "+(distance/1000).ToString("0.0")+" km destination.");return;}
             if(target>=0&&target!=owner&&State.Diplomacy[owner*State.Factions.Count+target]<0&&
                 !GalaxyOperations.Operational(State,w,owner,InstallationKind.IntelligenceCenter))
             {say("Scouting identified hostile territory requires an operational Intelligence Centre.");return;}
-            if(!GalaxyScout.CanFund(State.Factions[owner],op,GalaxyScout.Upkeep))
-            {say("Scout sortie needs 2,000 campaign credits or remaining starter sortie allowance.");return;}
+            int required=GalaxyScout.Upkeep+(fort==0?0:2*GalaxyScout.ServiceCost);
+            if(!GalaxyScout.CanFund(State.Factions[owner],op,required))
+            {say(fort==0?"Scout sortie needs 2,000 campaign credits or remaining starter sortie allowance.":
+                "A Frontier Fort sortie needs 5,000 credits or starter allowance, including two off-screen service stops.");return;}
             var crewFailure=physicalAssets.AuthorizeScoutPerson(State,op);
             if(crewFailure!=null){say(crewFailure);return;}
-            AssertScoutState(id,GalaxyScout.Ready,(s,world,a)=>{GalaxyScout.Dispatch(a,world,s.Turn,cell,direction);a.ScoutSweep=sweep;});
-            say("Scout #"+id+" ordered to "+w.Name+" sector "+(cell+1)+". Crew boarding first.");
+            AssertScoutState(id,GalaxyScout.Ready,(s,world,a)=>
+            {
+                a.ScoutSupplyFort=fort;a.ScoutSupplyPad=supply;a.ScoutSupplyLeg=fort==0?0:1;
+                GalaxyScout.Dispatch(a,world,s.Turn,cell,direction);a.ScoutSweep=sweep;
+            });
+            say("Scout #"+id+" ordered to "+w.Name+" sector "+(cell+1)+(fort==0?".":" via Frontier Fort.")+" Crew boarding first.");
         }
 
         internal string AssignScoutHomePad(long id)

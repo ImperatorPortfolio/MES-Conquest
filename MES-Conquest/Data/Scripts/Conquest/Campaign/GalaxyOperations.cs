@@ -25,7 +25,9 @@ namespace Conquest
         public int OreDepth;
         public int ScoutPhase,ScoutAllowance;
         public bool ScoutSweep;
-        public long ScoutPadEntity,ScoutAlternatePad;
+        public long ScoutPadEntity,ScoutAlternatePad,ScoutSupplyFort;
+        public int ScoutSupplyLeg;
+        public Vector3D ScoutSupplyPad;
         public Vector3D ScoutHome,ScoutFrom,ScoutFix,ScoutPad;
         public string ScoutCondition;
         internal GalaxyOperation Copy(){return (GalaxyOperation)MemberwiseClone();}
@@ -100,7 +102,7 @@ namespace Conquest
             {
                 if(a==null||a.Id<=0||a.Id>=s.NextOperation||!ids.Add(a.Id)||a.Owner<0||a.Owner>=s.Factions.Count||
                     (!string.IsNullOrEmpty(a.ProductionRole)&&(GalaxyProduction.Find(a.ProductionRole)==null||GalaxyProduction.Find(a.ProductionRole).Kind!=a.Kind))||
-                    a.ScoutAllowance<0||a.ScoutAllowance>GalaxyScout.StarterAllowance||a.EscortScout<0||a.GuardWorld<0||a.GuardDockOperation<0||a.GuardTurn<0||a.GuardTurn>s.Turn||a.Kind<RecoveryCraft||a.Kind==0||a.Kind>=AssetCatalogue.Entries.Length||GalaxyCampaignRules.Find(s,a.World)==null||
+                    a.ScoutSupplyLeg<0||a.ScoutSupplyLeg>4||a.ScoutSupplyFort<0||a.ScoutAllowance<0||a.ScoutAllowance>GalaxyScout.StarterAllowance||a.EscortScout<0||a.GuardWorld<0||a.GuardDockOperation<0||a.GuardTurn<0||a.GuardTurn>s.Turn||a.Kind<RecoveryCraft||a.Kind==0||a.Kind>=AssetCatalogue.Entries.Length||GalaxyCampaignRules.Find(s,a.World)==null||
                     a.Home<0||a.Home>=TerritorialControl.Count||a.Target< -1||a.Target>=TerritorialControl.Count||a.Paid<=0||
                     (a.EngineerWorkTurn< -1||a.EngineerWorkTurn>s.Turn||a.ProductionWork<0||a.ProductionWork>8||a.ProductionTotal<0||a.ProductionTotal>8||
                     a.ProductionTotal>0&&a.ProductionWork>a.ProductionTotal||a.ProductionSite<0||
@@ -359,7 +361,7 @@ namespace Conquest
                 if(i==a.Home||i==a.Target)continue;
                 if(s.Operations.Exists(x=>x.Id!=a.Id&&x.World==a.World&&x.Owner==a.Owner&&x.Kind==a.Kind&&x.Target==i&&!x.Returning))continue;
                 double travel=ForecastFrontier.Distance(TerritorialControl.Centre(a.Home),TerritorialControl.Centre(i),w.Radius);
-                if(travel>Math.Min(w.Radius*1.65,110000))continue;
+                if(travel>(a.Kind==Scout?GalaxyScout.Range(a):Math.Min(w.Radius*1.65,110000)))continue;
                 if(a.Kind==Prospector&&(owner!=a.Owner||GalaxyFacilityBalance.Exhausted(w,i)||SurveyDeferred(w,i,s.Turn)||!Buildable(s,w,a.Owner,i)))continue;
                 if(a.Kind==Scout&&owner!=a.Owner&&owner>=0&&s.Diplomacy[a.Owner*s.Factions.Count+owner]<0&&!Operational(s,w,a.Owner,InstallationKind.IntelligenceCenter))continue;
                 if(a.Kind==Troops&&(owner!=a.Owner||!HasHostileBorder(s,w,owner,i)))continue;
@@ -483,13 +485,9 @@ namespace Conquest
                 if(next>=0)GalaxyScout.Dispatch(a,w,s.Turn,next,TerritorialControl.Centre(next));
                 return;
             }
-            if(physical||s.Turn<a.Arrival)return;
-            if(f.Player)
-            {
-                if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
-                    GalaxyScout.Recall(a,w,s.Turn,GalaxyScout.Direction(a,w,s.Turn),"Scouting signal lost; no verified report");
-                return;
-            }
+            // Player sorties are advanced by physical flight or the scout archive,
+            // not by the hourly campaign clock.
+            if(f.Player||physical||s.Turn<a.Arrival)return;
             if(phase==GalaxyScout.Outbound){a.ScoutPhase=GalaxyScout.Observe;a.Arrival=s.Turn+1;return;}
             if(phase==GalaxyScout.Observe)
             {
