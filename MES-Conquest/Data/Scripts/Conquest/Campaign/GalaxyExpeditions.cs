@@ -11,7 +11,7 @@ namespace Conquest
     {
         public long Id,LaunchSite,Origin,Destination,Paid,Carrier,Foundation;
         public int Owner,DestinationCell,Kind,Stage,Work,Depart,Eta,Finished,CruisePauseRounds;
-        public bool ColonyKit,NpcManaged;
+        public bool ColonyKit,NpcManaged,DebugFreeShip;
         public List<long> Cargo=new List<long>();
         internal GalaxyExpedition Copy()
         {
@@ -213,7 +213,7 @@ namespace Conquest
         // ready to commission, fly, land and persist. Catalog presence alone
         // must never expose an order that would take credits and do nothing.
         internal static string Queue(GalaxyCampaignSave s,int owner,long portId,long destination,int cell,int kind,
-            Func<string,bool> nativeAvailable,out GalaxyExpedition route)
+            Func<string,bool> nativeAvailable,out GalaxyExpedition route,bool debugFreeShip=false)
         {
             route=null;
             string prefab=Prefab(kind);
@@ -237,9 +237,11 @@ namespace Conquest
                 DestinationCell=cell,Kind=kind,Paid=Cost(kind),Work=kind==Dropship?2:3,ColonyKit=kind==Lander,NpcManaged=npc};
             if(!DestinationAllowed(s,order))
                 return kind==Lander?"Choose an unclaimed, buildable first landing sector.":"Choose a supplied destination installation your faction owns.";
-            if(!GalaxyOperations.CanPay(s.Factions[owner],order.Paid))return "Insufficient credits above the protected reserve.";
+            order.DebugFreeShip=debugFreeShip&&!npc;
+            if(!order.DebugFreeShip&&!GalaxyOperations.CanPay(s.Factions[owner],order.Paid))return "Insufficient credits above the protected reserve.";
             order.Id=s.NextOperation++;
-            s.Factions[owner].Credits-=order.Paid;s.Expeditions.Add(order);
+            if(!order.DebugFreeShip)s.Factions[owner].Credits-=order.Paid;
+            s.Expeditions.Add(order);
             route=order;return null;
         }
         internal static bool AwaitingFoundation(GalaxyCampaignSave s,long operation)

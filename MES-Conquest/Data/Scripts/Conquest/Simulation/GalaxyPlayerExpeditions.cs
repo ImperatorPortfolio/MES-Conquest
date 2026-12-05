@@ -227,7 +227,7 @@ namespace Conquest
             GalaxyExpedition order;
             string failure=GalaxyExpeditions.Queue(copy,owner,siteId,target.Id,sector-1,role,
                 prefab=>prefab==GalaxyExpeditions.Prefab(role)&&(role==GalaxyExpeditions.Lander?GalaxyPhysicalAssets.ColonyLanderAvailable():
-                    GalaxyPhysicalAssets.CargoCarrierAvailable(role)),out order);
+                    GalaxyPhysicalAssets.CargoCarrierAvailable(role)),out order,DebugFreeShipOrders);
             if(failure!=null){say(failure+" No credits charged.");return false;}
             CommitRecon(copy);
             say(VoyageClass(role)+" #"+order.Id+

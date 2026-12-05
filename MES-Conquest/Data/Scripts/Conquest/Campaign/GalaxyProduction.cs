@@ -139,7 +139,7 @@ namespace Conquest
             return best;
         }
         internal static string Queue(GalaxyCampaignSave s,GalaxyWorld w,int owner,int home,GalaxyOperation site,Recipe recipe,
-            bool player,Vector3D point,out GalaxyOperation unit)
+            bool player,Vector3D point,out GalaxyOperation unit,bool debugFreeShip=false)
         {
             unit=null;
             if(recipe==null||recipe.Kind>=0||player&&!recipe.Player)return "This role has no supported deployable prefab or player orders yet.";
@@ -167,7 +167,7 @@ namespace Conquest
             if(Jobs(s,siteId,w.Id,owner,home)>=Slots(kind,level)*2)return "This site's build queue is full.";
             long price=recipe.Kind==GalaxyOperations.Troops&&site==null?90000:recipe.Cost;
             int hours=recipe.Kind==GalaxyOperations.Troops&&site==null?2:recipe.Rounds;
-            unit=GalaxyOperations.Order(s,w,owner,home,recipe.Kind,price,hours,0,player);
+            unit=GalaxyOperations.Order(s,w,owner,home,recipe.Kind,price,hours,0,player,debugFreeShip);
             if(unit==null)return "Not enough credits above the protected reserve.";
             unit.ProductionRole=recipe.Code;
             if(GalaxyOperations.Garrison(unit))unit.Strength=8;
@@ -181,7 +181,7 @@ namespace Conquest
         }
         internal static long CancelRefund(GalaxyOperation job)
         {
-            if(!Pending(job))return 0;
+            if(!Pending(job)||job.DebugFreeShip)return 0;
             var recipe=string.IsNullOrEmpty(job.ProductionRole)?Find(job.Kind):Find(job.ProductionRole);
             int total=job.ProductionTotal>0?job.ProductionTotal:
                 Math.Max(job.ProductionWork,job.ProductionSite==0&&job.Kind==GalaxyOperations.Troops?2:recipe==null?1:recipe.Rounds);

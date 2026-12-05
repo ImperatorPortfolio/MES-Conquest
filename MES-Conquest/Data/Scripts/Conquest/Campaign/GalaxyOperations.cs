@@ -13,7 +13,7 @@ namespace Conquest
         public Vector3D EscortDepartDirection;
         public int ProductionWork,ProductionTotal,EngineerWorkTurn=-1;
         public string ProductionRole;
-        public bool PlayerCommissioned,NativeProductionPowerOff;
+        public bool PlayerCommissioned,NativeProductionPowerOff,DebugFreeShip;
         public Vector3D MobileHome;
         public int Owner,Home,Target=-1,Kind,Ready,Depart,Arrival,Completed,Strength,Stock;
         public bool Returning,Occupation,Standby,Disabled,Fortified,Distress;
@@ -108,15 +108,16 @@ namespace Conquest
             }
         }
         internal static bool CanPay(GalaxyFaction f,long cost){return f.Credits>=Reserve(f)+cost;}
-        internal static GalaxyOperation Order(GalaxyCampaignSave s,GalaxyWorld w,int owner,int home,int kind,long cost,int delay,int stock=0,bool playerOrder=false)
+        internal static GalaxyOperation Order(GalaxyCampaignSave s,GalaxyWorld w,int owner,int home,int kind,long cost,int delay,int stock=0,bool playerOrder=false,bool debugFreeShip=false)
         {
             var f=s.Factions[owner];
-            if(kind==(int)InstallationKind.Mine||f.Player&&!playerOrder||f.Defeated||!CanPay(f,cost))return null;
+            bool free=debugFreeShip&&playerOrder&&f.Player&&kind<0&&kind!=Troops;
+            if(kind==(int)InstallationKind.Mine||f.Player&&!playerOrder||f.Defeated||!free&&!CanPay(f,cost))return null;
             Vector3D direction=Vector3D.Zero;
             if(s.GroundRules&&kind>=0&&!TryFacilityDirection(s,w,home,out direction))return null;
-            f.Credits-=cost;
+            if(!free)f.Credits-=cost;
             var a=new GalaxyOperation{Id=s.NextOperation++,Owner=owner,World=w.Id,Home=home,
-                Kind=kind,Paid=cost,SiteDirection=direction,Ready=s.Turn+delay,Strength=kind==Troops?12:0,Stock=stock};
+                Kind=kind,Paid=cost,DebugFreeShip=free,SiteDirection=direction,Ready=s.Turn+delay,Strength=kind==Troops?12:0,Stock=stock};
             s.Operations.Add(a);return a;
         }
         internal static GalaxyOperation RequestMineGuard(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation site,Func<long,bool> materialized)
@@ -499,7 +500,7 @@ namespace Conquest
         private const int CustomStarterScoutAirframe=5;
 
         internal static GalaxyOperation PlayerScout(GalaxyCampaignSave s,GalaxyWorld w,int owner,
-            GalaxyHeadquarters home,Vector3D pad,out string fault)
+            GalaxyHeadquarters home,Vector3D pad,out string fault,bool debugFreeShip=false)
         {
             fault=null;
             if(s.Operations.Exists(x=>x.Owner==owner&&x.World==w.Id&&x.Kind==Scout))
@@ -514,7 +515,7 @@ namespace Conquest
             if(!starter)
             {
                 GalaxyOperation ordered;
-                fault=GalaxyProduction.Queue(s,w,owner,home.Cell,null,GalaxyProduction.Find(Scout),true,pad,out ordered);
+                fault=GalaxyProduction.Queue(s,w,owner,home.Cell,null,GalaxyProduction.Find(Scout),true,pad,out ordered,debugFreeShip);
                 if(fault!=null)return null;
                 ordered.ScoutPad=pad;
                 f.StarterScoutIssued=true;f.StarterScoutAirframe=CustomStarterScoutAirframe;

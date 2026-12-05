@@ -91,7 +91,7 @@ namespace Conquest
             var copy=GalaxyCampaignRules.Copy(State);
             var target=copy.Operations.Find(x=>x.Id==id);
             GalaxyOperation unit;
-            string failure=GalaxyProduction.Queue(copy,GalaxyCampaignRules.Find(copy,site.World),owner,site.Home,target,recipe,true,position,out unit);
+            string failure=GalaxyProduction.Queue(copy,GalaxyCampaignRules.Find(copy,site.World),owner,site.Home,target,recipe,true,position,out unit,DebugFreeShipOrders);
             if(failure!=null){say(failure);return;}
             unit.ScoutPad=pad;
             CommitRecon(copy);

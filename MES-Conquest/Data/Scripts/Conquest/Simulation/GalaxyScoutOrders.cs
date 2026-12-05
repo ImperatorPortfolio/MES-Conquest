@@ -181,7 +181,7 @@ namespace Conquest
                 if(existing!=null)
                 {{ScoutBoardingWaypoint(existing.Id);return;}}
                 string fault;
-                var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition(),out fault);
+                var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition(),out fault,DebugFreeShipOrders);
                 if(a==null){say("Scout order unavailable: "+fault);return;}
                                 CommitRecon(copy);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);

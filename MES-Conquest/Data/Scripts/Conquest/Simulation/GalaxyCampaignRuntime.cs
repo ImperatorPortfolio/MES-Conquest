@@ -105,11 +105,45 @@ namespace Conquest
         internal void SaveClock()
         {if(!failed&&State!=null&&State.ClockTicks!=elapsedClockTicks)Persist(State);}
 
+        private const string DebugFreeShipFlag="MES-Conquest.debug-free-ships.txt";
+        private bool OfflineShipDebugAllowed
+        {
+            get
+            {
+                var m=MyAPIGateway.Multiplayer;
+                return m!=null&&m.IsServer&&!m.MultiplayerActive&&MyAPIGateway.Session!=null&&
+                    MyAPIGateway.Session.Player!=null&&MyAPIGateway.Utilities!=null;
+            }
+        }
+        private bool DebugFreeShipOrders
+        {get{return OfflineShipDebugAllowed&&MyAPIGateway.Utilities.FileExistsInGlobalStorage(DebugFreeShipFlag);}}
+
+        private void DebugShipsChat(string[] args)
+        {
+            if(!OfflineShipDebugAllowed){say("Free ship debugging is available to the offline host only.");return;}
+            string mode=args.Length==3?args[2].ToLowerInvariant():"status";
+            try
+            {
+                if(mode=="on")
+                {
+                    using(var file=MyAPIGateway.Utilities.WriteFileInGlobalStorage(DebugFreeShipFlag))
+                        file.WriteLine("Local offline ship-order debug mode");
+                }
+                else if(mode=="off"&&DebugFreeShipOrders)
+                    MyAPIGateway.Utilities.DeleteFileInGlobalStorage(DebugFreeShipFlag);
+                else if(mode!="off"&&mode!="status")
+                {say("Use /cq debugships on | off | status.");return;}
+                say("Free ship orders: "+(DebugFreeShipOrders?"ON":"OFF")+".");
+            }
+            catch(Exception e){log("GALAXY DEBUG SHIPS "+e.Message);say("Could not change the local free-ship setting.");}
+        }
+
         public void RequestMap(){openRequested=true;}
         internal void Chat(string[] args)
         {
             string cmd=args.Length>1?args[1].ToLowerInvariant():"map";
             if(cmd=="map"||cmd=="live"||cmd=="system"){RequestMap();return;}
+            if(cmd=="debugships"){DebugShipsChat(args);return;}
             if(cmd=="help")
             {
                 say("Map: /cq | /cq me | /cq sector | /cq walls | /cq border");
