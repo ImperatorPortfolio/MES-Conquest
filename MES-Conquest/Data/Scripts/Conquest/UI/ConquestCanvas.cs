@@ -176,6 +176,54 @@ namespace Conquest
         }
         public void TexturePixels(MyStringId id,Rectangle bounds)
         {MyScreenSpaceSprite.DrawPixels(id,bounds,null,Color.White*Alpha,0,MyScreenSpaceLayer.BelowHud);}
+
+        // Rounded chrome and fades are scoped to the command surface; screen-space
+        // strips preserve the curve at native resolution without a custom GUI DLL.
+        public void CommandRound(ConquestRect rect,int radius,Color colour)
+        {
+            var p=rect.Pixels;
+            radius=Math.Min(radius,Math.Min(p.Width,p.Height)/2);
+            if(radius<2){FillPixels(p,colour);return;}
+            FillPixels(new Rectangle(p.X,p.Y+radius,p.Width,p.Height-2*radius),colour);
+            for(int y=0;y<radius;y++)
+            {
+                double d=radius-y-.5;
+                int inset=radius-(int)Math.Ceiling(Math.Sqrt(radius*radius-d*d));
+                FillPixels(new Rectangle(p.X+inset,p.Y+y,p.Width-2*inset,1),colour);
+                FillPixels(new Rectangle(p.X+inset,p.Bottom-1-y,p.Width-2*inset,1),colour);
+            }
+        }
+        public void CommandFade(ConquestRect rect,Color colour,bool darkAtTop)
+        {
+            var p=rect.Pixels;
+            for(int i=0;i<16;i++)
+            {
+                float f=(darkAtTop?15-i:i)/15f;
+                int y=p.Y+p.Height*i/16, end=p.Y+p.Height*(i+1)/16;
+                if(end>y&&f>0)FillPixels(new Rectangle(p.X,y,p.Width,end-y),colour*(f*f));
+            }
+        }
+        public void CommandPanel(ConquestRect rect)
+        {
+            var inset=MyScreenSpace.PixelSizeToNormalized(new Vector2(1,1));
+            CommandRound(rect,9,new Color(72,97,117));
+            var inner=rect.Inset(inset.X,inset.Y);
+            CommandRound(inner,8,new Color(12,21,32));
+            CommandFade(new ConquestRect(inner.X+.003f,inner.Y+.007f,inner.W-.006f,inner.H*.55f),new Color(23,36,49,175),true);
+        }
+        public void CommandButton(ConquestRect r,string label,bool active=false,bool enabled=true)
+        {
+            bool over=enabled&&HasCursor&&r.Contains(Cursor);
+            var pixel=MyScreenSpace.PixelSizeToNormalized(new Vector2(1,1));
+            CommandRound(r,6,active?new Color(102,215,250):over?new Color(129,153,172):new Color(68,88,105));
+            CommandRound(r.Inset(pixel.X,pixel.Y),5,active?new Color(21,62,82):over?new Color(35,59,76):new Color(19,30,43));
+            if(active)CommandFade(r.Inset(.003f,.004f),new Color(48,151,192,113),false);
+            float scale=.65f, width=r.W-.010f;
+            Vector2 size=MyScreenSpaceText.Measure("White",label,scale);
+            if(size.X>width){scale*=width/size.X;size=MyScreenSpaceText.Measure("White",label,scale);}
+            Text(label,r.X+(r.W-size.X)/2,r.Y+(r.H-size.Y)/2,width,scale,enabled?Color.White:Muted*.56f);
+        }
+
         public void MapLabel(string label,Vector2 p,float width,Color color)
         {
             Vector2 shadow=MyScreenSpace.PixelSizeToNormalized(new Vector2(1.5f,1.5f));
