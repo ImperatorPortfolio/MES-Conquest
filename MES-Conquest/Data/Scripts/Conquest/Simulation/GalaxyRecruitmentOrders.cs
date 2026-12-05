@@ -107,7 +107,7 @@ namespace Conquest
             {
                 var faction=copy.Factions[owner];
                 physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,MyAPIGateway.Session.Player.IdentityId,scoutPad,unit.Id,scoutBed);
-                say("Scout #"+unit.Id+" ordered: Mk I to the Scout Pad, then pilot to the Scout Bed.");
+                say("Scout #"+unit.Id+" ordered: Mk I and pilot inbound to the Scout Pad.");
             }
             else say(recipe.Name+" #"+unit.Id+" ready to deploy from "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
         }

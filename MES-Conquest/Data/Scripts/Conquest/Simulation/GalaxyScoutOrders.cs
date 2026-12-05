@@ -269,7 +269,7 @@ namespace Conquest
                 CommitRecon(copy);
                 physicalAssets.CompleteScoutPair(world.Id,faction.NativeId,identity,pad,a.Id,berth);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
-                say("Scout #"+a.Id+" ordered: Mk I to the Scout Pad, then pilot to the Scout Bed.");
+                say("Scout #"+a.Id+" ordered: Mk I and pilot inbound to the Scout Pad.");
                 return;
             }
             if(cmd=="drop"&&args.Length>=5&&long.TryParse(args[3],out id))

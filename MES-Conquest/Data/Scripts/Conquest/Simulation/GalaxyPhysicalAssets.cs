@@ -274,10 +274,10 @@ namespace Conquest
             return byId.TryGetValue(id,out r)&&r.Grid!=0&&Vector3D.DistanceSquared(observer,r.Position)<1200*1200;
         }
 
-        private bool Blocked(Vector3D point,double radius,long skip=0)
+        private bool Blocked(Vector3D point,double radius,long skip=0,long skipActor=0)
         {
             var area=new BoundingSphereD(point,radius);nearby.Clear();
-            MyAPIGateway.Entities.GetEntities(nearby,e=>e.EntityId!=skip&&!e.MarkedForClose&&
+            MyAPIGateway.Entities.GetEntities(nearby,e=>e.EntityId!=skip&&e.EntityId!=skipActor&&!e.MarkedForClose&&
                 (e is IMyCubeGrid||e is IMyCharacter)&&e.WorldAABB.Intersects(area));
             return nearby.Count>0;
         }
