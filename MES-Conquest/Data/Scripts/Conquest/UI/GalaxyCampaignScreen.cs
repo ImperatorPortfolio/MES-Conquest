@@ -80,7 +80,7 @@ namespace Conquest
             canvas.Prepare();ApplyWorkspaceWidth();
             // The runtime reuses this screen. Keep the tab, planet and cameras;
             // clear only transient interactions so reopening cannot resume an order.
-            page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;
+            page=0;rosterOpen=false;ResetChartGesture();lastBody=0;dispatchScout=0;
             productionSite=0;voyageSite=0;voyageCell=-1;commandTarget=false;
             if(Body()==null)
             {
@@ -184,7 +184,7 @@ namespace Conquest
         private static Vector2D Coordinates(SystemConquestCatalog.Body b){return new Vector2D(b.Centre.X,b.Centre.Z);}
         private static Vector2 CentreOf(Rectangle r){return new Vector2(r.X+r.Width*.5f,r.Y+r.Height*.5f);}
         private static Vector2 Local(ConquestRect r,Vector2 p){return new Vector2((p.X-r.X)/r.W,(p.Y-r.Y)/r.H);}
-        private void Switch(Mode m){commandTarget=false;mode=m;page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;dispatchSweep=false;productionSite=0;}
+        private void Switch(Mode m){commandTarget=false;mode=m;page=0;rosterOpen=false;ResetChartGesture();lastBody=0;dispatchScout=0;dispatchSweep=false;productionSite=0;}
 
         private void Pick(long id,Vector2 pixel)
         {
@@ -241,25 +241,16 @@ namespace Conquest
             if(mode==Mode.Settings)return;
             if(mode==Mode.Planet&&rosterOpen&&FactionPopup.Contains(cursor))
             {
-                dragging=false;
+                ResetChartGesture();
                 int steps=input.DeltaMouseScrollWheelValue();
                 if(steps!=0)page=Math.Max(0,Math.Min(LastPage(),page-Math.Sign(steps)));
                 return;
             }
             var rect=mode==Mode.Planet?map:AtlasChart;
             var px=canvas.ToPixels(cursor);
-            if(input.IsNewRightMousePressed()&&rect.Contains(cursor))
-            {
-                dragging=true;lastBody=0;press=mode==Mode.Planet?Local(rect,cursor):px;
-                pan=viewport.Origin;cameraOrigin=camera.Centre;
-            }
-            if(!input.IsRightMousePressed())dragging=false;
-            if(dragging)
-            {
-                if(mode==Mode.Planet)viewport.Pan(pan,Local(rect,cursor)-press);
-                else camera.Drag(cameraOrigin,px-press);
-            }
-            if(!rect.Contains(cursor)||dragging)return;
+            bool canOrder=voyageSite==0&&!rosterOpen&&(productionSite==0||!ProductionPopup.Contains(cursor));
+            if(HandleChartGesture(cursor,rect,viewport,camera,mode==Mode.Planet,canOrder))return;
+            if(!rect.Contains(cursor))return;
             int wheel=input.DeltaMouseScrollWheelValue();
             if(wheel!=0)
             {
@@ -281,6 +272,8 @@ namespace Conquest
                 PlanetMarker marker;
                 if(TryPickMarker(runtime.State,px,out marker))
                 {
+                    if(IsOwnMapScout(marker.Operation,runtime.ReconOwner())){SelectMapScout(marker.Operation);return;}
+                    ClearMapScout();
                     if(marker.Headquarters!=null)runtime.Waypoint(marker.Headquarters);
                     else if(marker.Market!=null)runtime.MarketWaypoint(marker.Market);
                     else if(marker.Operation!=null)
@@ -292,6 +285,7 @@ namespace Conquest
                         {productionSite=op.Id;rosterOpen=false;}
                     }
                 }
+                else ClearMapScout();
             }
             if(click&&mode==Mode.System)
             {
@@ -674,7 +668,8 @@ namespace Conquest
                         var op=marker.Operation;
                         string detail=GalaxyOperations.Status(op,state.Turn);
                         if(op.Kind==GalaxyOperations.Scout&&op.Completed>0&&op.Stock>0)detail+="  /  Last surveyed "+op.Stock.ToString("000");
-                        string next=runtime.PhysicalStatus(op,state.Turn);
+                        string next=IsOwnMapScout(op,runtime.ReconOwner())?
+                            "Left-click to select / Right-click a destination":runtime.PhysicalStatus(op,state.Turn);
                         if(GalaxyOperations.Facility(op)&&op.Owner==runtime.ReconOwner()&&GalaxyProduction.Producer((InstallationKind)op.Kind))
                         {
                             int jobs=GalaxyProduction.Jobs(state,op.Id,op.World,op.Owner,op.Home);
@@ -791,6 +786,15 @@ namespace Conquest
                 var px=canvas.ToPixels(player);
                 markerOccupancy.Add(new Vector3(px.X,px.Y,7));
             }
+            // Reserve room for owned scout markers before the HQ and pad icons.
+            foreach(var scout in s.Operations)
+            {
+                if(scout.World!=body||!IsOwnMapScout(scout,own)||GalaxyExpeditions.HoldsCargo(s,scout.Id))continue;
+                int radius=Math.Max(6,GalaxyMapSymbols.UnitRadius(AtlasSymbol.Scout,view.Zoom));
+                AddMarker(new PlanetMarker{Shape=AtlasSymbol.Scout,Radius=radius,Operation=scout,
+                    Colour=scout.Ready>s.Turn?Muted:CommandBlue},
+                    runtime.PhysicalDirection(scout,w,s.Turn),bounds,chart,view);
+            }
             foreach(var h in s.Sites)
                 if(h.World==body&&(!fog||h.Owner==own||intel.IsLive(h.Position-w.Centre)))AddMarker(new PlanetMarker{Shape=AtlasSymbol.Headquarters,Radius=h.Primary?6:5,
                     Colour=command?CommandTerritory(h.Owner):Tint(h.Owner),Headquarters=h},h.Position-w.Centre,bounds,chart,view);
@@ -800,7 +804,7 @@ namespace Conquest
                         a.Position-w.Centre,bounds,chart,view);
             for(int pass=0;pass<2;pass++)foreach(var a in s.Operations)
             {
-                if(a.World!=body||GalaxyOrbitalGuard.OrbitalCraft(a)&&a.GuardWorld!=0||GalaxyExpeditions.HoldsCargo(s,a.Id)||GalaxyOperations.Facility(a)!=(pass==0)||fog&&a.Owner!=own&&(a.OrePending||a.Ready>s.Turn||!runtime.CanObserveAsset(a)))continue;
+                if(a.World!=body||IsOwnMapScout(a,own)||GalaxyOrbitalGuard.OrbitalCraft(a)&&a.GuardWorld!=0||GalaxyExpeditions.HoldsCargo(s,a.Id)||GalaxyOperations.Facility(a)!=(pass==0)||fog&&a.Owner!=own&&(a.OrePending||a.Ready>s.Turn||!runtime.CanObserveAsset(a)))continue;
                 var shape=OperationShape(a);
                 bool mobile=shape!=AtlasSymbol.Facility;
                 int radius=mobile?GalaxyMapSymbols.UnitRadius(shape,view.Zoom):GalaxyMapSymbols.FacilityRadius((InstallationKind)a.Kind);
@@ -818,7 +822,12 @@ namespace Conquest
             else AddAdminSieges(s,w,bounds,chart,view);
             foreach(var m in planetMarkers)
                 if(!m.Preview&&Vector2.DistanceSquared(m.Point,m.Source)>25)canvas.LinePixels(m.Source,m.Point,new Color(222,232,241,140));
-            foreach(var m in planetMarkers)GalaxyMapSymbols.Draw(canvas,m.Shape,m.Point,m.Radius,m.Colour,m.Preview);
+            foreach(var m in planetMarkers)
+            {
+                GalaxyMapSymbols.Draw(canvas,m.Shape,m.Point,m.Radius,m.Colour,m.Preview);
+                if(m.Operation!=null&&m.Operation.Id==mapScout&&IsOwnMapScout(m.Operation,own))
+                    canvas.RingPixels(m.Point,m.Radius+6,CommandBlue);
+            }
         }
 
         private bool TryPickMarker(GalaxyCampaignSave s,Vector2 point,out PlanetMarker hit)
@@ -828,7 +837,9 @@ namespace Conquest
             float best=float.MaxValue;
             foreach(var m in planetMarkers)
             {
-                if(m.Preview||m.Operation!=null&&!GalaxyOperations.Facility(m.Operation)&&(mode==Mode.Faction?commandView.Zoom:viewport.Zoom)<GalaxyMapSymbols.UnitDetailZoom)continue;
+                if(m.Preview||m.Operation!=null&&!GalaxyOperations.Facility(m.Operation)&&
+                    !IsOwnMapScout(m.Operation,runtime.ReconOwner())&&
+                    (mode==Mode.Faction?commandView.Zoom:viewport.Zoom)<GalaxyMapSymbols.UnitDetailZoom)continue;
                 float distance=Vector2.DistanceSquared(m.Point,point);
                 float radius=m.Radius+4;
                 if(distance>radius*radius||distance>=best)continue;
@@ -915,6 +926,7 @@ namespace Conquest
                 .035f,.130f,.476f,.65f,new Color(153,177,200));
             canvas.Text(viewport.Zoom.ToString(CultureInfo.InvariantCulture)+"x",.531f,.130f,.040f,.57f,Muted);
             DrawSurfaceChart(s,map,viewport,false);
+            DrawScoutMapHelp(s,new ConquestRect(.035f,.154f,.465f,.040f));
             PlanetMarkerLegend();
             if(s!=null)canvas.Text(runtime.SurfaceFogEnabled?"Fog: dark / Live: clear / Last known: faded":"ADMIN VIEW / Fog of War off",
                 .061f,.901f,.330f,.52f,runtime.SurfaceFogEnabled?Muted:CommandOrange);

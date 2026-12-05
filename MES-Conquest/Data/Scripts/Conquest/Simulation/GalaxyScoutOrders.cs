@@ -100,7 +100,13 @@ namespace Conquest
             int owner=ReconOwner();
             if(!ReconCanOrder(owner)){say("Scout orders require an active player faction and the campaign host.");return;}
             var op=State.Operations.Find(x=>x.Id==id&&x.World==worldId&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
-            if(op==null||GalaxyExpeditions.HoldsCargo(State,id)||!GalaxyScout.IsOwnReady(op,State.Turn)){say("Select your commissioned, ready scout that is not in transport.");return;}
+            if(op==null||GalaxyExpeditions.HoldsCargo(State,id)){say("Select your own commissioned scout that is not in transport.");return;}
+            if(!GalaxyScout.IsOwnReady(op,State.Turn))
+            {
+                int phase=GalaxyScout.Phase(op);
+                say(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe?"Scout already on a sortie. Recall it to end the sortie.":
+                    "Scout is not ready. Wait for it to dock and finish servicing.");return;
+            }
             var w=GalaxyCampaignRules.Find(State,worldId);
             if(w==null||direction.LengthSquared()<.1)return;
             direction=Vector3D.Normalize(direction);

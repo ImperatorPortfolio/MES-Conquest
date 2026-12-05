@@ -182,7 +182,7 @@ namespace Conquest
         {return commandPalette!=null&&slot>=0&&slot<commandPalette.Length?commandPalette[slot]:CommandDim;}
         private void SwitchCommandOrbit(bool orbit)
         {
-            dragging=false;commandTarget=false;commandOrbit=orbit;
+            ResetChartGesture();commandTarget=false;commandOrbit=orbit;
             if(!orbit)return;
             Vector2D lo=new Vector2D(double.MaxValue),hi=new Vector2D(double.MinValue);
             foreach(var b in runtime.Bodies){var p=Coordinates(b);lo=Vector2D.Min(lo,p);hi=Vector2D.Max(hi,p);}
@@ -250,18 +250,7 @@ namespace Conquest
             if(CommandMid.Contains(cursor)&&wheel!=0){commandScroll-=Math.Sign(wheel);CommandFirst();return;}
             var rect=CommandChart;
             var px=canvas.ToPixels(cursor);
-            if(input.IsNewRightMousePressed()&&rect.Contains(cursor))
-            {
-                dragging=true;press=commandOrbit?px:Local(rect,cursor);
-                pan=commandView.Origin;cameraOrigin=commandCamera.Centre;
-            }
-            if(!input.IsRightMousePressed())dragging=false;
-            if(dragging)
-            {
-                if(commandOrbit)commandCamera.Drag(cameraOrigin,px-press);
-                else commandView.Pan(pan,Local(rect,cursor)-press);
-                return;
-            }
+            if(HandleChartGesture(cursor,rect,commandView,commandCamera,!commandOrbit,true))return;
             if(!rect.Contains(cursor))return;
             if(wheel!=0)
             {
@@ -289,14 +278,21 @@ namespace Conquest
             {
                 if(marker.Operation!=null&&marker.Operation.Owner==owner)
                 {
+                    if(IsOwnMapScout(marker.Operation,owner))SelectMapScout(marker.Operation);
+                    else ClearMapScout();
                     CommandSelectPage(GalaxyOperations.Facility(marker.Operation)?CommandPage.Facilities:CommandPage.Orders);
                     commandFilter=0;commandAsset=marker.Operation.Id;RefreshCommand(s,owner);
                     int index=commandRows.FindIndex(a=>a.Id==commandAsset);if(index>=0)commandScroll=index/CommandRows;
                 }
-                else if(marker.Headquarters!=null)runtime.Waypoint(marker.Headquarters);
-                else if(marker.Market!=null)runtime.MarketWaypoint(marker.Market);
-                else if(marker.Operation!=null)runtime.OperationWaypoint(marker.Operation);
+                else
+                {
+                    ClearMapScout();
+                    if(marker.Headquarters!=null)runtime.Waypoint(marker.Headquarters);
+                    else if(marker.Market!=null)runtime.MarketWaypoint(marker.Market);
+                    else if(marker.Operation!=null)runtime.OperationWaypoint(marker.Operation);
+                }
             }
+            else ClearMapScout();
         }
 
         private void ChooseCommandRow(GalaxyCampaignSave s,int owner,int index)
@@ -310,7 +306,13 @@ namespace Conquest
             else if(commandPage==CommandPage.Logistics)commandVoyage=commandRoutes[index].Id;
             else if(commandPage==CommandPage.Diplomacy)commandRival=commandRivals[index];
             else if(commandPage==CommandPage.Intel){if(commandIntelEvents)commandEvent=index;else commandReport=index;}
-            else commandAsset=commandRows[index].Id;
+            else
+            {
+                var asset=commandRows[index];
+                commandAsset=asset.Id;
+                if(IsOwnMapScout(asset,owner)&&asset.World==body&&!commandOrbit)SelectMapScout(asset);
+                else ClearMapScout();
+            }
         }
 
         private void CommandDetailInput(GalaxyCampaignSave s,int owner,Vector2 cursor)

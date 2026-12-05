@@ -109,6 +109,7 @@ namespace Conquest
 
             if(!commandOrbit)
             {
+                if(!commandTarget)DrawScoutMapHelp(s,new ConquestRect(.032f,.627f,.350f,.048f));
                 if(runtime.SurfaceFogEnabled)
                 {
                     CommandMapKey(.033f,.690f,CommandBlue,"Live visibility");
