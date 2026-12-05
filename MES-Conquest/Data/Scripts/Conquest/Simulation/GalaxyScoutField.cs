@@ -40,7 +40,7 @@ namespace Conquest
             return camera&&radio&&controller&&primaryFuel;
         }
 
-        internal static Sandbox.ModAPI.IMyShipConnector FindPad(Vector3D at,double range,long faction)
+        internal static Sandbox.ModAPI.IMyShipConnector FindPad(Vector3D at,double range,long faction,long exact=0)
         {
             var grids=new HashSet<IMyEntity>();
             var sphere=new BoundingSphereD(at,range);
@@ -54,7 +54,7 @@ namespace Conquest
                 foreach(var b in parts)
                 {
                     var c=b.FatBlock as Sandbox.ModAPI.IMyShipConnector;
-                    if(c==null||!c.IsWorking||c.CustomName!="CQ Scout Pad")continue;
+                    if(c==null||!c.IsWorking||(exact!=0&&c.EntityId!=exact)||!ConquestConnectorPurpose.IsScoutPad(c))continue;
                     var owner=MyAPIGateway.Session.Factions.TryGetPlayerFaction(c.OwnerId);
                     if(owner==null||owner.FactionId!=faction)continue;
                     double d=Vector3D.DistanceSquared(at,c.GetPosition());
@@ -163,7 +163,7 @@ namespace Conquest
                 }
                 if(connected)
                 {
-                    var homePad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId);
+                    var homePad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
                     if(homePad==null||dock.OtherConnector==null||dock.OtherConnector.EntityId!=homePad.EntityId)
                         return "Launch held: attached to a different connector";
                     SetServiceMode(false);dock.Disconnect();return "Undocking from scout pad";
@@ -254,8 +254,8 @@ namespace Conquest
                 return "At home holding point";
             }
             if(dock==null||!dock.IsWorking)return HoldDock(remote,"Dock connector offline; repair required");
-            var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId);
-            if(pad==null)return HoldDock(remote,"Home pad unavailable");
+            var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
+            if(pad==null)return HoldDock(remote,"Home connector not available as a Scout Pad");
 
             if(connected)
             {

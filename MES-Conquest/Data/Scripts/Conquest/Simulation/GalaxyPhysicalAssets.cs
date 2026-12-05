@@ -261,6 +261,8 @@ namespace Conquest
             return f!=null&&f.FactionId==faction&&(playerScout||f.IsEveryoneNpc());
         }
 
+        internal void RestartScoutDocking(long id){scoutField.Forget(id);}
+
         internal bool ScoutInVisualRange(long id,Vector3D observer)
         {
             GalaxyPhysicalAssetRecord r;

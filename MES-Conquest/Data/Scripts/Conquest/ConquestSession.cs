@@ -59,9 +59,13 @@ namespace Conquest
             spawnPolicy=new ConquestSpawnPolicy(Log);
         }
 
+        private readonly ConquestConnectorPurpose connectorPurpose=new ConquestConnectorPurpose();
+
         public override void BeforeStart()
         {
             Log("BEFORE START");
+            try{connectorPurpose.Register();}
+            catch(Exception e){Log("CONNECTOR PURPOSE CONTROL FAILED "+e);}
             if (!MyAPIGateway.Utilities.IsDedicated)
             {
                 MyAPIGateway.Utilities.MessageEntered += Chat;
@@ -774,6 +778,7 @@ namespace Conquest
         protected override void UnloadData()
         {
             ready = false;
+            connectorPurpose.Dispose();
             if(galaxy!=null){galaxy.Dispose();galaxy=null;}
             if(spawnPolicy!=null){spawnPolicy.Dispose();spawnPolicy=null;}
             if (window != null)

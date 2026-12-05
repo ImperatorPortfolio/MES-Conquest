@@ -81,6 +81,7 @@ namespace Conquest
                 {body=runtime.PreferredBody;Switch(Mode.Planet);dispatchScout=scout;}
                 if(scout!=0&&FactionRow(3).Contains(cursor))
                     FactionOrder("/cq","scout","recall",scout.ToString(CultureInfo.InvariantCulture));
+                if(scout!=0&&FactionRow(4).Contains(cursor))factionResult=runtime.AssignScoutHomePad(scout);
                 return;
             }
             var kind=(InstallationKind)site.Kind;
@@ -204,9 +205,10 @@ namespace Conquest
                     {
                         canvas.Button(FactionRow(2),"Dispatch scout from planet map");
                         canvas.Button(FactionRow(3),"Recall scout");
+                        canvas.Button(FactionRow(4),"Assign nearest Scout Pad");
                     }
-                    canvas.Wrapped("Order the scout near a powered CQ Scout Pad in your HQ sector. For other units, select the facility that produces them.",
-                        new ConquestRect(.459f,.593f,.466f,.09f),.55f,.028f,3,Muted);
+                    canvas.Wrapped("Set Conquest Purpose to Scout Pad on an upward-facing, powered connector in your HQ sector. For other units, select their facility.",
+                        new ConquestRect(.459f,.620f,.466f,.09f),.55f,.028f,3,Muted);
                 }
                 else
                 {

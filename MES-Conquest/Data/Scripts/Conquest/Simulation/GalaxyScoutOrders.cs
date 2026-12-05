@@ -98,6 +98,28 @@ namespace Conquest
             say("Scout #"+id+" dispatched to "+w.Name+" sector "+(cell+1)+".");
         }
 
+        internal string AssignScoutHomePad(long id)
+        {
+            int owner=ReconOwner();
+            if(!ReconCanOrder(owner))return "Scout orders require your player faction.";
+            var scout=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+            if(scout==null||!GalaxyScout.IsOwnReady(scout,State.Turn)||GalaxyExpeditions.HoldsCargo(State,id))
+                return "Only an idle scout can change its home pad.";
+            var world=GalaxyCampaignRules.Find(State,scout.World);
+            if(world==null||PlayerWorld!=world)return "Go to the scout's home world.";
+            var pad=GalaxyScoutField.FindPad(PlayerPosition,250,State.Factions[owner].NativeId);
+            if(pad==null)return "Set an owned station connector's Conquest Purpose to Scout Pad within 250 m.";
+            var point=pad.GetPosition();
+            var up=Vector3D.Normalize(point-world.Centre);
+            if(Vector3D.Dot(pad.WorldMatrix.Forward,up)<.90||TerritorialControl.Region(up)!=scout.Home)
+                return "The pad must face up and be in the scout's home sector.";
+            var next=GalaxyCampaignRules.Copy(State);
+            var order=next.Operations.Find(x=>x.Id==id);
+            order.ScoutPad=point;order.ScoutPadEntity=pad.EntityId;order.ScoutHome=point-world.Centre;
+            CommitRecon(next);physicalAssets.RestartScoutDocking(id);
+            return "Scout #"+id+" assigned to "+pad.CustomName+".";
+        }
+
         internal void RecallScout(long id)
         {
             int owner=ReconOwner();if(!ReconCanOrder(owner))return;
@@ -176,7 +198,7 @@ namespace Conquest
                 var home=State.Sites.Find(x=>x.Owner==owner&&x.World==world.Id&&x.Cell==cell);
                 if(home==null){say("Stand in your HQ sector to order a scout.");return;}
                 var pad=GalaxyScoutField.FindPad(at,250,State.Factions[owner].NativeId);
-                if(pad==null||Vector3D.Dot(pad.WorldMatrix.Forward,Vector3D.Normalize(pad.GetPosition()-world.Centre))<.90){say("Build a powered, upward-facing connector named CQ Scout Pad on your faction's static grid, within 250 m.");return;}
+                if(pad==null||Vector3D.Dot(pad.WorldMatrix.Forward,Vector3D.Normalize(pad.GetPosition()-world.Centre))<.90){say("Set Conquest Purpose to Scout Pad on a powered, upward-facing connector on your faction station, within 250 m.");return;}
                 if(TerritorialControl.Region(Vector3D.Normalize(pad.GetPosition()-world.Centre))!=home.Cell)
                 {say("The scout pad must be inside your HQ sector.");return;}
                 var copy=GalaxyCampaignRules.Copy(State);
@@ -186,6 +208,7 @@ namespace Conquest
                 string fault;
                 var a=GalaxyOperations.PlayerScout(copy,GalaxyCampaignRules.Find(copy,world.Id),owner,home,pad.GetPosition(),out fault,DebugFreeShipOrders);
                 if(a==null){say("Scout order unavailable: "+fault);return;}
+                a.ScoutPadEntity=pad.EntityId;
                                 CommitRecon(copy);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
                 say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" registered. Surveying clear ground near your pad. ":" ordered; survey starts after production. ")+

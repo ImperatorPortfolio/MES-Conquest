@@ -76,12 +76,12 @@ namespace Conquest
             {say("No compatible "+recipe.Name+" prefab is installed. No credits charged.");return;}
             if(!GalaxyOperations.PlayerUnitRoom(State,world,owner,recipe.Kind))
             {say("Your faction has reached field capacity for this unit on this planet.");return;}
-            Vector3D pad=Vector3D.Zero;
+            Vector3D pad=Vector3D.Zero;long padEntity=0;
             if(recipe.Kind==GalaxyOperations.Scout)
             {
                 var connector=GalaxyScoutField.FindPad(PlayerPosition,250,State.Factions[owner].NativeId);
-                if(connector==null){say("Build a powered upward-facing connector named CQ Scout Pad within 250 m of you.");return;}
-                pad=connector.GetPosition();
+                if(connector==null){say("Set Conquest Purpose to Scout Pad on a powered upward-facing connector within 250 m.");return;}
+                pad=connector.GetPosition();padEntity=connector.EntityId;
                 var delta=pad-world.Centre;
                 if(delta.LengthSquared()<1||Vector3D.Dot(connector.WorldMatrix.Forward,Vector3D.Normalize(delta))<.90||
                     TerritorialControl.Region(Vector3D.Normalize(delta))!=site.Home)
@@ -93,7 +93,7 @@ namespace Conquest
             GalaxyOperation unit;
             string failure=GalaxyProduction.Queue(copy,GalaxyCampaignRules.Find(copy,site.World),owner,site.Home,target,recipe,true,position,out unit,DebugFreeShipOrders);
             if(failure!=null){say(failure);return;}
-            unit.ScoutPad=pad;
+            unit.ScoutPad=pad;unit.ScoutPadEntity=padEntity;
             CommitRecon(copy);
             say(recipe.Name+" #"+unit.Id+" ready to deploy from "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
         }

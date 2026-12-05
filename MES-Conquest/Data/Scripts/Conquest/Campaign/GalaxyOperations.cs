@@ -24,6 +24,7 @@ namespace Conquest
         public string OreType;
         public int OreDepth;
         public int ScoutPhase,ScoutAllowance;
+        public long ScoutPadEntity;
         public Vector3D ScoutHome,ScoutFrom,ScoutFix,ScoutPad;
         public string ScoutCondition;
         internal GalaxyOperation Copy(){return (GalaxyOperation)MemberwiseClone();}

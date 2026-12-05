@@ -496,7 +496,7 @@ namespace Conquest
                 if(a.Kind==GalaxyOperations.Scout)
                 {
                     a.ScoutHome=landingOffset;
-                    a.ScoutPad=Vector3D.Zero;
+                    a.ScoutPad=Vector3D.Zero;a.ScoutPadEntity=0;
                 }
             }
             r.Stage=Finished;r.Finished=s.Turn;return true;
