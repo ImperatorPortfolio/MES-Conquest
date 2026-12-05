@@ -18,7 +18,8 @@ namespace Conquest
         private const double BrakeGateClearance=4;
         private const float CruiseSpeed=8, LineupSpeed=2, CaptureSpeed=1;
         private const int CruiseApproach=1, PrecisionDescent=2, HoverAlignment=3, DropHandoff=4;
-        internal const double GroundHandoff=20;
+        private const double NativePadThreshold=20;
+        internal const double GroundHandoff=25;
         private GalaxyScoutDrop drop;
         private bool measuredGround;
         private double padAboveGround;
@@ -183,7 +184,7 @@ namespace Conquest
             if(measuredGround&&LowPad(padAboveGround)&&
                 (stage==0||stage==DropHandoff))
             {
-                // Add tolerance to the target, not to the required 20 m floor.
+                // Keep the precision drop above the terrain-avoidance stall before taking over.
                 double targetHeight=HandoffFromPad(padAboveGround,mateGap);
                 if(height+padAboveGround>=GroundHandoff&&height>=mateGap+.65&&height<=targetHeight+15&&
                     side<=.8&&aligned&&speed<=.55)
@@ -202,7 +203,7 @@ namespace Conquest
                 {
                     var target=mate;target.Translation=pad.GetPosition()+up*targetHeight;
                     var entry=recorder.WorldMatrix;entry.Translation+=up*Math.Max(0,targetHeight-height);
-                    bool climb=height<targetHeight-2&&side>3;
+                    bool climb=height<targetHeight-2&&side>.8;
                     QueueRoute(move,route,true,ApproachSpeed(side,targetHeight-height),
                         climb?new Waypoint(entry,"CQ Pad / Clear terrain"):null,
                         new Waypoint(recorderFromDock*target,"CQ Pad / Controlled drop handoff"));
@@ -210,7 +211,13 @@ namespace Conquest
                     return "AI Flight to controlled-drop handoff";
                 }
                 SetSpeed(move,ApproachSpeed(side,targetHeight-height));
-                if(ticks>deadline)return Hold(recorder,move,"Docking held: could not settle at the controlled-drop handoff");
+                if(ticks>deadline)
+                {
+                    log(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "Drop handoff missed: {0:F1} m above ground, {1:F2} m off centre, {2:F2} m/s, alignment {3:F3}",
+                        height+padAboveGround,side,speed,facing));
+                    return Hold(recorder,move,"Docking held: could not settle at the controlled-drop handoff");
+                }
                 return "AI Flight to controlled-drop handoff";
             }
             // The close drop can keep its current yaw. The mate axis and
@@ -392,7 +399,7 @@ namespace Conquest
             captureStarted=-1;
         }
 
-        internal static bool LowPad(double height){return height>=-.25&&height<GroundHandoff-.1;}
+        internal static bool LowPad(double height){return height>=-.25&&height<NativePadThreshold-.1;}
 
         internal static double HandoffFromPad(double padAboveGround,double mateGap)
         {return Math.Max(GroundHandoff+.85-padAboveGround,mateGap+2.25);}
