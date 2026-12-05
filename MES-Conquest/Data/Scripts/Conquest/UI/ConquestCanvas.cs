@@ -51,7 +51,7 @@ namespace Conquest
             materialsChecked=true;
         }
         private float widthFactor=1f;
-        private Rectangle workspaceSafe;
+        private RectangleF workspaceSafe;
         public float WidthFactor {get{return widthFactor;}}
         public void SetWorkspaceWidth(bool wide)
         {

@@ -689,9 +689,9 @@ namespace Conquest
                 var d=viewport.Direction(Local(map,cursor));int region=TerritorialControl.Region(d);
                 var world=GalaxyCampaignRules.Find(state,body);
                 if(world==null)return;
-                string detail;
-                string title=SurfaceIntelLabel(state,world,d,out detail);
-                Tooltip("SURFACE SECTOR "+(region+1).ToString("000",CultureInfo.InvariantCulture),title,detail);
+                string intelDetail;
+                string title=SurfaceIntelLabel(state,world,d,out intelDetail);
+                Tooltip("SURFACE SECTOR "+(region+1).ToString("000",CultureInfo.InvariantCulture),title,intelDetail);
             }
         }
 
