@@ -15,13 +15,45 @@ namespace Conquest
             public int Near,LastTick,Ticks,Mode;
             public readonly GalaxyScoutDocking Docking=new GalaxyScoutDocking();
             public string DockNotice;
-            public long Grid;
+            public long Grid,ReservedPad;
         }
         private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
+        private struct PadLease{public long Scout;public int Until;}
+        private readonly Dictionary<long,PadLease> padLeases=new Dictionary<long,PadLease>();
         private readonly List<IMySlimBlock> blocks=new List<IMySlimBlock>();
         private readonly GalaxyCampaignRuntime runtime;
         internal GalaxyScoutField(GalaxyCampaignRuntime runtime){this.runtime=runtime;}
-        internal void Forget(long id){samples.Remove(id);}
+        internal void Forget(long id)
+        {
+            Sample sample;
+            if(samples.TryGetValue(id,out sample))ReleasePad(id,sample);
+            samples.Remove(id);
+        }
+
+        private void ReleasePad(long id,Sample sample)
+        {
+            PadLease lease;
+            if(sample.ReservedPad!=0&&padLeases.TryGetValue(sample.ReservedPad,out lease)&&lease.Scout==id)
+                padLeases.Remove(sample.ReservedPad);
+            sample.ReservedPad=0;
+        }
+
+        private bool ReservePad(long id,Sample sample,long pad,int ticks)
+        {
+            if(sample.ReservedPad!=pad)ReleasePad(id,sample);
+            PadLease lease;
+            if(padLeases.TryGetValue(pad,out lease)&&lease.Scout!=id&&ticks<=lease.Until)return false;
+            padLeases[pad]=new PadLease{Scout=id,Until=ticks+6};
+            sample.ReservedPad=pad;
+            return true;
+        }
+
+        private void CancelDocking(long id,Sample sample,Sandbox.ModAPI.IMyRemoteControl remote,
+            Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move)
+        {
+            sample.Docking.Cancel(remote,recorder,move);
+            ReleasePad(id,sample);
+        }
 
         internal bool CanObserve(IMyCubeGrid grid)
         {
@@ -69,7 +101,7 @@ namespace Conquest
         {
             Sample sample;
             if(!samples.TryGetValue(op.Id,out sample)||sample.Grid!=grid.EntityId)
-            {sample=new Sample{Grid=grid.EntityId,Mode=-1};samples[op.Id]=sample;}
+            {Forget(op.Id);sample=new Sample{Grid=grid.EntityId,Mode=-1};samples[op.Id]=sample;}
             if(sample.LastTick==ticks)return null;
             sample.LastTick=ticks;
             int phase=GalaxyScout.Phase(op);
@@ -111,7 +143,7 @@ namespace Conquest
             }
                                     if(humanPilot)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 if(remote!=null&&remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
                 return observer>0?"Manual pilot / NPC observer aboard":"Manual pilot";
             }
@@ -123,7 +155,7 @@ namespace Conquest
             }
             if(remote==null||!remote.IsWorking||remote.IsUnderControl)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 return "Flight controller unavailable; no observation";
             }
             remote.DampenersOverride=true;
@@ -151,7 +183,7 @@ namespace Conquest
             bool connected=dock!=null&&dock.Status==MyShipConnectorStatus.Connected;
             if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 if(observer<0)
                 {
                     if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
@@ -175,7 +207,9 @@ namespace Conquest
                     var homePad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
                     if(homePad==null||dock.OtherConnector==null||dock.OtherConnector.EntityId!=homePad.EntityId)
                         return "Launch held: attached to a different connector";
-                    SetServiceMode(false);dock.Disconnect();return "Undocking from scout pad";
+                    if(SetServiceMode(false))return "Preparing flight power before undocking";
+                    if(chargeCap<=0||charge<chargeCap*.05)return "Launch held: flight batteries low";
+                    dock.Disconnect();return "Undocking from scout pad";
                 }
                 double launchHeight=Vector3D.Dot(here-planet.Surface(direction),direction);
                 if(phase==GalaxyScout.Outbound&&launchHeight<25)
@@ -192,7 +226,8 @@ namespace Conquest
                         if(lift<remote.CalculateShipMass().PhysicalMass*gravity*1.12)
                             return "Launch held: not enough verified lift";
                         remote.ClearWaypoints();
-                        remote.Direction=Base6Directions.Direction.Forward;
+                        remote.SetDockingMode(false);
+                        remote.Direction=Base6Directions.Direction.Up;
                         remote.SpeedLimit=5;remote.SetCollisionAvoidance(false);remote.FlightMode=FlightMode.OneWay;
                         remote.AddWaypoint(here+direction*(30-launchHeight),"CQ rise clear of apron");
                         remote.SetAutoPilotEnabled(true);
@@ -244,7 +279,7 @@ namespace Conquest
             bool player=s.Factions[op.Owner].Player;
             if(phase==GalaxyScout.Ready&&!connected&&(!player||op.ScoutPad.LengthSquared()<1||observer<=0))
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
                 return observer>0?(singleSeat?"Parked / NPC in cockpit":"Parked / NPC scout aboard / pilot seat available"):
                     "Parked / waiting for NPC scout";
@@ -253,12 +288,12 @@ namespace Conquest
             double separation=ForecastFrontier.Distance(direction,home,world.Radius);
             if(phase==GalaxyScout.Return&&separation>95&&!sample.Docking.Active)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 return flight.Follow(op,grid,planet,ticks);
             }
             if(!player&&op.ScoutPad.LengthSquared()<1)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 if(phase==GalaxyScout.Return)
                 {
                     remote.SetAutoPilotEnabled(false);
@@ -270,23 +305,28 @@ namespace Conquest
             }
             if(dock==null||!dock.IsWorking)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 return HoldDock(remote,"Dock connector offline; repair required");
             }
             var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId,op.ScoutPadEntity);
             if(pad==null)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 return HoldDock(remote,"Home connector not available as a Scout Pad");
             }
 
             if(connected)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 var other=dock.OtherConnector;
                 if(other==null||other.EntityId!=pad.EntityId)return "Connected to another grid";
                 remote.SetAutoPilotEnabled(false);
                 SetServiceMode(true);
+                if(sample.DockNotice!="Exact pad lock")
+                {
+                    sample.DockNotice="Exact pad lock";
+                    runtime.RecordScoutDock(op.Id,"verified connector lock to Scout Pad "+pad.EntityId);
+                }
                 if(phase==GalaxyScout.Return)runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.ServiceAtHome(a,state.Turn));
                 else if(phase==GalaxyScout.Service&&reserves>=.85&&chargeCap>0&&charge/chargeCap>=.60&&payload&&
                     GalaxyScout.CanFund(s.Factions[op.Owner],op,GalaxyScout.ServiceCost))
@@ -296,11 +336,18 @@ namespace Conquest
             }
             if(Vector3D.Dot(pad.WorldMatrix.Forward,home)<.90)
             {
-                sample.Docking.Cancel(recorder,move);
+                CancelDocking(op.Id,sample,remote,recorder,move);
                 return HoldDock(remote,"Scout Pad must face up");
+            }
+            if(pad.Status==MyShipConnectorStatus.Connected||!ReservePad(op.Id,sample,pad.EntityId,ticks))
+            {
+                CancelDocking(op.Id,sample,remote,recorder,move);
+                return HoldDock(remote,"Waiting: assigned Scout Pad is occupied or reserved");
             }
             var status=sample.Docking.Follow(remote,recorder,move,dock,pad,ticks,
                 line=>runtime.RecordScoutDock(op.Id,line));
+            if(status.StartsWith("Docking held:",StringComparison.Ordinal)||
+                status=="Waiting outside automatic docking range")ReleasePad(op.Id,sample);
             if(status!=sample.DockNotice)
             {
                 sample.DockNotice=status;
@@ -316,16 +363,26 @@ namespace Conquest
             return status;
         }
 
-        private void SetServiceMode(bool docked)
+        private bool SetServiceMode(bool docked)
         {
+            Sandbox.ModAPI.Ingame.IMyBatteryBlock reserve=null;
+            if(docked)
+                foreach(var b in blocks)
+                {
+                    var bat=b.FatBlock as Sandbox.ModAPI.Ingame.IMyBatteryBlock;
+                    if(bat!=null&&bat.IsWorking&&(reserve==null||bat.MaxStoredPower>reserve.MaxStoredPower||bat.MaxStoredPower==reserve.MaxStoredPower&&bat.EntityId<reserve.EntityId))
+                        reserve=bat;
+                }
+            bool changed=false;
             foreach(var b in blocks)
             {
                 var tank=b.FatBlock as Sandbox.ModAPI.Ingame.IMyGasTank;
-                if(tank!=null&&tank.Stockpile!=docked)tank.Stockpile=docked;
+                if(tank!=null&&tank.Stockpile!=docked){tank.Stockpile=docked;changed=true;}
                 var battery=b.FatBlock as Sandbox.ModAPI.Ingame.IMyBatteryBlock;
-                var mode=docked?ChargeMode.Recharge:ChargeMode.Auto;
-                if(battery!=null&&battery.ChargeMode!=mode)battery.ChargeMode=mode;
+                var mode=docked&&battery!=reserve?ChargeMode.Recharge:ChargeMode.Auto;
+                if(battery!=null&&battery.ChargeMode!=mode){battery.ChargeMode=mode;changed=true;}
             }
+            return changed;
         }
     }
 }
