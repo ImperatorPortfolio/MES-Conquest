@@ -273,7 +273,7 @@ namespace Conquest
                 &&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&speed<.75;
             if(resumeClose||recordedEntry||atAlignment)
             {
-                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right,true))
+                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
                     return Hold(recorder,move,"Docking held: Scout Pad descent lane is obstructed");
                 if(recordedEntry)approachHeight=height;
                 started=ticks;deadline=ticks+70;progressAt=ticks;bestHeight=height;quietSince=0;
@@ -304,7 +304,7 @@ namespace Conquest
             }
             if(stage==HoverAlignment)
             {
-                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right,true))
+                if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
                     return Hold(recorder,move,"Docking held: Scout Pad lineup lane became obstructed");
                 if(side>12||Math.Abs(height-approachHeight)>4||!aligned)
                     return Hold(recorder,move,"Docking held: scout drifted out of the hover alignment area");
