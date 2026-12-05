@@ -88,6 +88,7 @@ namespace Conquest
                 viewport.Reset();
             }
             if(!fitted||fitBodies!=runtime.Bodies.Count)Reset();
+            if(mode==Mode.Settings)runtime.RefreshFogAccess();
             OnLayoutChanged();
         }
 
@@ -204,7 +205,7 @@ namespace Conquest
                 if(SystemTab.Contains(cursor)){voyageCell=-1;Switch(Mode.System);return;}
                 if(PlanetTab.Contains(cursor)&&body!=0){voyageCell=-1;Switch(Mode.Planet);return;}
                 if(FactionTab.Contains(cursor)){voyageSite=0;voyageCell=-1;Switch(Mode.Faction);return;}
-                if(SettingsTab.Contains(cursor)){voyageSite=0;voyageCell=-1;Switch(Mode.Settings);return;}
+                if(SettingsTab.Contains(cursor)){voyageSite=0;voyageCell=-1;runtime.RefreshFogAccess();Switch(Mode.Settings);return;}
                 if(mode==Mode.Settings)
                 {
                     if(WideSetting.Contains(cursor)){wideWorkspace=!wideWorkspace;ApplyWorkspaceWidth();}
@@ -1025,6 +1026,8 @@ namespace Conquest
             }
             else canvas.Text("Only the campaign host can change the clock.",.532f,.315f,.421f,.62f,CommandDim);
 
+            if(runtime.CanAdmin&&!runtime.CanManageFog)
+                canvas.Text("Enable Creative Tools in Alt+F10 to unlock the Admin fog toggle.",.532f,.529f,.422f,.59f,CommandDim);
             if(runtime.CanManageFog)
             {
                 canvas.CommandPanel(new ConquestRect(.506f,.643f,.475f,.259f));

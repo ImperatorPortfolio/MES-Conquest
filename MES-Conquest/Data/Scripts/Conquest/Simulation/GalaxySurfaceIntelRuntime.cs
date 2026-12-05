@@ -7,19 +7,44 @@ namespace Conquest
 {
     internal sealed partial class GalaxyCampaignRuntime
     {
-        private bool revealSurfaceForAdmin;
-        internal bool CanManageFog
+        private bool revealSurfaceForAdmin,nativeCreativeTools;
+        private int nextCreativeToolsRead;
+        private ulong creativeToolsUser;
+        internal bool CanManageFog {get{return CheckFogAccess(false);}}
+
+        private bool CheckFogAccess(bool refresh)
         {
-            get
+            var session=MyAPIGateway.Session;
+            var player=session==null?null:session.Player;
+            if(player==null||!CanAdmin)return false;
+            if(session.CreativeMode)return true;
+            if(refresh||frame>=nextCreativeToolsRead||creativeToolsUser!=player.SteamUserId)
             {
-                var session=MyAPIGateway.Session;
-                return session!=null&&session.CreativeMode&&CanAdmin;
+                creativeToolsUser=player.SteamUserId;
+                nextCreativeToolsRead=frame+300;
+                nativeCreativeTools=false;
+                try
+                {
+                    // The checkpoint builder is an in-memory ModAPI snapshot of the current
+                    // session. CreativeTools is the actual Alt+F10 list, not the admin rank.
+                    var checkpoint=session.GetCheckpoint("Conquest creative access");
+                    nativeCreativeTools=checkpoint!=null&&checkpoint.CreativeTools!=null&&
+                        checkpoint.CreativeTools.Contains(creativeToolsUser);
+                }
+                catch(Exception e){log("GALAXY ADMIN Creative Tools check unavailable: "+e.Message);}
             }
+            return nativeCreativeTools;
         }
+
         // Display-only and session-local. Exploration sampling and saves never use this flag.
         internal bool SurfaceFogEnabled {get{return !revealSurfaceForAdmin||!CanManageFog;}}
+        internal void RefreshFogAccess()
+        {if(!CheckFogAccess(true))revealSurfaceForAdmin=false;}
         internal void ToggleSurfaceFog()
-        {if(CanManageFog)revealSurfaceForAdmin=!revealSurfaceForAdmin;}
+        {
+            if(!CheckFogAccess(true)){revealSurfaceForAdmin=false;return;}
+            revealSurfaceForAdmin=!revealSurfaceForAdmin;
+        }
 
         private const string FogSaveKey="MES_CONQUEST_SURFACE_INTEL_V1";
         private GalaxyFogSave fogMemory;
