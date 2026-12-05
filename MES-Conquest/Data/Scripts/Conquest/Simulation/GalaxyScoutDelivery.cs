@@ -13,6 +13,21 @@ namespace Conquest
     internal sealed partial class GalaxyPhysicalAssets
     {
         private const double ScoutDeliveryClearance=10;
+        private const double ScoutArrivalDistance=2000;
+        internal const double ScoutApproachHeight=80;
+
+        internal static double ScoutArrivalRadius(EarthPlanet planet,Vector3D from,Vector3D to)
+        {
+            var a=Vector3D.Normalize(from-planet.Centre);
+            var b=Vector3D.Normalize(to-planet.Centre);
+            double high=(to-planet.Centre).Length();
+            for(int i=0;i<=24;i++)
+            {
+                var point=Vector3D.Normalize(a*(24-i)+b*i);
+                high=Math.Max(high,(planet.Surface(point)-planet.Centre).Length());
+            }
+            return high+ScoutApproachHeight;
+        }
 
         private bool TryScoutPadDelivery(GalaxyWorld world,EarthPlanet planet,GalaxyOperation scout,MyObjectBuilder_CubeGrid builder,
             long faction,out MatrixD pose,out string waiting)
@@ -108,8 +123,22 @@ namespace Conquest
                 if(hits.Count>0)
                 {waiting="Delivery waiting: clear the space directly above the Scout Pad";return false;}
             }
-            waiting=null;
-            return true;
+            waiting="Delivery waiting: no clear approach from 2 km";
+            for(int i=0;i<8;i++)
+            {
+                var angle=i*Math.PI/4;
+                var bearing=frame.Up*Math.Cos(angle)+frame.Right*Math.Sin(angle);
+                var from=center+bearing*ScoutArrivalDistance;
+                var radial=Vector3D.Normalize(from-planet.Centre);
+                var pos=planet.Centre+radial*ScoutArrivalRadius(planet,from,center);
+                if(Blocked(pos,20))continue;
+                var toward=center-pos;
+                var forward=Vector3D.Normalize(toward-radial*Vector3D.Dot(toward,radial));
+                pose=GalaxyFieldFlight.Orient(builder,MatrixD.CreateWorld(pos,forward,radial));
+                waiting=null;
+                return true;
+            }
+            return false;
         }
     }
 }

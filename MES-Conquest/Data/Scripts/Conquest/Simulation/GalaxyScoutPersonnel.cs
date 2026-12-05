@@ -105,7 +105,7 @@ namespace Conquest
         private IMyCharacter CrewEntity(GalaxyScoutPerson p)
         {
             var bot=Entity(p.Bot) as IMyCharacter;
-            if(bot!=null&&!bot.Closed&&GalaxyScoutCrewApi.Owns(bot,p.Identity)&&CrewNameMatches(p,bot))return bot;
+            if(bot!=null&&!bot.Closed&&!bot.MarkedForClose&&GalaxyScoutCrewApi.Owns(bot,p.Identity))return bot;
             bot=null;
             namedCrew.Clear();
             MyAPIGateway.Entities.GetEntities(namedCrew,e=>e is IMyCharacter&&!e.MarkedForClose&&CrewNameMatches(p,(IMyCharacter)e));
@@ -368,12 +368,12 @@ namespace Conquest
             if(request<0){visit.Awaiting=false;visit.Status="Waiting for AiEnabled crew spawner";}
         }
 
-        private void QueueScoutArrival(GalaxyScoutPerson p,IMyCubeGrid grid,Sandbox.ModAPI.IMyCockpit cockpit)
+        private void QueueScoutArrival(GalaxyScoutPerson p,IMyCubeGrid grid,Sandbox.ModAPI.IMyCockpit cockpit,IMyCubeGrid station)
         {
             var visit=Visit(p);
             if(visit.Awaiting||ticks<visit.NextSpawn)return;
             visit.NextSpawn=ticks+8;
-            if(cockpit==null||!cockpit.IsWorking){visit.Status="Delivery waiting: cockpit offline";return;}
+            if(cockpit==null||!cockpit.IsFunctional||!cockpit.Enabled){visit.Status="Delivery waiting: cockpit offline";return;}
             if(cockpit.Pilot!=null){visit.Status="Delivery waiting: cockpit occupied";return;}
 
             // Create the AiEnabled character just above the hull and attach it in
@@ -386,14 +386,20 @@ namespace Conquest
             var pose=new VRage.MyPositionAndOrientation(point,(Vector3)grid.WorldMatrix.Forward,(Vector3)up);
             visit.Awaiting=true;
             visit.Status="Boarding Mk I for delivery";
-            long request=GalaxyScoutCrewApi.Spawn(CrewName(p),pose,grid,p.Identity,(bot,token)=>
+            long request=GalaxyScoutCrewApi.Spawn(CrewName(p),pose,station,p.Identity,(bot,token)=>
             {
                 visit.Awaiting=false;
-                if(bot==null){visit.Status="AiEnabled could not create the delivery pilot; retrying";return;}
+                if(bot==null)
+                {visit.Status="AiEnabled did not create the delivery pilot; retrying";log("GALAXY SCOUT "+p.Ship+" "+visit.Status);return;}
+                if(!GalaxyScoutCrewApi.Owns(bot,p.Identity))
+                {
+                    GalaxyScoutCrewApi.Hide(bot.EntityId);
+                    visit.Status="AiEnabled did not assign the pilot to the ordering player";
+                    log("GALAXY SCOUT "+p.Ship+" "+visit.Status);return;
+                }
                 if(p.Bot!=0||p.Lost||p.ArrivalComplete||grid.Closed||grid.MarkedForClose||
-                    cockpit.Closed||cockpit.MarkedForClose||!cockpit.IsWorking||cockpit.Pilot!=null||
-                    !GalaxyScoutCrewApi.Owns(bot,p.Identity))
-                {GalaxyScoutCrewApi.Hide(bot.EntityId);return;}
+                    cockpit.Closed||cockpit.MarkedForClose||!cockpit.IsFunctional||!cockpit.Enabled||cockpit.Pilot!=null)
+                {GalaxyScoutCrewApi.Hide(bot.EntityId);visit.Status="Delivery cockpit became unavailable; retrying";return;}
                 try
                 {
                     GalaxyScoutCrewApi.DisableTools(bot.EntityId);
@@ -402,6 +408,7 @@ namespace Conquest
                     {
                         GalaxyScoutCrewApi.Hide(bot.EntityId);
                         visit.Status="Could not seat delivery pilot; retrying";
+                        log("GALAXY SCOUT "+p.Ship+" cockpit did not retain the delivery pilot");
                         return;
                     }
                     p.Bot=bot.EntityId;visit.MissingSince=-1;visit.SeatedSince=ticks;
@@ -463,7 +470,7 @@ namespace Conquest
                     bool docked=CrewDocked(hull,p.Pad)||CrewDocked(hull,op.ScoutAlternatePad);
                     if(bot==null)
                     {
-                        if(near)QueueScoutArrival(p,hull,seat);
+                        if(near)QueueScoutArrival(p,hull,seat,bed.CubeGrid);
                         continue;
                     }
                     if(seat!=null&&seat.Pilot!=null&&seat.Pilot.EntityId==bot.EntityId)

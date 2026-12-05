@@ -66,7 +66,7 @@ namespace Conquest
             return spawn(pose,payload,grid as MyCubeGrid,identity,done);
         }
         internal static bool Owns(IMyCharacter bot,long identity)
-        {return bot!=null&&bot.IsBot&&!bot.IsPlayer&&owner!=null&&owner(bot.EntityId)==identity;}
+        {return bot!=null&&identity!=0&&owner!=null&&owner(bot.EntityId)==identity;}
         internal static bool Walk(long bot,Vector3D point){return go!=null&&go(bot,point);}
         internal static bool Board(long bot,IMyCockpit cockpit){return seat!=null&&seat(bot,cockpit);}
         internal static bool Disembark(long bot){return unseat!=null&&unseat(bot);}

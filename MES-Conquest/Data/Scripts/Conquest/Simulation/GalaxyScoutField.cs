@@ -21,7 +21,8 @@ namespace Conquest
             public readonly GalaxyScoutDocking Docking=new GalaxyScoutDocking();
             public string DockNotice;
             public long Grid,ReservedPad;
-            public int PadWaitSince=-1;
+            public int PadWaitSince=-1,InboundRetry;
+            public bool InboundActive,InboundComplete;
         }
         private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
         private struct PadLease{public long Scout;public int Until;}
@@ -422,6 +423,46 @@ namespace Conquest
             {
                 var alternate=FindPad(pad.GetPosition(),150,s.Factions[op.Owner].NativeId,op.ScoutAlternatePad);
                 if(alternate!=null&&alternate.CubeGrid.EntityId==pad.CubeGrid.EntityId)pad=alternate;
+            }
+            if(player&&phase==GalaxyScout.Ready&&observer==1&&!connected&&!sample.InboundComplete)
+            {
+                var padAt=pad.GetPosition();
+                var up=Vector3D.Normalize(padAt-planet.Centre);
+                var offset=here-padAt;
+                double height=Vector3D.Dot(offset,up);
+                double lateral=(offset-up*height).Length();
+                if(lateral>45||height>105)
+                {
+                    if(pad.Status==MyShipConnectorStatus.Connected)
+                        return HoldDock(remote,"Crewed delivery holding: Scout Pad is occupied");
+                    if(!remote.IsAutoPilotEnabled&&ticks>=sample.InboundRetry)
+                    {
+                        sample.InboundRetry=ticks+10;
+                        double radius=GalaxyPhysicalAssets.ScoutArrivalRadius(planet,here,padAt);
+                        remote.ClearWaypoints();
+                        remote.Direction=Base6Directions.Direction.Forward;
+                        remote.SpeedLimit=22;remote.SetCollisionAvoidance(true);
+                        remote.FlightMode=FlightMode.OneWay;
+                        if(lateral>120)
+                        {
+                            if((here-planet.Centre).Length()<radius-12)
+                                remote.AddWaypoint(planet.Centre+direction*radius,"CQ Delivery / Clear terrain");
+                            remote.AddWaypoint(planet.Centre+up*radius,"CQ Delivery / Overhead");
+                        }
+                        remote.AddWaypoint(padAt+up*GalaxyPhysicalAssets.ScoutApproachHeight,"CQ Delivery / Docking handoff");
+                        remote.SetAutoPilotEnabled(true);
+                        if(!sample.InboundActive)
+                            runtime.RecordScoutDock(op.Id,"Crewed arrival from "+Math.Round(offset.Length())+" m");
+                    }
+                    sample.InboundActive=true;
+                    return "Pilot aboard / inbound to Scout Pad";
+                }
+                if(sample.InboundActive)
+                {
+                    remote.SetAutoPilotEnabled(false);
+                    runtime.RecordScoutDock(op.Id,"Crewed arrival reached docking handoff");
+                }
+                sample.InboundComplete=true;
             }
             if(connected)
             {
