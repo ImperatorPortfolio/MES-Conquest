@@ -57,6 +57,7 @@ namespace Conquest
         {
             Log("LOAD DATA / Stage 01");
             spawnPolicy=new ConquestSpawnPolicy(Log);
+            GalaxyScoutCrewApi.Register();
         }
 
         private readonly ConquestConnectorPurpose connectorPurpose=new ConquestConnectorPurpose();
@@ -779,6 +780,7 @@ namespace Conquest
         {
             ready = false;
             connectorPurpose.Dispose();
+            GalaxyScoutCrewApi.Dispose();
             if(galaxy!=null){galaxy.Dispose();galaxy=null;}
             if(spawnPolicy!=null){spawnPolicy.Dispose();spawnPolicy=null;}
             if (window != null)

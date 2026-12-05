@@ -221,7 +221,7 @@ namespace Conquest
                 if(observer==0)
                 {
                     if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
-                    return "Awaiting seated scout";
+                    return "Awaiting scout crew boarding";
                 }
                 if(!payload||reserves<.13)
                 {

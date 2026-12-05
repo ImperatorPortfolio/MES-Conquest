@@ -50,7 +50,7 @@ namespace Conquest
         private readonly GalaxyFieldFlight flight=new GalaxyFieldFlight();
         private readonly GalaxyScoutField scoutField;
         private readonly GalaxyScoutAvionics scoutAvionics=new GalaxyScoutAvionics();
-        private bool scoutAvionicsError;
+        private bool scoutAvionicsError,scoutPersonnelError;
         private readonly Dictionary<long,string> notices=new Dictionary<long,string>();
         private readonly Dictionary<long,int> localFoundationAttempts=new Dictionary<long,int>();
         private readonly Dictionary<long,int> apronReportTick=new Dictionary<long,int>();
@@ -377,7 +377,7 @@ namespace Conquest
 
         private bool Pack(GalaxyPhysicalAssetRecord r,IMyCubeGrid grid,GalaxyOperation op)
         {
-            if(r.PendingPatrolCrew!=0)return false;
+            if(r.PendingPatrolCrew!=0||op.Kind==GalaxyOperations.Scout&&ActiveScoutCrew(op.Id))return false;
                         if(op.Kind==GalaxyOperations.Scout&&!ReleaseScoutObserverForArchive(r,grid))return false;
             if(Blocked(grid.GetPosition(),15,grid.EntityId)&&r.Crew.Count==0)return false;
             if(op.Kind==GalaxyOperations.Scout)scoutField.SuspendDrop(op.Id);
@@ -398,6 +398,9 @@ namespace Conquest
         {
             if(MyAPIGateway.Multiplayer!=null&&!MyAPIGateway.Multiplayer.IsServer)return;
             Ensure(s);ticks++;
+            if(!scoutPersonnelError)
+                try{TickScoutPersonnel(s,player);}
+                catch(Exception e){scoutPersonnelError=true;log("GALAXY SCOUT personnel suspended: "+e);}
             if(ticks%2==0&&!scoutAvionicsError)
                 try{scoutAvionics.RefreshManual(player);}
                 catch(Exception e){scoutAvionicsError=true;log("GALAXY SCOUT manual displays unavailable: "+e.Message);}
@@ -465,7 +468,7 @@ namespace Conquest
                     (Vector3D.DistanceSquared(view,r.Position)<=Stop*Stop||Vector3D.DistanceSquared(player,r.Position)<=Stop*Stop))
                 {
                     try{var detail=op.Kind==GalaxyOperations.Scout?scoutField.Follow(s,GalaxyCampaignRules.Find(s,op.World),op,grid,
-                        runtime.Surface(op.World),flight,ticks,TryScoutObserver(r,op,grid,s.Factions[op.Owner].Player)):
+                        runtime.Surface(op.World),flight,ticks,s.Factions[op.Owner].Player?PlayerScoutCrew(op,grid):TryScoutObserver(r,op,grid,false)):
                         GalaxyAirPatrol.AirWing(op)&&!EscortHasLift(grid)?"Aircraft held: insufficient verified lift":
                         flight.Follow(op,grid,runtime.Surface(op.World),ticks,EscortContact(s,op));if(detail!=null)notices[op.Id]=detail;}
                     catch(Exception e){notices[op.Id]="Flight route unavailable";log("GALAXY ASSET "+op.Id+" route failed: "+e.Message);}

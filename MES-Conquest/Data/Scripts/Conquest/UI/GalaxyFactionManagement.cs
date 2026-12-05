@@ -77,6 +77,7 @@ namespace Conquest
                     if(scout!=0)FactionOrder("/cq","scout","board",scout.ToString(CultureInfo.InvariantCulture));
                     else FactionOrder("/cq","scout","buy");
                 }
+                if(FactionRow(1).Contains(cursor)){factionResult=runtime.RecruitScoutAtBase();return;}
                 if(scout!=0&&FactionRow(2).Contains(cursor))
                 {body=runtime.PreferredBody;Switch(Mode.Planet);dispatchScout=scout;}
                 if(scout!=0&&FactionRow(3).Contains(cursor))
@@ -200,15 +201,16 @@ namespace Conquest
                     canvas.Section("HQ REQUISITIONS",.459f,.278f,.466f,ConquestCanvas.Gold);
                     long scout=runtime.OwnScout(runtime.PreferredBody);
                     canvas.Button(FactionRow(0),scout==0?"Order Scout Mk I  |  "+runtime.FactionScoutPrice(owner):"Locate Scout #"+scout);
-                    canvas.Button(FactionRow(1),"Prospector  |  Survey support unavailable",false,false);
+                    canvas.Button(FactionRow(1),"Recruit scout crew");
                     if(scout!=0)
                     {
                         canvas.Button(FactionRow(2),"Dispatch scout from planet map");
                         canvas.Button(FactionRow(3),"Recall scout");
                         canvas.Button(FactionRow(4),"Assign nearest Scout Pad");
                     }
-                    canvas.Wrapped("Set Conquest Purpose to Scout Pad on an upward-facing, powered connector in your HQ sector. For other units, select their facility.",
-                        new ConquestRect(.459f,.620f,.466f,.09f),.55f,.028f,3,Muted);
+                    canvas.Text(runtime.ScoutCrewStatus(runtime.PreferredBody,owner,scout),.459f,.618f,.466f,.57f,ConquestCanvas.Gold);
+                    canvas.Wrapped("Set Conquest Purpose to Scout Bed and Scout Pad on the same base. Crew walk to the ship before it launches.",
+                        new ConquestRect(.459f,.665f,.466f,.077f),.55f,.028f,2,Muted);
                 }
                 else
                 {

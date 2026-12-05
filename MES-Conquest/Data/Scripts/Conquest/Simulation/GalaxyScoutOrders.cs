@@ -77,6 +77,31 @@ namespace Conquest
             });
         }
 
+        internal string RecruitScoutAtBase()
+        {
+            int owner=ReconOwner();
+            if(!ReconCanOrder(owner))return "Scout recruitment requires an active player faction and the campaign host.";
+            var world=PlayerWorld;
+            var player=MyAPIGateway.Session.Player;
+            if(world==null||player==null)return "Go to your base on a planet first.";
+            var faction=State.Factions[owner];
+            long ship=OwnScout(world.Id);
+            var active=State.Operations.Find(x=>x.Id==ship&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+            var pad=active!=null&&active.ScoutPadEntity!=0?
+                GalaxyScoutField.FindPad(active.ScoutPad,12,faction.NativeId,active.ScoutPadEntity):
+                GalaxyScoutField.FindPad(PlayerPosition,250,faction.NativeId);
+            if(pad==null||Vector3D.DistanceSquared(pad.GetPosition(),PlayerPosition)>250*250)
+                return "Go within 250 m of your assigned Scout Pad.";
+            var up=Vector3D.Normalize(pad.GetPosition()-world.Centre);
+            if(Vector3D.Dot(pad.WorldMatrix.Forward,up)<.90||
+                !State.Sites.Exists(x=>x.Owner==owner&&x.World==world.Id&&x.Cell==TerritorialControl.Region(up)))
+                return "Use an upward-facing Scout Pad in your HQ sector.";
+            return physicalAssets.RecruitScoutPerson(State,world.Id,faction.NativeId,player.IdentityId,pad,ship);
+        }
+
+        internal string ScoutCrewStatus(long world,int owner,long ship)
+        {return State==null||owner<0?"No scout crew recruited":physicalAssets.ScoutPersonStatus(State,world,State.Factions[owner].NativeId,ship);}
+
         internal void ScoutOrder(long id,long worldId,Vector3D direction)
         {
             int owner=ReconOwner();
@@ -94,8 +119,10 @@ namespace Conquest
             {say("Scouting hostile sectors requires an operational Intelligence Centre.");return;}
             if(!GalaxyScout.CanFund(State.Factions[owner],op,GalaxyScout.Upkeep))
             {say("Scout sortie needs 2,000 campaign credits or remaining starter sortie allowance.");return;}
+            var crewFailure=physicalAssets.AuthorizeScoutPerson(State,op);
+            if(crewFailure!=null){say(crewFailure);return;}
             AssertScoutState(id,GalaxyScout.Ready,(s,world,a)=>GalaxyScout.Dispatch(a,world,s.Turn,cell,direction));
-            say("Scout #"+id+" dispatched to "+w.Name+" sector "+(cell+1)+".");
+            say("Scout #"+id+" ordered to "+w.Name+" sector "+(cell+1)+". Crew boarding first.");
         }
 
         internal string AssignScoutHomePad(long id)
