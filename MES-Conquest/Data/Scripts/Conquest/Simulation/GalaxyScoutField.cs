@@ -79,13 +79,15 @@ namespace Conquest
             Sandbox.ModAPI.IMyShipConnector dock=null;
             Sandbox.ModAPI.IMyRemoteControl remote=null;
             Sandbox.ModAPI.Ingame.IMyLightingBlock light=null;
-            double fuel=0,charge=0,fuelCap=0,chargeCap=0;bool humanPilot=false;
+            double fuel=0,charge=0,fuelCap=0,chargeCap=0;bool humanPilot=false,singleSeat=false;
             foreach(var b in blocks)
             {
                 var term=b.FatBlock as Sandbox.ModAPI.IMyTerminalBlock;if(term==null)continue;
                                 var pilot=term as Sandbox.ModAPI.IMyCockpit;
                 var occupant=pilot==null?null:pilot.Pilot as IMyCharacter;
-                if(term.CustomName=="CQ Scout | Pilot"&&occupant!=null&&occupant.IsPlayer)humanPilot=true;
+                if(term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat)singleSeat=true;
+                if((term.CustomName=="CQ Scout | Pilot"||term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat)&&
+                    occupant!=null&&occupant.IsPlayer)humanPilot=true;
                 if(term.CustomName=="CQ Scout | Survey Camera")camera=term as Sandbox.ModAPI.IMyCameraBlock;
                 if(term.CustomName=="CQ Scout | Uplink")antenna=term as Sandbox.ModAPI.IMyRadioAntenna;
                 if(term.CustomName=="CQ Scout | Dock")dock=term as Sandbox.ModAPI.IMyShipConnector;
@@ -225,7 +227,8 @@ namespace Conquest
                         if(phase==GalaxyScout.Ready&&!connected)
             {
                 if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
-                return observer>0?"Parked / NPC scout aboard / pilot seat available":"Parked / waiting for NPC scout";
+                return observer>0?(singleSeat?"Parked / NPC in cockpit":"Parked / NPC scout aboard / pilot seat available"):
+                    "Parked / waiting for NPC scout";
             }
             bool player=s.Factions[op.Owner].Player;
             var home=GalaxyScout.Home(op);

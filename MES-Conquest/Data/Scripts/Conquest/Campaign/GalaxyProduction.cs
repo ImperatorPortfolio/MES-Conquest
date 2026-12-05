@@ -25,7 +25,7 @@ namespace Conquest
         // Kind == 0 is a reserved role, not a recruitable unit. A future prefab
         // alone cannot enable it until movement, persistence and play are supported.
         private static readonly Recipe[] Catalogue={
-            new Recipe("SCOUT","Crewed recon scout","CQ_ScoutMkII_Crewed",GalaxyOperations.Scout,1,1,75000,true,InstallationKind.Headquarters,InstallationKind.IntelligenceCenter,InstallationKind.Airfield),
+            new Recipe("SCOUT","Crewed recon scout",GalaxyPhysicalAssets.CustomScoutPrefab,GalaxyOperations.Scout,1,1,75000,true,InstallationKind.Headquarters,InstallationKind.IntelligenceCenter,InstallationKind.Airfield),
             new Recipe("PROSPECTOR","Prospecting drone","DS_Miner_DrifterDrone",GalaxyOperations.Prospector,1,2,65000,false,InstallationKind.Headquarters,InstallationKind.IntelligenceCenter,InstallationKind.DroneFactory),
             new Recipe("LINE","Line infantry patrol","Salvage_Planetary_PatrolCraft",GalaxyOperations.Troops,1,1,72000,true,InstallationKind.Headquarters,InstallationKind.Barracks,InstallationKind.MilitaryBase),
             new Recipe("GARRISON","Garrison squad","CQ_GarrisonSquad",GalaxyOperations.Troops,1,1,55000,true,InstallationKind.Barracks),

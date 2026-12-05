@@ -59,7 +59,7 @@ namespace Conquest
 
         internal static string Prefab(int kind)
         {
-            if(kind==GalaxyOperations.Scout)return "CQ_ScoutMkII_Crewed";
+            if(kind==GalaxyOperations.Scout)return CustomScoutPrefab;
             if(kind==GalaxyOperations.Prospector)return "DS_Miner_DrifterDrone";
             if(kind==GalaxyOperations.Troops)return "Salvage_Planetary_PatrolCraft";
             if(kind==GalaxyOperations.Escort)return "CQ_EscortDrone";
@@ -572,8 +572,8 @@ namespace Conquest
             if(definition==null||definition.CubeGrids==null||definition.CubeGrids.Length!=1)
             {retry[op.Id]=ticks+120;notices[op.Id]="No compatible prefab: "+prefab;log("GALAXY ASSET "+op.Id+" has no compatible prefab: "+prefab);return;}
             var source=definition.CubeGrids[0];
-            if(op.Kind==GalaxyOperations.Scout&&!CrewedScoutDefinition(source))
-            {retry[op.Id]=ticks+120;notices[op.Id]="Scout Mk II definition missing its seats or skids";log("GALAXY ASSET "+op.Id+" "+notices[op.Id]);return;}
+            if(op.Kind==GalaxyOperations.Scout&&!CustomScoutDefinition(source))
+            {retry[op.Id]=ticks+120;notices[op.Id]="Custom Scout Mk I prefab is missing its cockpit, flight controller, or landing gear";log("GALAXY ASSET "+op.Id+" "+notices[op.Id]);return;}
             if(fixedSite&&r.OriginalBlocks==0)r.OriginalBlocks=source.CubeBlocks.Count;
             var builder=restore?MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(r.Snapshot):
                 MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(MyAPIGateway.Utilities.SerializeToXML(source));
@@ -632,8 +632,6 @@ namespace Conquest
                 apronReportTick.Remove(op.Id);
             }
 
-                        if(op.Kind==GalaxyOperations.Scout&&restore&&builder.CubeBlocks.Exists(x=>x.SubtypeName=="SmallFlightMovement"))
-                notices[op.Id]="Legacy grid: commission a Scout Mk I to use camera reconnaissance";
             double clearance=fixedSite?55:op.Kind==GalaxyOperations.Scout?7:15;
             double reach=fixedSite?FacilityStart:Start;
             bool far=Vector3D.DistanceSquared(pose.Translation,observer)>reach*reach&&
@@ -647,7 +645,7 @@ namespace Conquest
             if(!restore||!fixedSite&&!garrison)builder.PositionAndOrientation=new VRage.MyPositionAndOrientation(pose.Translation,(Vector3)pose.Forward,(Vector3)pose.Up);
             builder.IsStatic=fixedSite||garrison;
             builder.LinearVelocity=Vector3.Zero;builder.AngularVelocity=Vector3.Zero;
-            builder.DisplayName="Conquest "+f.Tag+" "+(op.Kind==GalaxyOperations.Scout&&CrewedScoutDefinition(builder)?"Scout Mk II":GalaxyOperations.Name(op))+" "+Token(op.Id);
+            builder.DisplayName="Conquest "+f.Tag+" "+(op.Kind==GalaxyOperations.Scout?CustomScoutDefinition(builder)?"Scout Mk I":CrewedScoutDefinition(builder)?"Scout Mk II":GalaxyOperations.Name(op):GalaxyOperations.Name(op))+" "+Token(op.Id);
             if(!restore||r.Faction!=f.FactionId)
                 foreach(var block in builder.CubeBlocks){block.Owner=f.FounderId;block.BuiltBy=f.FounderId;block.ShareMode=MyOwnershipShareModeEnum.Faction;}
             MyAPIGateway.Entities.RemapObjectBuilder(builder);
@@ -676,12 +674,12 @@ namespace Conquest
                 log("GALAXY ASSET "+op.Id+" commissioned and archived "+prefab+" at "+r.Position);
                 return;
             }
-            log("GALAXY ASSET "+op.Id+" "+(restore?"restored":"spawned")+" "+(restore&&op.Kind==GalaxyOperations.Scout&&!CrewedScoutDefinition(builder)?"legacy scout snapshot":prefab)+" grid="+r.Grid+((fixedSite||op.Kind==GalaxyOperations.Scout)?" at "+r.Position:""));
+            log("GALAXY ASSET "+op.Id+" "+(restore?"restored":"spawned")+" "+(restore&&op.Kind==GalaxyOperations.Scout&&!CustomScoutDefinition(builder)?"legacy scout snapshot":prefab)+" grid="+r.Grid+((fixedSite||op.Kind==GalaxyOperations.Scout)?" at "+r.Position:""));
             if(op.Kind==GalaxyOperations.Scout)
             {
                 if(!restore&&s.Factions[op.Owner].Player)runtime.NotifyScoutDeployed(op);
-                log("GALAXY SCOUT "+op.Id+" airframe pilot="+(ScoutSeat(grid,ScoutPilotSeat)!=null)+
-                    " observer="+(ScoutSeat(grid,ScoutObserverSeat)!=null)+" skid="+(grid.GetCubeBlock(new Vector3I(2,-4,3))!=null));
+                log("GALAXY SCOUT "+op.Id+" airframe pilot="+(ScoutSeat(grid,ScoutPilotSeat)!=null||ScoutSeat(grid,ScoutSingleSeat)!=null)+
+                    " crewSeat="+(ScoutCrewSeat(grid)!=null)+" hull="+(CustomScoutDefinition(builder)?"custom Mk I":"legacy"));
             }
         }
 

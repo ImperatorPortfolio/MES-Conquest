@@ -124,7 +124,7 @@ namespace Conquest
         {
             if(State==null||op.Owner!=ReconOwner())return;
             ScoutBoardingWaypoint(op.Id);
-            say("Scout Mk II #"+op.Id+" is on the ground. Follow its boarding GPS.");
+            say("Scout Mk I #"+op.Id+" deployed. Follow its GPS to the scout.");
         }
 
         internal bool ScoutReportWaypoint(long id)
@@ -184,7 +184,7 @@ namespace Conquest
                 if(a==null){say("Scout order unavailable: check HQ supply, its build queue, and 75,000 credits above the reserve.");return;}
                                 CommitRecon(copy);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
-                say("Scout Mk II #"+a.Id+(a.Ready==copy.Turn?" registered. Surveying clear ground near your pad. ":" ordered; survey starts after production. ")+
+                say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" registered. Surveying clear ground near your pad. ":" ordered; survey starts after production. ")+
                     "A boarding GPS appears when the ship spawns.");
                 return;
             }
