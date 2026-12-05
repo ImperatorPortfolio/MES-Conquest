@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using VRage.Game.ModAPI;
 using Sandbox.ModAPI;
@@ -638,7 +639,8 @@ namespace Conquest
             { Say("GPS service unavailable."); return false; }
 
             long playerId = player.IdentityId;
-            var existing = collection.GetGpsList(playerId);
+            var existing = new List<IMyGps>();
+            collection.GetGpsList(playerId, existing);
             IMyGps proposed = collection.Create(name, description, point, true, false);
             IMyGps marker = null;
             // Do not overwrite another entry if the native name/position hash collides.

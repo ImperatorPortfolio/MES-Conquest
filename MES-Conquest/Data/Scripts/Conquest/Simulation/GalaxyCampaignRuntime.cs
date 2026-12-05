@@ -27,7 +27,7 @@ namespace Conquest
         private readonly HashSet<long> deferredWorlds=new HashSet<long>();
         private readonly HashSet<string> attemptedCharters=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private GalaxyCampaignSave draft;
-        private int frame,elapsedClockTicks,discovery,preservedCount;
+        private int frame,elapsedClockTicks,discovery,preservedCount,nextFixedSiteGpsAttempt;
         private bool regionalQueued;
         private bool failed,openRequested,locateRequested;
         private GalaxyCampaignScreen screen;
@@ -352,8 +352,17 @@ namespace Conquest
                         var view=session.IsCameraUserControlledSpectator&&session.Camera!=null?session.Camera.Position:player;
                         if(!streamingFailed)try{streamer.Tick(State,view,player);}
                         catch(Exception e){streamingFailed=true;log("GALAXY SITE STREAM FAILED "+e);say("Conquest site streaming stopped; see game log.");}
-                        if(!physicalAssetsFailed)try{physicalAssets.Tick(State,view,player,elapsedClockTicks/(double)AutoPeriod);if(frame%300==0)SyncFixedSiteGps();}
+                        if(!physicalAssetsFailed)try{physicalAssets.Tick(State,view,player,elapsedClockTicks/(double)AutoPeriod);}
                         catch(Exception e){physicalAssetsFailed=true;log("GALAXY ASSET STREAM FAILED "+e);say("Conquest field asset streaming stopped; see game log.");}
+                        if(!physicalAssetsFailed&&frame%300==0&&frame>=nextFixedSiteGpsAttempt)
+                        {
+                            try{SyncFixedSiteGps();}
+                            catch(Exception e)
+                            {
+                                nextFixedSiteGpsAttempt=frame+1800;
+                                log("GALAXY GPS REFRESH DEFERRED "+e);
+                            }
+                        }
                         if(!npcCarrierFailed)try
                         {
                             physicalAssets.TickNpcLaunchStages(State,view,player);
@@ -756,7 +765,12 @@ namespace Conquest
             var session=MyAPIGateway.Session;
             if(session==null||session.Player==null||session.GPS==null)return;
             string prefix="Conquest operation "+State.Seed+"/";
-            foreach(var gps in session.GPS.GetGpsList(session.Player.IdentityId))
+            long identity=session.Player.IdentityId;
+            // Native GetGpsList may reuse its result list on nested queries.
+            // Refresh and removal below must never mutate our enumeration.
+            var snapshot=new List<IMyGps>();
+            session.GPS.GetGpsList(identity,snapshot);
+            foreach(var gps in snapshot)
             {
                 long id;
                 if(gps.Description==null||!gps.Description.StartsWith(prefix,StringComparison.Ordinal)||
@@ -765,12 +779,12 @@ namespace Conquest
                 if(op==null)
                 {
                     // This marker was generated for this campaign, not entered by the player.
-                    session.GPS.RemoveGps(session.Player.IdentityId,gps.Hash);
+                    session.GPS.RemoveGps(identity,gps.Hash);
                     continue;
                 }
                 if(GalaxyExpeditions.HoldsCargo(State,id))
                 {
-                    if(op.Owner==ReconOwner())session.GPS.RemoveGps(session.Player.IdentityId,gps.Hash);
+                    if(op.Owner==ReconOwner())session.GPS.RemoveGps(identity,gps.Hash);
                     continue;
                 }
                 Vector3D confirmed;
@@ -791,7 +805,7 @@ namespace Conquest
                 {
                     // Only remove outdated generated facility markers, never personal GPS.
                     if(gps.ShowOnHud&&GalaxyPhysicalAssets.Eligible(State,op))fixedSiteGps.Add(id);
-                    session.GPS.RemoveGps(session.Player.IdentityId,gps.Hash);
+                    session.GPS.RemoveGps(identity,gps.Hash);
                 }
             }
             fixedSiteGps.RemoveWhere(id=>!State.Operations.Exists(x=>x.Id==id&&GalaxyOperations.Facility(x)&&GalaxyPhysicalAssets.Eligible(State,x)));
