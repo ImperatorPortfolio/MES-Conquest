@@ -12,7 +12,7 @@ namespace Conquest
     {
         private sealed class Sample
         {
-            public int Near,LastTick,Ticks,Mode,DockLeg,DockProgressTick;
+            public int Near,LastTick,Ticks,Mode,DockLeg,DockProgressTick,DockSettleTick,DockRetries;
             public double DockTargetHeight,DockStartsHeight,DockBest;
             public Vector3D DockWaypoint;
             public long Grid;
@@ -73,7 +73,7 @@ namespace Conquest
             if(sample.LastTick==ticks)return null;
             sample.LastTick=ticks;
             int phase=GalaxyScout.Phase(op);
-            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;sample.DockLeg=0;}
+            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;sample.DockLeg=0;sample.DockSettleTick=0;sample.DockRetries=0;}
             sample.Ticks++;
             blocks.Clear();grid.GetBlocks(blocks);
             Sandbox.ModAPI.IMyCameraBlock camera=null;
@@ -296,16 +296,29 @@ namespace Conquest
             if(leg==3&&!aligned)return HoldDock(remote,"Docking held: scout connector is not facing the pad");
             if(leg==3&&height<.35)return HoldDock(remote,"Docking held: clear or inspect the two connectors");
             if(sample.DockLeg<0)return HoldDock(remote,"Docking held: native waypoint did not converge");
+            // Brake between native legs so climb velocity does not carry into
+            // the lateral waypoint, and lateral velocity does not carry into descent.
+            if(sample.DockLeg!=leg)
+            {
+                if(sample.DockSettleTick==0)sample.DockSettleTick=ticks;
+                if(remote.GetShipSpeed()>1.5)
+                {
+                    sample.DockLeg=ticks-sample.DockSettleTick>=8?-1:0;
+                    return HoldDock(remote,sample.DockLeg<0?"Docking held: unable to settle":
+                        "Settling before Scout Pad approach");
+                }
+            }
+            sample.DockSettleTick=0;
             if(sample.DockLeg!=leg)
             {
                 var p=remote.GetPosition();
                 sample.DockTargetHeight=leg==1?20:leg==2?Math.Max(20,height):.65;
                 sample.DockWaypoint=p+(leg==1?Vector3D.Zero:-side)+normal*(sample.DockTargetHeight-height);
                 sample.DockLeg=leg;sample.DockProgressTick=ticks;sample.DockStartsHeight=height;
-                sample.DockBest=Vector3D.DistanceSquared(p,sample.DockWaypoint);
+                sample.DockBest=leg==2?lateral:Vector3D.DistanceSquared(p,sample.DockWaypoint);
                 remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
                 remote.SetCollisionAvoidance(leg==2);
-                remote.SpeedLimit=leg==3?1:5;
+                remote.SpeedLimit=leg==3?1:leg==2?3:5;
                 remote.Direction=leg==1?Base6Directions.Direction.Up:leg==3?Base6Directions.Direction.Down:
                     Base6Directions.Direction.Forward;
                 remote.FlightMode=FlightMode.OneWay;
@@ -315,7 +328,7 @@ namespace Conquest
             }
             else
             {
-                double remaining=Vector3D.DistanceSquared(remote.GetPosition(),sample.DockWaypoint);
+                double remaining=leg==2?lateral:Vector3D.DistanceSquared(remote.GetPosition(),sample.DockWaypoint);
                 if(remaining+.25<sample.DockBest)
                 {sample.DockBest=remaining;sample.DockProgressTick=ticks;}
                 bool wrongHeight=leg==1?height>sample.DockTargetHeight+8:
@@ -323,8 +336,20 @@ namespace Conquest
                     height>sample.DockStartsHeight+5;
                 if(wrongHeight||ticks-sample.DockProgressTick>=20)
                 {
+                    // Collision avoidance can briefly climb during the lateral
+                    // leg. Allow one level retry from the settled clearance.
+                    if(leg==2&&wrongHeight&&height>sample.DockTargetHeight&&
+                        height<=sample.DockTargetHeight+20&&sample.DockRetries==0)
+                    {
+                        sample.DockRetries++;
+                        sample.DockLeg=0;
+                        runtime.RecordScoutDock(op.Id,"retrying native approach from "+GalaxyPlayerHq.PowerText(height)+" m above pad");
+                        return HoldDock(remote,"Settling for one Scout Pad approach retry");
+                    }
                     sample.DockLeg=-1;
-                    runtime.RecordScoutDock(op.Id,"native approach held at "+GalaxyPlayerHq.PowerText(height)+" m above pad");
+                    runtime.RecordScoutDock(op.Id,"native leg "+leg+" held at "+GalaxyPlayerHq.PowerText(height)+
+                        " m above pad, "+GalaxyPlayerHq.PowerText(Math.Sqrt(lateral))+" m lateral: "+
+                        (wrongHeight?"altitude deviation":"no progress"));
                     return HoldDock(remote,"Docking held: native waypoint did not converge");
                 }
             }
