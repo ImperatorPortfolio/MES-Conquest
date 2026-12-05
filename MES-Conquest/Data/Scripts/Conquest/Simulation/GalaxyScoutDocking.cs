@@ -141,9 +141,13 @@ namespace Conquest
                 // run with the connector as its first target can finish short.
                 var gate=mate;gate.Translation=pad.GetPosition()+up*approachHeight;
                 var lower=mate;lower.Translation=pad.GetPosition()+up*Math.Max(LowerGateHeight,mateGap+4);
+                // Aim the ship connector at the pad block center, not the estimated
+                // mating gap. Transform that pose to the Recorder's own reference.
+                // The exact connector pair still has to become connectable to lock.
+                var capture=mate;capture.Translation=pad.GetPosition();
                 QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*gate,"CQ Pad / Precision alignment"),
                     new Waypoint(recorderFromDock*lower,"CQ Pad / Lower approach"),
-                    new Waypoint(recorderFromDock*mate,"CQ Pad / Precision dock"));
+                    new Waypoint(recorderFromDock*capture,"CQ Pad / Connector center"));
                 stage=2;log("AI Recorder staged precision descent to Scout Pad "+pad.EntityId);
                 return "AI Flight descending to Scout Pad";
             }
@@ -172,6 +176,7 @@ namespace Conquest
 
             string missed=null;
             if(side>5||height<.1||!aligned)missed="scout left the precision docking lane";
+            else if(height<mateGap-.35)missed="scout passed the expected capture height without connector lock";
             else if(quietSince!=0&&ticks-quietSince>=2)missed="AI Flight ended its waypoint without connector lock";
             else if(ticks-progressAt>13||ticks>deadline)missed="AI Flight stopped closing on the pad";
             if(missed!=null)
