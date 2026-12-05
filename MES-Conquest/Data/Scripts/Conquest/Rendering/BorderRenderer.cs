@@ -15,7 +15,8 @@ namespace Conquest
         public const double Range = 3000;
         private const double SegmentLength = 50;
         private const int QuadBudget = 1800;
-        private const double SignRange = 2200;
+        private const double SignRange = 200;
+        private readonly List<VRage.Game.ModAPI.IHitInfo> sightHits = new List<VRage.Game.ModAPI.IHitInfo>();
         private const double Tau = Math.PI * 2;
         private static readonly MyStringId Material = MyStringId.GetOrCompute("Square");
         private readonly EarthPlanet planet;
@@ -181,6 +182,40 @@ namespace Conquest
                 DrawnQuads++;
         }
 
+        // Two-sided ray/triangle intersection: the border can be inspected from either territory.
+        // Tighten the distance in place so overlapping segments always select the first wall.
+        private static bool HitTriangle(Vector3D origin, Vector3D direction, Vector3D a, Vector3D b, Vector3D c, ref double nearest)
+        {
+            Vector3D ab = b - a, ac = c - a;
+            Vector3D p = Vector3D.Cross(direction, ac);
+            double determinant = Vector3D.Dot(ab, p);
+            if (Math.Abs(determinant) < 1e-8) return false;
+            double inverse = 1 / determinant;
+            Vector3D fromA = origin - a;
+            double u = Vector3D.Dot(fromA, p) * inverse;
+            if (u < 0 || u > 1) return false;
+            Vector3D q = Vector3D.Cross(fromA, ab);
+            double v = Vector3D.Dot(direction, q) * inverse;
+            if (v < 0 || u + v > 1) return false;
+            double distance = Vector3D.Dot(ac, q) * inverse;
+            if (distance <= .01 || distance > nearest) return false;
+            nearest = distance;
+            return true;
+        }
+
+        private bool TerrainBlocksSign(Vector3D from, Vector3D to)
+        {
+            // In third person our own character or cockpit can be in front of the camera.
+            // Only solid voxels should hide the border here.
+            var physics = MyAPIGateway.Physics;
+            if (physics == null) return true;
+            sightHits.Clear();
+            physics.CastRay(from, to, sightHits);
+            foreach (var hit in sightHits)
+                if (hit != null && hit.HitEntity is IMyVoxelBase) return true;
+            return false;
+        }
+
         public void Draw(IMyCamera view, int current, bool showSign)
         {
             DrawnQuads = 0; SignDrawn = false;
@@ -189,8 +224,8 @@ namespace Conquest
             Vector3D fromCentre = camera - planet.Centre;
             int signTarget=0;bool signFound=false;
             labels.Clear();
-            double signScore = double.MaxValue, signDistance = 0;
-            Vector2 signPosition = Vector2.Zero;
+            double signDistance = SignRange;
+            Vector3D aim = view.WorldMatrix.Forward;
             // Keep the existing hard geometry budget. Spend it on the nearest pieces first.
             drawOrder.Clear();
             foreach (var piece in cache.Values) drawOrder.Add(piece);
@@ -211,6 +246,7 @@ namespace Conquest
                     if (distance > Range) continue;
                     float fade = (float)Math.Min(1, (Range - distance) / 350);
                     if (fade <= 0) continue;
+                    int before = DrawnQuads;
                     if (DrawnQuads <= QuadBudget - 5)
                     {
                         // Five non-overlapping bands: ground stripe, lower curtain,
@@ -221,32 +257,24 @@ namespace Conquest
                         DrawBand(q, .19, .98, camera, c, .42f * fade);
                         DrawBand(q, .98, 1, camera, edge, .95f * fade);
                     }
-                    if (!showSign || distance > SignRange) continue;
-                    // Project a real world anchor on the lower part of the border,
-                    // not a fixed message at the centre of the screen.
-                    Vector3D anchor = (Vector3D.Lerp(q.Point0, q.Point3, .15) +
-                        Vector3D.Lerp(q.Point1, q.Point2, .15)) * .5;
-                    if (Vector3D.Dot(anchor - camera, view.WorldMatrix.Forward) <= 0) continue;
-                    Vector3D screen = view.WorldToScreen(ref anchor);
-                    if (!(screen.X > 0 && screen.X < 1 && screen.Y > 0 && screen.Y < 1)) continue;
-                    Vector2 pixel = view.ViewportOffset + new Vector2((float)screen.X * view.ViewportSize.X,
-                        (float)(1 - screen.Y) * view.ViewportSize.Y);
-                    Vector2 pos = MyScreenSpace.PixelsToNormalized(pixel);
-                    if (!(pos.X >= .19f && pos.X <= .81f && pos.Y >= .10f && pos.Y <= .78f)) continue;
-                    double dx = pos.X - .5, dy = pos.Y - .5;
-                    double score = dx * dx + dy * dy + distance / 30000;
-                    if (score >= signScore) continue;
-                    signFound=true;signScore = score; signPosition = pos; signTarget = target;
-                    signDistance = Vector3D.Distance(camera, anchor);
+                    if (!showSign || before == DrawnQuads) continue;
+                    // Use the rendered curtain, not its projected label, as the aim target.
+                    // Exclude the portion intentionally buried under the ground.
+                    Vector3D base0 = Vector3D.Lerp(q.Point0, q.Point3, 3 / (Height + 3));
+                    Vector3D base1 = Vector3D.Lerp(q.Point1, q.Point2, 3 / (Height + 3));
+                    bool first = HitTriangle(camera, aim, base0, base1, q.Point2, ref signDistance);
+                    bool second = HitTriangle(camera, aim, base0, q.Point2, q.Point3, ref signDistance);
+                    if (first || second) { signFound = true; signTarget = target; }
                 }
             }
-            if (signFound)
+            if (signFound && !TerrainBlocksSign(camera, camera + aim * signDistance))
             {
                 var sign=Label(signTarget);
                 Color color=sign.Colour;
                 string owner=sign.Name,status=sign.Status;
                 const float width = .36f, height = .092f;
-                Vector2 top = signPosition - new Vector2(width * .5f, height);
+                Vector2 signPosition = MyScreenSpace.PixelsToNormalized(view.ViewportOffset + new Vector2(view.ViewportSize.X * .5f, view.ViewportSize.Y * .5f));
+                Vector2 top = signPosition - new Vector2(width * .5f, height + .025f);
                 var align = MyGuiDrawAlignEnum.HORISONTAL_LEFT_AND_VERTICAL_TOP;
                 var layer = MyScreenSpaceLayer.AboveHud;
                 MyScreenSpaceSprite.Draw(Material, top, new Vector2(width, height), new Color(10, 20, 28, 230), align, 0, layer);
