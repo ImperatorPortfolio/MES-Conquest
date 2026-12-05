@@ -49,6 +49,8 @@ namespace Conquest
         private int ticks;
         private readonly GalaxyFieldFlight flight=new GalaxyFieldFlight();
         private readonly GalaxyScoutField scoutField;
+        private readonly GalaxyScoutAvionics scoutAvionics=new GalaxyScoutAvionics();
+        private bool scoutAvionicsError;
         private readonly Dictionary<long,string> notices=new Dictionary<long,string>();
         private readonly Dictionary<long,int> localFoundationAttempts=new Dictionary<long,int>();
         private readonly Dictionary<long,int> apronReportTick=new Dictionary<long,int>();
@@ -396,6 +398,9 @@ namespace Conquest
         {
             if(MyAPIGateway.Multiplayer!=null&&!MyAPIGateway.Multiplayer.IsServer)return;
             Ensure(s);ticks++;
+            if(ticks%2==0&&!scoutAvionicsError)
+                try{scoutAvionics.RefreshManual(player);}
+                catch(Exception e){scoutAvionicsError=true;log("GALAXY SCOUT manual displays unavailable: "+e.Message);}
             operations.Clear();foreach(var op in s.Operations)operations[op.Id]=op;
             int infantryBudget=2;
             for(int i=archive.Assets.Count-1;i>=0;i--)
@@ -464,6 +469,12 @@ namespace Conquest
                         GalaxyAirPatrol.AirWing(op)&&!EscortHasLift(grid)?"Aircraft held: insufficient verified lift":
                         flight.Follow(op,grid,runtime.Surface(op.World),ticks,EscortContact(s,op));if(detail!=null)notices[op.Id]=detail;}
                     catch(Exception e){notices[op.Id]="Flight route unavailable";log("GALAXY ASSET "+op.Id+" route failed: "+e.Message);}
+                    if(op.Kind==GalaxyOperations.Scout&&!scoutAvionicsError&&Vector3D.DistanceSquared(player,r.Position)<250*250)
+                    {
+                        string status;notices.TryGetValue(op.Id,out status);
+                        try{scoutAvionics.Refresh(grid,op.Id,status);}
+                        catch(Exception e){scoutAvionicsError=true;log("GALAXY SCOUT displays unavailable: "+e.Message);}
+                    }
                 }
                 if(CanStreamOut(Vector3D.DistanceSquared(view,r.Position),Vector3D.DistanceSquared(player,r.Position),SafeOwner(grid,r.Faction,op.Kind==GalaxyOperations.Scout||commissionedPatrol||commissionedEscort))
                     &&(!commissionedPatrol&&!commissionedEscort||!HumanNearPatrol(r,grid))&&!CrewNear(r,player)&&Pack(r,grid,op))return;

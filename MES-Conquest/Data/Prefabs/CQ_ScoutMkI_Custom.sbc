@@ -51,6 +51,7 @@
               <OtherPivot xsi:nil="true" />
               <LockMode>Unlocked</LockMode>
               <IsParkingEnabled>true</IsParkingEnabled>
+              <CustomName>CQ Scout | Emergency skid 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Cockpit">
               <SubtypeName>DBSmallBlockFighterCockpit</SubtypeName>
@@ -287,7 +288,7 @@
                         <MySerializedTextPanelData>
                           <ChangeInterval>0</ChangeInterval>
                           <Font Type="MyObjectBuilder_FontDefinition" Subtype="Debug" />
-                          <FontSize>1</FontSize>
+                          <FontSize>.82</FontSize>
                           <ShowText>NONE</ShowText>
                           <FontColor>
                             <PackedValue>4294967295</PackedValue>
@@ -310,8 +311,8 @@
                             <A>255</A>
                           </BackgroundColor>
                           <CurrentShownTexture>0</CurrentShownTexture>
-                          <SelectedScript />
-                          <TextPadding>2</TextPadding>
+                          <SelectedScript></SelectedScript>
+                          <TextPadding>4</TextPadding>
                           <ScriptBackgroundColor>
                             <PackedValue>4288108544</PackedValue>
                             <X>0</X>
@@ -336,11 +337,16 @@
                             <Length>0</Length>
                           </Sprites>
                           <UpdateStartOfFirstTexture>10062136</UpdateStartOfFirstTexture>
+                          <ContentType>TEXT_AND_IMAGE</ContentType>
+                          <Text>CONQUEST
+SCOUT MK I
+MISSION
+STANDBY</Text>
                         </MySerializedTextPanelData>
                         <MySerializedTextPanelData>
                           <ChangeInterval>0</ChangeInterval>
                           <Font Type="MyObjectBuilder_FontDefinition" Subtype="Debug" />
-                          <FontSize>1</FontSize>
+                          <FontSize>.58</FontSize>
                           <ShowText>NONE</ShowText>
                           <FontColor>
                             <PackedValue>4294967295</PackedValue>
@@ -363,8 +369,8 @@
                             <A>255</A>
                           </BackgroundColor>
                           <CurrentShownTexture>0</CurrentShownTexture>
-                          <SelectedScript />
-                          <TextPadding>2</TextPadding>
+                          <SelectedScript></SelectedScript>
+                          <TextPadding>4</TextPadding>
                           <ScriptBackgroundColor>
                             <PackedValue>4288108544</PackedValue>
                             <X>0</X>
@@ -389,6 +395,13 @@
                             <Length>0</Length>
                           </Sprites>
                           <UpdateStartOfFirstTexture>10062136</UpdateStartOfFirstTexture>
+                          <ContentType>TEXT_AND_IMAGE</ContentType>
+                          <Text>SERVICE
+1-4 CAM
+5 CHECK-IN
+6 BEACON
+7 DOCK
+8 LIGHT</Text>
                         </MySerializedTextPanelData>
                       </TextPanelsContents>
                     </Component>
@@ -482,6 +495,22 @@
                     <Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock">
                       <Action>OnOff</Action>
                       <BlockEntityId>108932742807135109</BlockEntityId>
+                    </Data>
+                  </Slot>
+                  <Slot>
+                    <Index>6</Index>
+                    <Item />
+                    <Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock">
+                      <Action>Lock</Action>
+                      <BlockEntityId>133356898119009046</BlockEntityId>
+                    </Data>
+                  </Slot>
+                  <Slot>
+                    <Index>7</Index>
+                    <Item />
+                    <Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock">
+                      <Action>OnOff</Action>
+                      <BlockEntityId>109183648350251875</BlockEntityId>
                     </Data>
                   </Slot>
                 </Slots>
@@ -713,7 +742,7 @@
               <ShowInToolbarConfig>true</ShowInToolbarConfig>
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
-              <Enabled>true</Enabled>
+              <Enabled>false</Enabled>
               <Radius>10</Radius>
               <ReflectorRadius>60</ReflectorRadius>
               <Falloff>1.5</Falloff>
@@ -723,6 +752,7 @@
               <BlinkOffset>0</BlinkOffset>
               <Offset>0.5</Offset>
               <RotationSpeed>0.08</RotationSpeed>
+              <CustomName>CQ Scout | Work light</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>HalfSlopeArmorBlock</SubtypeName>
@@ -916,6 +946,7 @@
               <SemiautoEnabled>false</SemiautoEnabled>
               <OnlyDischargeEnabled>false</OnlyDischargeEnabled>
               <ChargeMode>0</ChargeMode>
+              <CustomName>CQ Scout | Battery 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_BatteryBlock">
               <SubtypeName>SmallBlockBatteryBlockWarfare2</SubtypeName>
@@ -935,6 +966,7 @@
               <SemiautoEnabled>false</SemiautoEnabled>
               <OnlyDischargeEnabled>false</OnlyDischargeEnabled>
               <ChargeMode>0</ChargeMode>
+              <CustomName>CQ Scout | Battery 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Beacon">
               <SubtypeName>SmallBlockBeacon</SubtypeName>
@@ -1096,8 +1128,9 @@
               <ShowInToolbarConfig>true</ShowInToolbarConfig>
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
-              <Enabled>true</Enabled>
+              <Enabled>false</Enabled>
               <SelectedMission>1</SelectedMission>
+              <CustomName>CQ Scout | Task standby 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorCorner2Tip</SubtypeName>
@@ -1181,8 +1214,9 @@
               <ShowInToolbarConfig>true</ShowInToolbarConfig>
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
-              <Enabled>true</Enabled>
+              <Enabled>false</Enabled>
               <SelectedMission>1</SelectedMission>
+              <CustomName>CQ Scout | Task standby 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallGridBeamBlockSlope2x1Tip</SubtypeName>
@@ -1268,6 +1302,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>19</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Down 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_PathRecorderBlock">
               <SubtypeName>SmallPathRecorderBlock</SubtypeName>
@@ -1401,6 +1436,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>20</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Down 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorCorner2Tip</SubtypeName>
@@ -1456,6 +1492,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Aft 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockSmallFlatAtmosphericThrust</SubtypeName>
@@ -1487,6 +1524,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>15</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Right 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>HalfSlopeArmorBlock</SubtypeName>
@@ -1524,6 +1562,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>16</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Left 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>HalfSlopeArmorBlock</SubtypeName>
@@ -1561,6 +1600,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Up 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorHalfSlopeInverted</SubtypeName>
@@ -1597,6 +1637,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Aft 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorSlope2Base</SubtypeName>
@@ -1794,6 +1835,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Up 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallGridBeamBlockSlope2x1Tip</SubtypeName>
@@ -1850,6 +1892,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>4</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Forward 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorHalfSlopeInverted</SubtypeName>
@@ -1934,6 +1977,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>3</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Forward 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorHalfSlopeInverted</SubtypeName>
@@ -1971,6 +2015,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>3</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Down 3</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>HalfSlopeArmorBlock</SubtypeName>
@@ -2008,6 +2053,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>4</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Down 4</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>HalfSlopeArmorBlock</SubtypeName>
@@ -2057,16 +2103,291 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>3</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Forward 3</CustomName>
             </MyObjectBuilder_CubeBlock>
-            <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
-              <SubtypeName>SmallBlockArmorBlock</SubtypeName>
+            <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_MyProgrammableBlock">
+              <SubtypeName>SmallProgrammableBlockReskin</SubtypeName>
+              <EntityId></EntityId>
               <Min x="2" y="7" z="8" />
-              <ColorMaskHSV x="0" y="0.15" z="0.25" />
+              <BlockOrientation Forward="Up" Up="Backward" />
+              <ColorMaskHSV x="0" y="-0.8" z="-0.45" />
+              <ShareMode>Faction</ShareMode>
+              <ComponentContainer>
+                <Components>
+                  <ComponentData>
+                    <TypeId>MyMultiTextPanelComponent</TypeId>
+                    <Component xsi:type="MyObjectBuilder_MultiTextPanelComponent">
+                      <TextPanelsContents>
+                        <MySerializedTextPanelData>
+                          <ChangeInterval>0</ChangeInterval>
+                          <Font Type="MyObjectBuilder_FontDefinition" Subtype="Debug" />
+                          <FontSize>.65</FontSize>
+                          <ShowText>NONE</ShowText>
+                          <FontColor>
+                            <PackedValue>4294967295</PackedValue>
+                            <X>255</X>
+                            <Y>255</Y>
+                            <Z>255</Z>
+                            <R>255</R>
+                            <G>255</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </FontColor>
+                          <BackgroundColor>
+                            <PackedValue>4278190080</PackedValue>
+                            <X>0</X>
+                            <Y>0</Y>
+                            <Z>0</Z>
+                            <R>0</R>
+                            <G>0</G>
+                            <B>0</B>
+                            <A>255</A>
+                          </BackgroundColor>
+                          <CurrentShownTexture>0</CurrentShownTexture>
+                          <SelectedScript></SelectedScript>
+                          <TextPadding>4</TextPadding>
+                          <ScriptBackgroundColor>
+                            <PackedValue>4288108544</PackedValue>
+                            <X>0</X>
+                            <Y>88</Y>
+                            <Z>151</Z>
+                            <R>0</R>
+                            <G>88</G>
+                            <B>151</B>
+                            <A>255</A>
+                          </ScriptBackgroundColor>
+                          <ScriptForegroundColor>
+                            <PackedValue>4294962611</PackedValue>
+                            <X>179</X>
+                            <Y>237</Y>
+                            <Z>255</Z>
+                            <R>179</R>
+                            <G>237</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </ScriptForegroundColor>
+                          <Sprites>
+                            <Length>0</Length>
+                          </Sprites>
+                          <UpdateStartOfFirstTexture>39796408</UpdateStartOfFirstTexture>
+                          <ContentType>TEXT_AND_IMAGE</ContentType>
+                          <Text>CQ / ADVANCED
+Mission Monitor
+STANDBY</Text>
+                        </MySerializedTextPanelData>
+                        <MySerializedTextPanelData>
+                          <ChangeInterval>0</ChangeInterval>
+                          <Font Type="MyObjectBuilder_FontDefinition" Subtype="Debug" />
+                          <FontSize>.65</FontSize>
+                          <ShowText>NONE</ShowText>
+                          <FontColor>
+                            <PackedValue>4294967295</PackedValue>
+                            <X>255</X>
+                            <Y>255</Y>
+                            <Z>255</Z>
+                            <R>255</R>
+                            <G>255</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </FontColor>
+                          <BackgroundColor>
+                            <PackedValue>4278190080</PackedValue>
+                            <X>0</X>
+                            <Y>0</Y>
+                            <Z>0</Z>
+                            <R>0</R>
+                            <G>0</G>
+                            <B>0</B>
+                            <A>255</A>
+                          </BackgroundColor>
+                          <CurrentShownTexture>0</CurrentShownTexture>
+                          <SelectedScript></SelectedScript>
+                          <TextPadding>4</TextPadding>
+                          <ScriptBackgroundColor>
+                            <PackedValue>4288108544</PackedValue>
+                            <X>0</X>
+                            <Y>88</Y>
+                            <Z>151</Z>
+                            <R>0</R>
+                            <G>88</G>
+                            <B>151</B>
+                            <A>255</A>
+                          </ScriptBackgroundColor>
+                          <ScriptForegroundColor>
+                            <PackedValue>4294962611</PackedValue>
+                            <X>179</X>
+                            <Y>237</Y>
+                            <Z>255</Z>
+                            <R>179</R>
+                            <G>237</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </ScriptForegroundColor>
+                          <Sprites>
+                            <Length>0</Length>
+                          </Sprites>
+                          <UpdateStartOfFirstTexture>39796408</UpdateStartOfFirstTexture>
+                          <ContentType>TEXT_AND_IMAGE</ContentType>
+                          <Text>CQ / ADVANCED
+Mission Monitor
+STANDBY</Text>
+                        </MySerializedTextPanelData>
+                      </TextPanelsContents>
+                    </Component>
+                  </ComponentData>
+                </Components>
+              </ComponentContainer>
+              <ShowOnHUD>false</ShowOnHUD>
+              <ShowInTerminal>true</ShowInTerminal>
+              <ShowInToolbarConfig>true</ShowInToolbarConfig>
+              <ShowInInventory>true</ShowInInventory>
+              <NumberInGrid>1</NumberInGrid>
+              <Enabled>true</Enabled>
+              <Storage />
+              <CustomName>CQ Scout | Mission Monitor</CustomName>
+              <CustomData>CQ SCOUT ADVANCED: Mission Monitor. Conquest provides the display; programmable scripts are optional.</CustomData>
             </MyObjectBuilder_CubeBlock>
-            <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
-              <SubtypeName>SmallBlockArmorBlock</SubtypeName>
+            <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_MyProgrammableBlock">
+              <SubtypeName>SmallProgrammableBlockReskin</SubtypeName>
+              <EntityId></EntityId>
               <Min x="-2" y="7" z="8" />
-              <ColorMaskHSV x="0" y="0.15" z="0.25" />
+              <BlockOrientation Forward="Up" Up="Backward" />
+              <ColorMaskHSV x="0" y="-0.8" z="-0.45" />
+              <ShareMode>Faction</ShareMode>
+              <ComponentContainer>
+                <Components>
+                  <ComponentData>
+                    <TypeId>MyMultiTextPanelComponent</TypeId>
+                    <Component xsi:type="MyObjectBuilder_MultiTextPanelComponent">
+                      <TextPanelsContents>
+                        <MySerializedTextPanelData>
+                          <ChangeInterval>0</ChangeInterval>
+                          <Font Type="MyObjectBuilder_FontDefinition" Subtype="Debug" />
+                          <FontSize>.65</FontSize>
+                          <ShowText>NONE</ShowText>
+                          <FontColor>
+                            <PackedValue>4294967295</PackedValue>
+                            <X>255</X>
+                            <Y>255</Y>
+                            <Z>255</Z>
+                            <R>255</R>
+                            <G>255</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </FontColor>
+                          <BackgroundColor>
+                            <PackedValue>4278190080</PackedValue>
+                            <X>0</X>
+                            <Y>0</Y>
+                            <Z>0</Z>
+                            <R>0</R>
+                            <G>0</G>
+                            <B>0</B>
+                            <A>255</A>
+                          </BackgroundColor>
+                          <CurrentShownTexture>0</CurrentShownTexture>
+                          <SelectedScript></SelectedScript>
+                          <TextPadding>4</TextPadding>
+                          <ScriptBackgroundColor>
+                            <PackedValue>4288108544</PackedValue>
+                            <X>0</X>
+                            <Y>88</Y>
+                            <Z>151</Z>
+                            <R>0</R>
+                            <G>88</G>
+                            <B>151</B>
+                            <A>255</A>
+                          </ScriptBackgroundColor>
+                          <ScriptForegroundColor>
+                            <PackedValue>4294962611</PackedValue>
+                            <X>179</X>
+                            <Y>237</Y>
+                            <Z>255</Z>
+                            <R>179</R>
+                            <G>237</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </ScriptForegroundColor>
+                          <Sprites>
+                            <Length>0</Length>
+                          </Sprites>
+                          <UpdateStartOfFirstTexture>39799272</UpdateStartOfFirstTexture>
+                          <ContentType>TEXT_AND_IMAGE</ContentType>
+                          <Text>CQ / ADVANCED
+Service and Recovery
+STANDBY</Text>
+                        </MySerializedTextPanelData>
+                        <MySerializedTextPanelData>
+                          <ChangeInterval>0</ChangeInterval>
+                          <Font Type="MyObjectBuilder_FontDefinition" Subtype="Debug" />
+                          <FontSize>.65</FontSize>
+                          <ShowText>NONE</ShowText>
+                          <FontColor>
+                            <PackedValue>4294967295</PackedValue>
+                            <X>255</X>
+                            <Y>255</Y>
+                            <Z>255</Z>
+                            <R>255</R>
+                            <G>255</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </FontColor>
+                          <BackgroundColor>
+                            <PackedValue>4278190080</PackedValue>
+                            <X>0</X>
+                            <Y>0</Y>
+                            <Z>0</Z>
+                            <R>0</R>
+                            <G>0</G>
+                            <B>0</B>
+                            <A>255</A>
+                          </BackgroundColor>
+                          <CurrentShownTexture>0</CurrentShownTexture>
+                          <SelectedScript></SelectedScript>
+                          <TextPadding>4</TextPadding>
+                          <ScriptBackgroundColor>
+                            <PackedValue>4288108544</PackedValue>
+                            <X>0</X>
+                            <Y>88</Y>
+                            <Z>151</Z>
+                            <R>0</R>
+                            <G>88</G>
+                            <B>151</B>
+                            <A>255</A>
+                          </ScriptBackgroundColor>
+                          <ScriptForegroundColor>
+                            <PackedValue>4294962611</PackedValue>
+                            <X>179</X>
+                            <Y>237</Y>
+                            <Z>255</Z>
+                            <R>179</R>
+                            <G>237</G>
+                            <B>255</B>
+                            <A>255</A>
+                          </ScriptForegroundColor>
+                          <Sprites>
+                            <Length>0</Length>
+                          </Sprites>
+                          <UpdateStartOfFirstTexture>39799272</UpdateStartOfFirstTexture>
+                          <ContentType>TEXT_AND_IMAGE</ContentType>
+                          <Text>CQ / ADVANCED
+Service and Recovery
+STANDBY</Text>
+                        </MySerializedTextPanelData>
+                      </TextPanelsContents>
+                    </Component>
+                  </ComponentData>
+                </Components>
+              </ComponentContainer>
+              <ShowOnHUD>false</ShowOnHUD>
+              <ShowInTerminal>true</ShowInTerminal>
+              <ShowInToolbarConfig>true</ShowInToolbarConfig>
+              <ShowInInventory>true</ShowInInventory>
+              <NumberInGrid>2</NumberInGrid>
+              <Enabled>true</Enabled>
+              <Storage />
+              <CustomName>CQ Scout | Service and Recovery</CustomName>
+              <CustomData>CQ SCOUT ADVANCED: Service and Recovery. Conquest provides the display; programmable scripts are optional.</CustomData>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorSlope2Tip</SubtypeName>
@@ -2209,7 +2530,7 @@
               <CurrentTime>0</CurrentTime>
               <IsCountingDown>false</IsCountingDown>
               <Silent>true</Silent>
-              <CustomName>CQ Scout | Pilot check-in</CustomName>
+              <CustomName>CQ Scout | Mission check-in</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallGridBeamBlockSlope2x1Tip</SubtypeName>
@@ -2263,6 +2584,7 @@
               <SemiautoEnabled>false</SemiautoEnabled>
               <OnlyDischargeEnabled>false</OnlyDischargeEnabled>
               <ChargeMode>0</ChargeMode>
+              <CustomName>CQ Scout | Battery 3</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_BatteryBlock">
               <SubtypeName>SmallBlockSmallBatteryBlock</SubtypeName>
@@ -2283,6 +2605,7 @@
               <SemiautoEnabled>false</SemiautoEnabled>
               <OnlyDischargeEnabled>false</OnlyDischargeEnabled>
               <ChargeMode>0</ChargeMode>
+              <CustomName>CQ Scout | Battery 4</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_BatteryBlock">
               <SubtypeName>SmallBlockSmallBatteryBlock</SubtypeName>
@@ -2303,6 +2626,7 @@
               <SemiautoEnabled>false</SemiautoEnabled>
               <OnlyDischargeEnabled>false</OnlyDischargeEnabled>
               <ChargeMode>0</ChargeMode>
+              <CustomName>CQ Scout | Battery 5</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_BatteryBlock">
               <SubtypeName>SmallBlockSmallBatteryBlock</SubtypeName>
@@ -2323,6 +2647,7 @@
               <SemiautoEnabled>false</SemiautoEnabled>
               <OnlyDischargeEnabled>false</OnlyDischargeEnabled>
               <ChargeMode>0</ChargeMode>
+              <CustomName>CQ Scout | Battery 6</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Decoy">
               <SubtypeName>SmallDecoy</SubtypeName>
@@ -2336,6 +2661,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>4</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Decoy 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Decoy">
               <SubtypeName>SmallDecoy</SubtypeName>
@@ -2349,6 +2675,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>3</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Decoy 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Decoy">
               <SubtypeName>SmallDecoy</SubtypeName>
@@ -2362,6 +2689,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Decoy 3</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Decoy">
               <SubtypeName>SmallDecoy</SubtypeName>
@@ -2375,6 +2703,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Decoy 4</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_EventControllerBlock">
               <SubtypeName>EventControllerSmall</SubtypeName>
@@ -2449,7 +2778,15 @@
                       <BlockEntityId>85428822643179964</BlockEntityId>
                     </Data>
                   </Slot>
-                <Slot><Index>2</Index><Item /><Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock"><Action>Lock</Action><BlockEntityId>133356898119009046</BlockEntityId></Data></Slot></Slots>
+                  <Slot>
+                    <Index>2</Index>
+                    <Item />
+                    <Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock">
+                      <Action>Lock</Action>
+                      <BlockEntityId>133356898119009046</BlockEntityId>
+                    </Data>
+                  </Slot>
+                </Slots>
                 <SlotsGamepad />
               </Toolbar>
               <Threshold>0</Threshold>
@@ -2811,6 +3148,7 @@
                 <SlotsGamepad />
               </Toolbar>
               <PrevToolbarState xsi:nil="true" />
+              <CustomName>CQ Scout | Offensive AI / disabled 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_OffensiveCombatBlock">
               <SubtypeName>SmallOffensiveCombat</SubtypeName>
@@ -2902,6 +3240,7 @@
                 <SlotsGamepad />
               </Toolbar>
               <PrevToolbarState xsi:nil="true" />
+              <CustomName>CQ Scout | Offensive AI / disabled 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_DefensiveCombatBlock">
               <SubtypeName>SmallDefensiveCombat</SubtypeName>
@@ -2961,65 +3300,23 @@
               <LastKnownEnemyPosition xsi:nil="true" />
               <FleeMinHeightOnPlanets>-1</FleeMinHeightOnPlanets>
               <PrevToolbarState>false</PrevToolbarState>
+              <CustomName>CQ Scout | Defensive AI / disabled 1</CustomName>
             </MyObjectBuilder_CubeBlock>
-            <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_DefensiveCombatBlock">
-              <SubtypeName>SmallDefensiveCombat</SubtypeName>
+            <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Gyro">
+              <SubtypeName>SmallBlockGyro</SubtypeName>
               <EntityId>125562374880329255</EntityId>
               <Min x="2" y="7" z="9" />
-              <BlockOrientation Forward="Backward" Up="Up" />
+              <BlockOrientation Forward="Right" Up="Up" />
               <ColorMaskHSV x="0" y="0.15" z="0.25" />
               <ShareMode>Faction</ShareMode>
-              <ComponentContainer>
-                <Components>
-                  <ComponentData>
-                    <TypeId>MySearchEnemyComponent</TypeId>
-                    <Component xsi:type="MyObjectBuilder_SearchEnemyComponent">
-                      <TargetingLockOptions>2</TargetingLockOptions>
-                      <SubsystemsToDestroy />
-                      <TargetEntityId>0</TargetEntityId>
-                    </Component>
-                  </ComponentData>
-                  <ComponentData>
-                    <TypeId>MyAiBlockComponent</TypeId>
-                    <Component xsi:type="MyObjectBuilder_AiBlockComponent">
-                      <IsActivated>false</IsActivated>
-                    </Component>
-                  </ComponentData>
-                </Components>
-              </ComponentContainer>
               <ShowOnHUD>false</ShowOnHUD>
               <ShowInTerminal>true</ShowInTerminal>
               <ShowInToolbarConfig>true</ShowInToolbarConfig>
               <ShowInInventory>true</ShowInInventory>
-              <NumberInGrid>3</NumberInGrid>
-              <Enabled>false</Enabled>
-              <FleeTrigger>Never</FleeTrigger>
-              <SelectedBeaconEntityId>0</SelectedBeaconEntityId>
-              <SelectedGpsHash xsi:nil="true" />
-              <WaypointZoneSize>250</WaypointZoneSize>
-              <LockTarget>true</LockTarget>
-              <CustomFleeCoordinates>
-                <X>0</X>
-                <Y>0</Y>
-                <Z>0</Z>
-              </CustomFleeCoordinates>
-              <UseCustomFleeCoordinates>false</UseCustomFleeCoordinates>
-              <CanTargetCharacters>false</CanTargetCharacters>
-              <Toolbar>
-                <ToolbarType>ButtonPanel</ToolbarType>
-                <SelectedSlot xsi:nil="true" />
-                <Slots />
-                <SlotsGamepad />
-              </Toolbar>
-              <SelectedGpsHashNew xsi:nil="true" />
-              <FleeDistance>2500</FleeDistance>
-              <EvasiveManeuvers>true</EvasiveManeuvers>
-              <EvasiveManeuverAngle>0</EvasiveManeuverAngle>
-              <EvasiveManeuverIntervalRange>5</EvasiveManeuverIntervalRange>
-              <FleeMode>ToGpsOrBeacon</FleeMode>
-              <LastKnownEnemyPosition xsi:nil="true" />
-              <FleeMinHeightOnPlanets>-1</FleeMinHeightOnPlanets>
-              <PrevToolbarState>false</PrevToolbarState>
+              <NumberInGrid>2</NumberInGrid>
+              <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Backup gyro</CustomName>
+              <GyroPower>0.5</GyroPower>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_OxygenTank">
               <SubtypeName>SmallHydrogenTankSmall</SubtypeName>
@@ -3055,6 +3352,7 @@
               <IsStockpiling>false</IsStockpiling>
               <FilledRatio>1</FilledRatio>
               <AutoRefill>false</AutoRefill>
+              <CustomName>CQ Scout | Hydrogen reserve 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_OxygenTank">
               <SubtypeName>SmallHydrogenTankSmall</SubtypeName>
@@ -3090,6 +3388,7 @@
               <IsStockpiling>false</IsStockpiling>
               <FilledRatio>1</FilledRatio>
               <AutoRefill>false</AutoRefill>
+              <CustomName>CQ Scout | Hydrogen reserve 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_OxygenTank">
               <SubtypeName>SmallHydrogenTankSmall</SubtypeName>
@@ -3125,6 +3424,7 @@
               <IsStockpiling>false</IsStockpiling>
               <FilledRatio>1</FilledRatio>
               <AutoRefill>false</AutoRefill>
+              <CustomName>CQ Scout | Hydrogen reserve 3</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_OxygenTank">
               <SubtypeName>SmallHydrogenTankSmall</SubtypeName>
@@ -3160,6 +3460,7 @@
               <IsStockpiling>false</IsStockpiling>
               <FilledRatio>1</FilledRatio>
               <AutoRefill>false</AutoRefill>
+              <CustomName>CQ Scout | Hydrogen reserve 4</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_AirVent">
               <SubtypeName>SmallAirVentFanFull</SubtypeName>
@@ -3181,6 +3482,7 @@
                 <Slots />
                 <SlotsGamepad />
               </Toolbar>
+              <CustomName>CQ Scout | Hull ventilation 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_AirVent">
               <SubtypeName>SmallAirVentFanFull</SubtypeName>
@@ -3202,6 +3504,7 @@
                 <Slots />
                 <SlotsGamepad />
               </Toolbar>
+              <CustomName>CQ Scout | Hull ventilation 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockSmallHydrogenThrustReskin</SubtypeName>
@@ -3233,6 +3536,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>7</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | H2 thrust / Up 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockSmallHydrogenThrustReskin</SubtypeName>
@@ -3264,6 +3568,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>8</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | H2 thrust / Up 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockSmallHydrogenThrustReskin</SubtypeName>
@@ -3295,6 +3600,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>9</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | H2 thrust / Forward 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockSmallHydrogenThrustReskin</SubtypeName>
@@ -3326,6 +3632,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>10</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | H2 thrust / Forward 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockSmallHydrogenThrustReskin</SubtypeName>
@@ -3357,6 +3664,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>11</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | H2 thrust / Aft 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockSmallHydrogenThrustReskin</SubtypeName>
@@ -3388,6 +3696,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>12</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | H2 thrust / Aft 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorRoundSlope</SubtypeName>
@@ -3466,6 +3775,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>5</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Left 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Thrust">
               <SubtypeName>SmallBlockLargeFlatAtmosphericThrustDShape</SubtypeName>
@@ -3497,6 +3807,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>4</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Right 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorSlopedCornerTip</SubtypeName>
@@ -3574,6 +3885,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>3</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Atmo thrust / Aft 3</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorSlope2Tip</SubtypeName>
@@ -3593,10 +3905,10 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
               <Enabled>false</Enabled>
-              <Radius>3.6</Radius>
+              <Radius>2.5</Radius>
               <ReflectorRadius>120</ReflectorRadius>
               <Falloff>1.3</Falloff>
-              <Intensity>5</Intensity>
+              <Intensity>2.2</Intensity>
               <BlinkIntervalSeconds>0</BlinkIntervalSeconds>
               <BlinkLenght>10</BlinkLenght>
               <BlinkOffset>0</BlinkOffset>
@@ -3627,10 +3939,10 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
               <Enabled>false</Enabled>
-              <Radius>3.6</Radius>
+              <Radius>2.5</Radius>
               <ReflectorRadius>120</ReflectorRadius>
               <Falloff>1.3</Falloff>
-              <Intensity>5</Intensity>
+              <Intensity>2.2</Intensity>
               <BlinkIntervalSeconds>0</BlinkIntervalSeconds>
               <BlinkLenght>10</BlinkLenght>
               <BlinkOffset>0</BlinkOffset>
@@ -3748,6 +4060,7 @@
                 <RemainingAmmosList />
                 <LastShootTime>0</LastShootTime>
               </GunBase>
+              <CustomName>CQ Scout | Flare launcher 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorSlope2Tip</SubtypeName>
@@ -3812,6 +4125,7 @@
                 <RemainingAmmosList />
                 <LastShootTime>0</LastShootTime>
               </GunBase>
+              <CustomName>CQ Scout | Flare launcher 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_BroadcastController">
               <SubtypeName>SmallBlockBroadcastController</SubtypeName>
@@ -4157,6 +4471,7 @@
                 <RemainingAmmosList />
                 <LastShootTime>0</LastShootTime>
               </GunBase>
+              <CustomName>CQ Scout | Manual Gatling 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_SmallGatlingGun">
               <SubtypeName />
@@ -4207,6 +4522,7 @@
                 <RemainingAmmosList />
                 <LastShootTime>0</LastShootTime>
               </GunBase>
+              <CustomName>CQ Scout | Manual Gatling 2</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_PistonTop">
               <SubtypeName>SmallPistonTop</SubtypeName>
@@ -4283,6 +4599,7 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>5</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Transponder 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_Gyro">
               <SubtypeName>SmallBlockGyro</SubtypeName>
@@ -4297,6 +4614,8 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
               <Enabled>true</Enabled>
+              <CustomName>CQ Scout | Primary gyro</CustomName>
+              <GyroPower>0.5</GyroPower>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_RadioAntenna">
               <SubtypeName>SmallBlockRadioAntenna</SubtypeName>
@@ -4466,6 +4785,7 @@
               <ShowInToolbarConfig>true</ShowInToolbarConfig>
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
+              <CustomName>CQ Scout | Service access 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallArmorPanelLight</SubtypeName>
@@ -4562,8 +4882,8 @@
               <DetectAsteroids>false</DetectAsteroids>
               <DetectOwner>true</DetectOwner>
               <DetectFriendly>true</DetectFriendly>
-              <DetectNeutral>true</DetectNeutral>
-              <DetectEnemy>true</DetectEnemy>
+              <DetectNeutral>false</DetectNeutral>
+              <DetectEnemy>false</DetectEnemy>
               <CustomName>CQ Scout | Boarding proximity</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
@@ -4869,10 +5189,10 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
               <Enabled>false</Enabled>
-              <Radius>3.6</Radius>
+              <Radius>2.5</Radius>
               <ReflectorRadius>120</ReflectorRadius>
               <Falloff>1.3</Falloff>
-              <Intensity>5</Intensity>
+              <Intensity>2.2</Intensity>
               <BlinkIntervalSeconds>1</BlinkIntervalSeconds>
               <BlinkLenght>50</BlinkLenght>
               <BlinkOffset>0</BlinkOffset>
@@ -4891,10 +5211,10 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
               <Enabled>false</Enabled>
-              <Radius>3.6</Radius>
+              <Radius>2.5</Radius>
               <ReflectorRadius>120</ReflectorRadius>
               <Falloff>1.3</Falloff>
-              <Intensity>5</Intensity>
+              <Intensity>2.2</Intensity>
               <BlinkIntervalSeconds>0.5</BlinkIntervalSeconds>
               <BlinkLenght>50</BlinkLenght>
               <BlinkOffset>0</BlinkOffset>
@@ -4935,6 +5255,7 @@
               <IsPlaying>false</IsPlaying>
               <ElapsedSoundSeconds>0</ElapsedSoundSeconds>
               <IsLoopableSound>false</IsLoopableSound>
+              <CustomName>CQ Scout | Alert speaker 1</CustomName>
             </MyObjectBuilder_CubeBlock>
             <MyObjectBuilder_CubeBlock xsi:type="MyObjectBuilder_CubeBlock">
               <SubtypeName>SmallBlockArmorSlope2Tip</SubtypeName>
@@ -4960,10 +5281,10 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>1</NumberInGrid>
               <Enabled>false</Enabled>
-              <Radius>2</Radius>
+              <Radius>2.5</Radius>
               <ReflectorRadius>120</ReflectorRadius>
               <Falloff>1</Falloff>
-              <Intensity>4</Intensity>
+              <Intensity>2.2</Intensity>
               <BlinkIntervalSeconds>0</BlinkIntervalSeconds>
               <BlinkLenght>10</BlinkLenght>
               <BlinkOffset>0</BlinkOffset>
@@ -4982,10 +5303,10 @@
               <ShowInInventory>true</ShowInInventory>
               <NumberInGrid>2</NumberInGrid>
               <Enabled>false</Enabled>
-              <Radius>2</Radius>
+              <Radius>2.5</Radius>
               <ReflectorRadius>120</ReflectorRadius>
               <Falloff>1</Falloff>
-              <Intensity>4</Intensity>
+              <Intensity>2.2</Intensity>
               <BlinkIntervalSeconds>2</BlinkIntervalSeconds>
               <BlinkLenght>50</BlinkLenght>
               <BlinkOffset>0</BlinkOffset>
@@ -5056,8 +5377,25 @@
               <ShareMode>Faction</ShareMode>
               <CustomName>CQ Scout | Final dock timer</CustomName>
               <Enabled>true</Enabled>
-              <Toolbar><ToolbarType>ButtonPanel</ToolbarType><SelectedSlot xsi:nil="true" /><Slots><Slot><Index>0</Index><Item /><Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock"><Action>Lock</Action><BlockEntityId>133356898119009046</BlockEntityId></Data></Slot></Slots><SlotsGamepad /></Toolbar>
-              <Delay>2000</Delay><CurrentTime>0</CurrentTime><IsCountingDown>false</IsCountingDown><Silent>false</Silent>
+              <Toolbar>
+                <ToolbarType>ButtonPanel</ToolbarType>
+                <SelectedSlot xsi:nil="true" />
+                <Slots>
+                  <Slot>
+                    <Index>0</Index>
+                    <Item />
+                    <Data xsi:type="MyObjectBuilder_ToolbarItemTerminalBlock">
+                      <Action>Lock</Action>
+                      <BlockEntityId>133356898119009046</BlockEntityId>
+                    </Data>
+                  </Slot>
+                </Slots>
+                <SlotsGamepad />
+              </Toolbar>
+              <Delay>2000</Delay>
+              <CurrentTime>0</CurrentTime>
+              <IsCountingDown>false</IsCountingDown>
+              <Silent>false</Silent>
             </MyObjectBuilder_CubeBlock>
           </CubeBlocks>
           <XMirroxPlane x="0" y="6" z="1" />
