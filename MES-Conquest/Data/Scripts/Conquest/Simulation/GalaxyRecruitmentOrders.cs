@@ -95,7 +95,7 @@ namespace Conquest
             if(failure!=null){say(failure);return;}
             unit.ScoutPad=pad;
             CommitRecon(copy);
-            say(recipe.Name+" #"+unit.Id+" added to "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
+            say(recipe.Name+" #"+unit.Id+" ready to deploy from "+AssetCatalogue.Get(kind).Name+" #"+site.Id+".");
         }
     }
 }

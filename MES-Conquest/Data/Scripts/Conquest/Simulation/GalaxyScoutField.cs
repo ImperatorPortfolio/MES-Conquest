@@ -12,7 +12,7 @@ namespace Conquest
     {
         private sealed class Sample
         {
-            public int Near,LastTick,Ticks,Mode;
+            public int Near,LastTick,Ticks,Mode,DockLeg;
             public long Grid;
         }
         private readonly Dictionary<long,Sample> samples=new Dictionary<long,Sample>();
@@ -71,7 +71,7 @@ namespace Conquest
             if(sample.LastTick==ticks)return null;
             sample.LastTick=ticks;
             int phase=GalaxyScout.Phase(op);
-            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;}
+            if(sample.Mode!=phase){sample.Mode=phase;sample.Near=0;sample.Ticks=0;sample.DockLeg=0;}
             sample.Ticks++;
             blocks.Clear();grid.GetBlocks(blocks);
             Sandbox.ModAPI.IMyCameraBlock camera=null;
@@ -141,7 +141,6 @@ namespace Conquest
             bool connected=dock!=null&&dock.Status==MyShipConnectorStatus.Connected;
             if(phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)
             {
-                if(connected){SetServiceMode(false);dock.Disconnect();return "Undocking";}
                 if(observer<0)
                 {
                     if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
@@ -159,6 +158,13 @@ namespace Conquest
                     runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Recall(a,w,state.Turn,direction,
                         !payload?"Survey equipment offline; no report":"Low fuel; no report"));
                     return "Aborting sortie";
+                }
+                if(connected)
+                {
+                    var homePad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId);
+                    if(homePad==null||dock.OtherConnector==null||dock.OtherConnector.EntityId!=homePad.EntityId)
+                        return "Launch held: attached to a different connector";
+                    SetServiceMode(false);dock.Disconnect();return "Undocking from scout pad";
                 }
                 double height=Vector3D.Dot(here-planet.Surface(direction),direction);
                 if(phase==GalaxyScout.Outbound&&height<25)
@@ -224,13 +230,13 @@ namespace Conquest
                 runtime.AssertScoutState(op.Id,phase,(state,w,a)=>GalaxyScout.Report(state,w,a,fix,true,contact));
                 return "Survey transmitted";
             }
-                        if(phase==GalaxyScout.Ready&&!connected)
+            bool player=s.Factions[op.Owner].Player;
+            if(phase==GalaxyScout.Ready&&!connected&&(!player||op.ScoutPad.LengthSquared()<1||observer<=0))
             {
                 if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
                 return observer>0?(singleSeat?"Parked / NPC in cockpit":"Parked / NPC scout aboard / pilot seat available"):
                     "Parked / waiting for NPC scout";
             }
-            bool player=s.Factions[op.Owner].Player;
             var home=GalaxyScout.Home(op);
             double separation=ForecastFrontier.Distance(direction,home,world.Radius);
             if(phase==GalaxyScout.Return&&separation>95)return flight.Follow(op,grid,planet,ticks);
@@ -245,9 +251,11 @@ namespace Conquest
                     runtime.AssertScoutState(op.Id,phase,(state,w,a)=>{if(GalaxyScout.Fund(state.Factions[a.Owner],a,GalaxyScout.ServiceCost)){a.ScoutPhase=GalaxyScout.Ready;a.ScoutCondition=null;}});
                 return "At home holding point";
             }
-            if(dock==null||!dock.IsWorking)return "Recovery connector offline; repair required";
+            if(dock==null||!dock.IsWorking)return HoldDock(remote,"Dock connector offline; repair required");
             var pad=FindPad(op.ScoutPad,12,s.Factions[op.Owner].NativeId);
-            if(pad==null)return "Home pad unavailable";
+            if(pad==null)return HoldDock(remote,"Home pad unavailable");
+            if(phase==GalaxyScout.Ready&&!connected&&Vector3D.DistanceSquared(here,pad.GetPosition())>350*350)
+                return HoldDock(remote,"Waiting outside automatic docking range");
             if(connected)
             {
                 var other=dock.OtherConnector;
@@ -258,27 +266,52 @@ namespace Conquest
                 else if(phase==GalaxyScout.Service&&reserves>=.85&&chargeCap>0&&charge/chargeCap>=.60&&payload&&
                     GalaxyScout.CanFund(s.Factions[op.Owner],op,GalaxyScout.ServiceCost))
                     runtime.AssertScoutState(op.Id,phase,(state,w,a)=>{if(GalaxyScout.Fund(state.Factions[a.Owner],a,GalaxyScout.ServiceCost)){a.ScoutPhase=GalaxyScout.Ready;a.ScoutCondition=null;}});
-                return payload?"Docked / recharging and refuelling":"Docked / repair required";
+                return !payload?"Docked / repair required":
+                    phase==GalaxyScout.Ready?"Docked at Scout Pad / awaiting orders":"Docked / recharging and refuelling";
             }
-            if(dock.Status==MyShipConnectorStatus.Connectable&&Vector3D.DistanceSquared(dock.GetPosition(),pad.GetPosition())<9)
-            {remote.SetAutoPilotEnabled(false);dock.Connect();return "Connecting to home pad";}
-            if(sample.Ticks%5==1||!remote.IsAutoPilotEnabled)
+            var normal=pad.WorldMatrix.Forward;
+            if(Vector3D.Dot(normal,home)<.90)return HoldDock(remote,"Scout Pad must face up");
+            var offset=dock.GetPosition()-pad.GetPosition();
+            double height=Vector3D.Dot(offset,normal);
+            var side=offset-normal*height;
+            double lateral=side.LengthSquared();
+            bool aligned=Vector3D.Dot(dock.WorldMatrix.Forward,normal)<-.96;
+            if(aligned&&height>=0&&offset.LengthSquared()<6.25&&
+                dock.Status==MyShipConnectorStatus.Connectable&&pad.Status==MyShipConnectorStatus.Connectable)
             {
-                var padPos=pad.GetPosition();var normal=pad.WorldMatrix.Forward;
-                if(Vector3D.Dot(normal,home)<.90)return "Pad must face up";
-                var delta=padPos-dock.GetPosition();
-                var side=delta-normal*Vector3D.Dot(delta,normal);
-                var p=remote.GetPosition();
-                double height=Vector3D.Dot(dock.GetPosition()-padPos,normal);
-                var waypoint=side.LengthSquared()>4?p+side+normal*Math.Max(0,20-height):
-                    p+side+normal*(.8-height);
-                remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
-                remote.SetCollisionAvoidance(side.LengthSquared()>4);
-                remote.SpeedLimit=side.LengthSquared()>4?5:1;
-                remote.Direction=Base6Directions.Direction.Forward;
-                remote.FlightMode=FlightMode.OneWay;remote.AddWaypoint(waypoint,"CQ recovery");remote.SetAutoPilotEnabled(true);
+                HoldDock(remote,null);
+                dock.Connect();
+                return "Connecting to Scout Pad";
             }
-            return "Approaching home connector";
+            if(pad.Status==MyShipConnectorStatus.Connected)
+                return HoldDock(remote,"Home Scout Pad is occupied");
+
+            // Approach from above: climb vertically, cross above the pad,
+            // then make a low-speed connector-to-connector descent.
+            int leg=lateral>2.25?(height<18?1:2):3;
+            if(leg==3&&!aligned)return HoldDock(remote,"Docking held: scout connector is not facing the pad");
+            if(leg==3&&height<.35)return HoldDock(remote,"Docking held: clear or inspect the two connectors");
+            if(leg!=sample.DockLeg||sample.Ticks%5==1||!remote.IsAutoPilotEnabled)
+            {
+                var p=remote.GetPosition();
+                var waypoint=leg==1?p+normal*(20-height):leg==2?p-side+normal*(20-height):
+                    p-side+normal*(.50-height);
+                remote.SetAutoPilotEnabled(false);remote.ClearWaypoints();
+                remote.SetCollisionAvoidance(leg==2);
+                remote.SpeedLimit=leg==3?1:5;
+                remote.Direction=Base6Directions.Direction.Forward;
+                remote.FlightMode=FlightMode.OneWay;
+                remote.AddWaypoint(waypoint,"CQ Scout Pad / "+(leg==1?"climb":leg==2?"approach":"final"));
+                remote.SetAutoPilotEnabled(true);
+                sample.DockLeg=leg;
+            }
+            return leg==3?"Descending to Scout Pad":"Approaching Scout Pad";
+        }
+
+        private static string HoldDock(Sandbox.ModAPI.IMyRemoteControl remote,string status)
+        {
+            if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+            return status;
         }
 
         private void SetServiceMode(bool docked)

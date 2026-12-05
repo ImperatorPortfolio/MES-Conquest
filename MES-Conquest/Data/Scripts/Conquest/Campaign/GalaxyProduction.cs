@@ -164,21 +164,45 @@ namespace Conquest
             if(recipe.Code=="HEAVYINF"&&s.Operations.Exists(x=>x.World==w.Id&&x.Owner==owner&&x.Home==home&&
                 GalaxyOperations.HeavyInfantry(x)&&x.Strength>0))
                 return "This sector already has a funded heavy infantry detachment.";
-            if(Jobs(s,siteId,w.Id,owner,home)>=Slots(kind,level)*2)return "This site's build queue is full.";
+            bool immediate=player&&s.Factions[owner].Player;
+            if(!immediate&&Jobs(s,siteId,w.Id,owner,home)>=Slots(kind,level)*2)return "This site's build queue is full.";
             long price=recipe.Kind==GalaxyOperations.Troops&&site==null?90000:recipe.Cost;
             int hours=recipe.Kind==GalaxyOperations.Troops&&site==null?2:recipe.Rounds;
-            unit=GalaxyOperations.Order(s,w,owner,home,recipe.Kind,price,hours,0,player,debugFreeShip);
+            unit=GalaxyOperations.Order(s,w,owner,home,recipe.Kind,price,immediate?0:hours,0,player,debugFreeShip);
             if(unit==null)return "Not enough credits above the protected reserve.";
             unit.ProductionRole=recipe.Code;
             if(GalaxyOperations.Garrison(unit))unit.Strength=8;
             else if(GalaxyOperations.Engineers(unit))unit.Strength=6;
             else if(GalaxyOperations.HeavyInfantry(unit))unit.Strength=10;
             else if(GalaxySpecialOperations.Is(unit))unit.Strength=GalaxySpecialOperations.Signals(unit)?3:4;
-            unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.ProductionTotal=hours;unit.Ready=int.MaxValue;unit.PlayerCommissioned=player;
+            if(!immediate)
+            {unit.ProductionSite=siteId;unit.ProductionWork=hours;unit.ProductionTotal=hours;unit.Ready=int.MaxValue;}
+            unit.PlayerCommissioned=player;
             if((point-w.Centre).LengthSquared()>1)unit.MobileHome=Vector3D.Normalize(point-w.Centre);
             if(recipe.Kind==GalaxyOperations.Scout)unit.ScoutHome=point-w.Centre;
             return null;
         }
+        internal static bool PlayerOrderCanFinish(GalaxyCampaignSave s,GalaxyOperation order)
+        {
+            if(!Pending(order)||!order.PlayerCommissioned||!s.Factions[order.Owner].Player||
+                s.Factions[order.Owner].Defeated)return false;
+            var w=GalaxyCampaignRules.Find(s,order.World);
+            if(!Supplied(s,w,order.Owner,order.Home))return false;
+            if(order.ProductionSite==0)return OwnsHeadquarters(s,w,order.Owner,order.Home);
+            var site=s.Operations.Find(x=>x.Id==order.ProductionSite&&x.Owner==order.Owner&&
+                x.World==order.World&&x.Home==order.Home&&GalaxyOperations.Facility(x));
+            return Active(s,w,site);
+        }
+
+        internal static void CompletePlayerOrders(GalaxyCampaignSave s)
+        {
+            foreach(var order in s.Operations)
+            {
+                if(!PlayerOrderCanFinish(s,order))continue;
+                order.ProductionSite=0;order.ProductionWork=0;order.ProductionTotal=0;order.Ready=s.Turn;
+            }
+        }
+
         internal static long CancelRefund(GalaxyOperation job)
         {
             if(!Pending(job)||job.DebugFreeShip)return 0;

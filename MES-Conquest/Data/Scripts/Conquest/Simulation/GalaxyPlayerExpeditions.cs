@@ -231,7 +231,7 @@ namespace Conquest
             if(failure!=null){say(failure+" No credits charged.");return false;}
             CommitRecon(copy);
             say(VoyageClass(role)+" #"+order.Id+
-                " queued at your launch complex. Check /cq voyage list.");
+                " assembled at your launch complex. Check /cq voyage list.");
             return true;
         }
     }

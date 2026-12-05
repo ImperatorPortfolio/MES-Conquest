@@ -352,6 +352,14 @@ namespace Conquest
                         var view=session.IsCameraUserControlledSpectator&&session.Camera!=null?session.Camera.Position:player;
                         if(!streamingFailed)try{streamer.Tick(State,view,player);}
                         catch(Exception e){streamingFailed=true;log("GALAXY SITE STREAM FAILED "+e);say("Conquest site streaming stopped; see game log.");}
+                        if(State.Operations.Exists(x=>GalaxyProduction.PlayerOrderCanFinish(State,x))||
+                            State.Expeditions.Exists(x=>GalaxyExpeditions.PlayerOrderCanFinish(State,x)))
+                        {
+                            var copy=GalaxyCampaignRules.Copy(State);
+                            GalaxyProduction.CompletePlayerOrders(copy);
+                            GalaxyExpeditions.CompletePlayerOrders(copy);
+                            CommitRecon(copy);
+                        }
                         if(!physicalAssetsFailed)try{physicalAssets.Tick(State,view,player,elapsedClockTicks/(double)AutoPeriod);}
                         catch(Exception e){physicalAssetsFailed=true;log("GALAXY ASSET STREAM FAILED "+e);say("Conquest field asset streaming stopped; see game log.");}
                         if(!physicalAssetsFailed&&frame%300==0&&frame>=nextFixedSiteGpsAttempt)

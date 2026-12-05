@@ -234,7 +234,8 @@ namespace Conquest
             bool npc=!s.Factions[owner].Player;
             if(npc&&(!s.NpcExpeditionsEnabled||kind!=Lander))return "NPC launches require a commissioned colony capability.";
             var order=new GalaxyExpedition{Owner=owner,LaunchSite=portId,Origin=port.World,Destination=destination,
-                DestinationCell=cell,Kind=kind,Paid=Cost(kind),Work=kind==Dropship?2:3,ColonyKit=kind==Lander,NpcManaged=npc};
+                DestinationCell=cell,Kind=kind,Paid=Cost(kind),Work=npc?(kind==Dropship?2:3):0,
+                Stage=npc?Building:Assembled,ColonyKit=kind==Lander,NpcManaged=npc};
             if(!DestinationAllowed(s,order))
                 return kind==Lander?"Choose an unclaimed, buildable first landing sector.":"Choose a supplied destination installation your faction owns.";
             order.DebugFreeShip=debugFreeShip&&!npc;
@@ -327,6 +328,18 @@ namespace Conquest
             s.Operations.Add(pending);
             r.Foundation=pending.Id;r.Stage=Landed;
             return true;
+        }
+
+        internal static bool PlayerOrderCanFinish(GalaxyCampaignSave s,GalaxyExpedition route)
+        {
+            return route.Stage==Building&&!route.NpcManaged&&Owner(s,route.Owner)&&s.Factions[route.Owner].Player&&
+                SuppliedPort(s,Port(s,route));
+        }
+
+        internal static void CompletePlayerOrders(GalaxyCampaignSave s)
+        {
+            foreach(var route in s.Expeditions)
+                if(PlayerOrderCanFinish(s,route)){route.Work=0;route.Stage=Assembled;}
         }
 
         internal static void Advance(GalaxyCampaignSave s,Action<string> audit=null,Func<long,bool> localVoyage=null)
