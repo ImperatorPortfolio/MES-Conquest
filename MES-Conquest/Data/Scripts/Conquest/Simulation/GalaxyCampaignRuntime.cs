@@ -728,7 +728,12 @@ namespace Conquest
                 if(gps.Description==null||!gps.Description.StartsWith(prefix,StringComparison.Ordinal)||
                     !long.TryParse(gps.Description.Substring(prefix.Length),out id))continue;
                 var op=State.Operations.Find(x=>x.Id==id);
-                if(op==null)continue;
+                if(op==null)
+                {
+                    // This marker was generated for this campaign, not entered by the player.
+                    session.GPS.RemoveGps(session.Player.IdentityId,gps.Hash);
+                    continue;
+                }
                 if(GalaxyExpeditions.HoldsCargo(State,id))
                 {
                     if(op.Owner==ReconOwner())session.GPS.RemoveGps(session.Player.IdentityId,gps.Hash);
