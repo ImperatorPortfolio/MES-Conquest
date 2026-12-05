@@ -10,6 +10,7 @@ namespace Conquest
 {
     internal sealed class GalaxyScoutField
     {
+        internal const int Uncrewed=2;
         private sealed class Sample
         {
             public int Near,LastTick,Ticks,Mode;
@@ -125,7 +126,7 @@ namespace Conquest
                 var occupant=pilot==null?null:pilot.Pilot as IMyCharacter;
                 if(term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat)singleSeat=true;
                 if((term.CustomName=="CQ Scout | Pilot"||term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat)&&
-                    occupant!=null&&occupant.IsPlayer&&!(term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat&&observer>0))humanPilot=true;
+                    occupant!=null&&occupant.IsPlayer&&!(term.CustomName==GalaxyPhysicalAssets.ScoutSingleSeat&&observer==1))humanPilot=true;
                 if(term.CustomName=="CQ Scout | Survey Camera")camera=term as Sandbox.ModAPI.IMyCameraBlock;
                 if(term.CustomName=="CQ Scout | Uplink")antenna=term as Sandbox.ModAPI.IMyRadioAntenna;
                 if(term.CustomName=="CQ Scout | Dock")dock=term as Sandbox.ModAPI.IMyShipConnector;
@@ -149,7 +150,7 @@ namespace Conquest
             {
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 if(remote!=null&&remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
-                return observer>0?"Manual pilot / NPC observer aboard":"Manual pilot";
+                return observer==1?"Manual pilot / NPC observer aboard":"Manual pilot";
             }
             if((phase==GalaxyScout.Outbound||phase==GalaxyScout.Observe)&&sample.Ticks>=5&&(remote==null||!remote.IsWorking))
             {
@@ -285,7 +286,7 @@ namespace Conquest
             {
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
-                return observer>0?(singleSeat?"Parked / NPC in cockpit":"Parked / NPC scout aboard / pilot seat available"):
+                return observer==Uncrewed?"Parked / uncrewed":observer==1?(singleSeat?"Parked / NPC in cockpit":"Parked / NPC scout aboard / pilot seat available"):
                     "Parked / waiting for NPC scout";
             }
             var home=GalaxyScout.Home(op);

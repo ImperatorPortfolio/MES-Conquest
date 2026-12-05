@@ -105,11 +105,13 @@ namespace Conquest
         }
 
         // +1 = actual faction pilot stayed seated across updates, 0 = pending, -1 = observer lost.
-        private int TryScoutObserver(GalaxyPhysicalAssetRecord r,GalaxyOperation op,IMyCubeGrid grid)
+        private int TryScoutObserver(GalaxyPhysicalAssetRecord r,GalaxyOperation op,IMyCubeGrid grid,bool player)
         {
             var seat=ScoutCrewSeat(grid);
+            bool custom=seat!=null&&seat.CustomName==ScoutSingleSeat;
+            bool noNewPilot=player&&custom;
+            if(noNewPilot&&(r.ScoutObserver==0||r.ScoutObserverLost))return GalaxyScoutField.Uncrewed;
             if(seat==null||!seat.IsFunctional)return r.ScoutObserverLost?-1:0;
-            bool custom=seat.CustomName==ScoutSingleSeat;
             var seated=seat.Pilot as IMyCharacter;
             if(seated!=null)
             {
@@ -141,6 +143,7 @@ namespace Conquest
                         // Only migrate a parked Mk I on the ground. Keep the existing
                         // observer until the replacement request succeeds.
                         if(!ParkedScoutForPilotSwap(op,grid))return 0;
+                        if(noNewPilot)return GalaxyScoutField.Uncrewed;
                         walkingObserver=bot;
                     }
                     else
@@ -176,9 +179,10 @@ namespace Conquest
                     }
                     recoverMissing=custom&&bot==null&&Entity(r.ScoutObserver)==null&&!r.DedicatedScoutPilot&&
                         op.DebugFreeShip&&runtime.DebugFreeShipOrders&&ticks>=12&&seat.IsWorking&&ParkedScoutForPilotSwap(op,grid);
-                    if(!recoverMissing)return -1;
+                    if(!recoverMissing)return noNewPilot?GalaxyScoutField.Uncrewed:-1;
                 }
             }
+            if(noNewPilot)return GalaxyScoutField.Uncrewed;
             if(r.ScoutObserverLost&&!recoverMissing)return -1;
             int next;
             if(observerRequested.TryGetValue(op.Id,out next)&&ticks<next)return 0;

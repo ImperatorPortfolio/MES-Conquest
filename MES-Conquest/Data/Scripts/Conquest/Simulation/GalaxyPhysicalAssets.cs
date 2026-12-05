@@ -456,7 +456,7 @@ namespace Conquest
                     (Vector3D.DistanceSquared(view,r.Position)<=Stop*Stop||Vector3D.DistanceSquared(player,r.Position)<=Stop*Stop))
                 {
                     try{var detail=op.Kind==GalaxyOperations.Scout?scoutField.Follow(s,GalaxyCampaignRules.Find(s,op.World),op,grid,
-                        runtime.Surface(op.World),flight,ticks,TryScoutObserver(r,op,grid)):
+                        runtime.Surface(op.World),flight,ticks,TryScoutObserver(r,op,grid,s.Factions[op.Owner].Player)):
                         GalaxyAirPatrol.AirWing(op)&&!EscortHasLift(grid)?"Aircraft held: insufficient verified lift":
                         flight.Follow(op,grid,runtime.Surface(op.World),ticks,EscortContact(s,op));if(detail!=null)notices[op.Id]=detail;}
                     catch(Exception e){notices[op.Id]="Flight route unavailable";log("GALAXY ASSET "+op.Id+" route failed: "+e.Message);}
@@ -581,6 +581,8 @@ namespace Conquest
                 MyAPIGateway.Utilities.SerializeFromXML<MyObjectBuilder_CubeGrid>(MyAPIGateway.Utilities.SerializeToXML(source));
             if(builder==null||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return;
             if(GalaxyFieldFlight.IsAircraft(op))GalaxyFieldFlight.Prepare(builder);
+            bool padDelivery=!restore&&op.Kind==GalaxyOperations.Scout&&s.Factions[op.Owner].Player&&
+                GalaxyScout.Phase(op)==GalaxyScout.Ready&&op.ScoutPad.LengthSquared()>1;
             MatrixD pose;
             if((fixedSite||garrison)&&r.Surveyed)
             {
@@ -614,6 +616,14 @@ namespace Conquest
             {
                 if(!TryDetachmentSite(w,planet,op,r,out pose))
                 {notices[op.Id]="Deployment waiting: no supported camp apron in this sector";retry[op.Id]=ticks+12;return;}
+            }
+            else if(padDelivery)
+            {
+                string waiting;
+                if(!TryScoutPadDelivery(w,op,builder,f.FactionId,out pose,out waiting))
+                {
+                    notices[op.Id]=waiting;retry[op.Id]=ticks+4;return;
+                }
             }
             else
             {
@@ -653,6 +663,15 @@ namespace Conquest
             MyAPIGateway.Entities.RemapObjectBuilder(builder);
             var grid=MyAPIGateway.Entities.CreateFromObjectBuilderAndAdd(builder) as IMyCubeGrid;
             if(grid==null)return;
+            if(padDelivery)
+            {
+                facilityBlocks.Clear();grid.GetBlocks(facilityBlocks);
+                foreach(var block in facilityBlocks)
+                {
+                    var remote=block.FatBlock as Sandbox.ModAPI.IMyRemoteControl;
+                    if(remote!=null)remote.DampenersOverride=true;
+                }
+            }
             if(fixedSite&&!restore)
             {
                 facilityBlocks.Clear();grid.GetBlocks(facilityBlocks);

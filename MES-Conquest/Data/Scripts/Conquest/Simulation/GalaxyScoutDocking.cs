@@ -148,17 +148,7 @@ namespace Conquest
             // The game records the Recorder's own world matrix, not the
             // connector's. Preserve that rigid offset at every target.
             var recorderFromDock=recorder.WorldMatrix*MatrixD.Invert(dock.WorldMatrix);
-            var mate=MatrixD.CreateWorld(pad.GetPosition()+up*mateGap,-up,padMatrix.Up);
-            if(recorded)
-            {
-                // Preserve the Mk1's demonstrated arrival yaw, but do not use
-                // the hand-flown pitch, roll, or positions as target geometry.
-                var recorderHeading=MatrixD.CreateWorld(Vector3D.Zero,padMatrix.Right-.0352*padMatrix.Up,up);
-                var authoredDock=MatrixD.Invert(recorderFromDock)*recorderHeading;
-                var heading=authoredDock.Up-up*Vector3D.Dot(authoredDock.Up,up);
-                if(heading.LengthSquared()>.5)
-                    mate=MatrixD.CreateWorld(mate.Translation,-up,Vector3D.Normalize(heading));
-            }
+            var mate=ConnectorPose(padMatrix,pad.GetPosition(),recorded,recorderFromDock,mateGap);
             bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,mate.Up)>.96;
             double speed=remote.GetShipSpeed();
             // An already hovering scout can enter precision from its present height.
@@ -331,6 +321,20 @@ namespace Conquest
                 if(stop!=null)stop.Apply(activeTimer);
             }
             captureStarted=-1;
+        }
+
+        internal static MatrixD ConnectorPose(MatrixD pad,Vector3D center,bool mk1,MatrixD recorderFromDock,double height)
+        {
+            var axis=pad.Forward;
+            var heading=pad.Up;
+            if(mk1)
+            {
+                var recorderHeading=MatrixD.CreateWorld(Vector3D.Zero,pad.Right-.0352*pad.Up,axis);
+                var authoredDock=MatrixD.Invert(recorderFromDock)*recorderHeading;
+                var flat=authoredDock.Up-axis*Vector3D.Dot(authoredDock.Up,axis);
+                if(flat.LengthSquared()>.5)heading=Vector3D.Normalize(flat);
+            }
+            return MatrixD.CreateWorld(center+axis*height,-axis,heading);
         }
 
         private static float ApproachSpeed(double side,double vertical)

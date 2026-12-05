@@ -149,7 +149,7 @@ namespace Conquest
         {
             if(State==null||op.Owner!=ReconOwner())return;
             ScoutBoardingWaypoint(op.Id);
-            say("Scout Mk I #"+op.Id+" deployed. Follow its GPS to the scout.");
+            say("Scout Mk I #"+op.Id+" deployed. It will dock automatically at its Scout Pad.");
         }
 
         internal bool ScoutReportWaypoint(long id)
@@ -225,7 +225,7 @@ namespace Conquest
                 a.ScoutPadEntity=pad.EntityId;
                                 CommitRecon(copy);
                 log("GALAXY SCOUT "+a.Id+" commissioned "+(a.ScoutAllowance>0?"starter":"paid")+" for "+copy.Factions[owner].Tag);
-                say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" registered. Surveying clear ground near your pad. ":" ordered; survey starts after production. ")+
+                say("Scout Mk I #"+a.Id+(a.Ready==copy.Turn?" registered. Checking the space above your pad. ":" ordered; delivery starts after production. ")+
                     "A boarding GPS appears when the ship spawns.");
                 return;
             }
