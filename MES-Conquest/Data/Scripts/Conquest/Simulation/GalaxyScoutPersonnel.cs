@@ -32,6 +32,10 @@ namespace Conquest
             public bool Awaiting;
             public int MissingSince=-1,NextSpawn,NextWalk,SeatedSince=-1,TravelSince=-1,CabinStarted=-1,CabinAttempts;
             public string Status;
+            public int ExitStarted=-1;
+            public long ExitPad;
+            public Vector3D ExitOrigin;
+            public bool ExitWalking;
         }
         private readonly Dictionary<long,CrewVisit> crewVisits=new Dictionary<long,CrewVisit>();
         private readonly List<IMySlimBlock> bedBlocks=new List<IMySlimBlock>();
@@ -251,7 +255,7 @@ namespace Conquest
             if(crew.Ship!=0&&crew.Ship!=op.Id&&s.Operations.Exists(x=>x.Id==crew.Ship))
                 return "This scout is already assigned to another ship.";
             crew.Ship=op.Id;
-            var visit=Visit(crew);visit.SeatedSince=-1;visit.NextWalk=0;visit.TravelSince=-1;visit.Status="Preparing to board";
+            var visit=Visit(crew);visit.SeatedSince=-1;visit.ExitStarted=-1;visit.NextWalk=0;visit.TravelSince=-1;visit.Status="Preparing to board";
             SaveRoster();return null;
         }
 
@@ -545,6 +549,7 @@ namespace Conquest
                 }
                 else if(!flying&&bot.Parent==null)
                 {
+                    if(visit.ExitStarted>=0&&FinishScoutExit(p,visit,bot,bed))continue;
                     if(!Bedside(bed,out at,bot.EntityId))
                     {visit.Status="Clear the walkway to the Scout Bed";continue;}
                     if(Vector3D.DistanceSquared(bot.GetPosition(),at)>4)
@@ -560,6 +565,82 @@ namespace Conquest
                     }
                 }
             }
+        }
+
+        private bool ExitDeck(Sandbox.ModAPI.IMyShipConnector pad,Sandbox.ModAPI.IMyCryoChamber bed,long bot,out Vector3D point)
+        {
+            point=Vector3D.Zero;
+            var center=pad.GetPosition();
+            var up=pad.CubeGrid.WorldMatrix.Up;
+            var toward=bed.GetPosition()-center;
+            toward-=up*Vector3D.Dot(toward,up);
+            if(toward.LengthSquared()<1)toward=pad.WorldMatrix.Up;
+            toward=Vector3D.Normalize(toward);
+            var right=Vector3D.Cross(up,toward);
+            var rays=new List<IHitInfo>();
+            for(double distance=3.5;distance<=9.5;distance+=1.5)
+            {
+                for(int i=0;i<8;i++)
+                {
+                    int spoke=(i+1)/2*(i%2==0?1:-1);
+                    double turn=spoke*Math.PI/4;
+                    var probe=center+(toward*Math.Cos(turn)+right*Math.Sin(turn))*distance;
+                    rays.Clear();MyAPIGateway.Physics.CastRay(probe+up*2.5,probe-up*4,rays,0);
+                    foreach(var hit in rays)
+                    {
+                        if(hit.HitEntity!=null&&hit.HitEntity.EntityId==bot)continue;
+                        if(hit.HitEntity==null||hit.HitEntity.EntityId!=pad.CubeGrid.EntityId||
+                            Vector3D.Dot(hit.Normal,up)<.7)break;
+                        var feet=hit.Position+up*.18;
+                        if(!Blocked(feet+up*.9,.7,pad.CubeGrid.EntityId,bot))
+                        {
+                            var head=new List<IHitInfo>();
+                            MyAPIGateway.Physics.CastRay(feet,feet+up*1.95,head,0);
+                            if(!head.Exists(h=>h.HitEntity==null||h.HitEntity.EntityId!=bot))
+                            {point=feet;return true;}
+                        }
+                        break;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private bool FinishScoutExit(GalaxyScoutPerson p,CrewVisit visit,IMyCharacter bot,Sandbox.ModAPI.IMyCryoChamber bed)
+        {
+            GalaxyPhysicalAssetRecord record;
+            var hull=byId.TryGetValue(p.Ship,out record)?Entity(record.Grid) as IMyCubeGrid:null;
+            var pad=Entity(visit.ExitPad) as Sandbox.ModAPI.IMyShipConnector;
+            if(hull==null||pad==null||pad.CubeGrid.EntityId!=bed.CubeGrid.EntityId||!CrewDocked(hull,pad.EntityId)||
+                Vector3D.DistanceSquared(bot.GetPosition(),pad.GetPosition())>10*10)
+            {visit.ExitStarted=-1;visit.NextWalk=ticks;return false;}
+            if(visit.ExitWalking&&ticks-visit.ExitStarted<4)return true;
+            Vector3D deck;
+            if(!ExitDeck(pad,bed,bot.EntityId,out deck))
+            {visit.ExitStarted=-1;visit.NextWalk=ticks;return false;}
+
+            var up=pad.CubeGrid.WorldMatrix.Up;
+            var from=bot.GetPosition();
+            if(Vector3D.DistanceSquared(from,deck)<=2.25)
+            {visit.ExitStarted=-1;visit.NextWalk=ticks;return false;}
+            if(!visit.ExitWalking)
+            {
+                visit.ExitWalking=true;visit.ExitOrigin=from;visit.ExitStarted=ticks;
+                visit.Status="Walking clear of the Scout Pad";
+                GalaxyScoutCrewApi.Walk(bot.EntityId,deck);
+                return true;
+            }
+            var movement=from-visit.ExitOrigin;
+            movement-=up*Vector3D.Dot(movement,up);
+            if(movement.LengthSquared()<.75*.75&&GalaxyScoutCrewApi.Owns(bot,p.Identity))
+            {
+                // Same live character, exact locked pad and freshly checked deck.
+                // Only recover a stalled native exit; never move a seated pilot.
+                bot.SetPosition(deck);
+                log("GALAXY SCOUT "+p.Ship+" "+CrewName(p)+" stepped clear after a blocked cockpit exit");
+            }
+            visit.ExitStarted=-1;visit.NextWalk=ticks;visit.TravelSince=-1;
+            return false;
         }
 
         private void WalkCrew(GalaxyScoutPerson p,IMyCharacter bot,IMyCubeGrid grid,Vector3D at,Vector3D up)
@@ -592,10 +673,16 @@ namespace Conquest
             }
             if(!dispatch&&phase!=GalaxyScout.Return)
             {
-                if(seated&&(CrewDocked(grid,crew.Pad)||CrewDocked(grid,op.ScoutAlternatePad)))
+                if(seated&&ticks>=visit.NextWalk)
                 {
-                    if(ticks>=visit.NextWalk&&GalaxyScoutCrewApi.Disembark(bot.EntityId))
-                    {visit.NextWalk=ticks+2;visit.TravelSince=-1;visit.Status="Leaving docked scout";}
+                    long padId=CrewDocked(grid,crew.Pad)?crew.Pad:
+                        CrewDocked(grid,op.ScoutAlternatePad)?op.ScoutAlternatePad:0;
+                    if(padId!=0&&GalaxyScoutCrewApi.Disembark(bot.EntityId))
+                    {
+                        visit.NextWalk=ticks+2;visit.TravelSince=-1;visit.Status="Leaving docked scout";
+                        visit.ExitPad=padId;visit.ExitStarted=ticks;visit.ExitWalking=false;
+                        log("GALAXY SCOUT "+crew.Ship+" "+CrewName(crew)+" disembarked from the locked Scout");
+                    }
                 }
                 return GalaxyScoutField.Uncrewed;
             }
