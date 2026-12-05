@@ -78,8 +78,9 @@ namespace Conquest
             return ScoutCharacter(r,bot,true)?bot:null;
         }
 
-        private IMyCharacter FindScoutForSeat(GalaxyPhysicalAssetRecord r,Sandbox.ModAPI.IMyCockpit seat)
+        private IMyCharacter FindScoutForSeat(GalaxyPhysicalAssetRecord r,Sandbox.ModAPI.IMyCockpit seat,out bool ambiguous)
         {
+            ambiguous=false;
             var bot=SpawnedScout(r);
             if(bot!=null)return bot;
             var point=seat.GetPosition();
@@ -90,10 +91,17 @@ namespace Conquest
             {
                 var c=candidate as IMyCharacter;
                 if(!ScoutCharacter(r,c,false))continue;
-                if(bot!=null)return null; // Ambiguous; never pick a duplicate arbitrarily.
+                if(bot!=null){ambiguous=true;return null;} // Never pick a duplicate arbitrarily.
                 bot=c;
             }
             return bot;
+        }
+
+        private static bool ParkedScoutForPilotSwap(GalaxyOperation op,IMyCubeGrid grid)
+        {
+            int phase=GalaxyScout.Phase(op);
+            return (phase==GalaxyScout.Ready||phase==GalaxyScout.Service)&&
+                ((VRage.Game.ModAPI.Ingame.IMyCubeGrid)grid).LinearVelocity.LengthSquared()<=4;
         }
 
         // +1 = actual faction pilot stayed seated across updates, 0 = pending, -1 = observer lost.
@@ -116,9 +124,12 @@ namespace Conquest
             }
             scoutSeatSeen.Remove(op.Id);
             IMyCharacter walkingObserver=null;
+            bool recoverMissing=false;
             if(r.ScoutObserver!=0)
             {
-                var bot=FindScoutForSeat(r,seat);
+                bool ambiguous;
+                var bot=FindScoutForSeat(r,seat,out ambiguous);
+                if(ambiguous)return 0;
                 if(bot!=null&&!bot.IsDead)
                 {
                     if(r.ScoutObserver!=bot.EntityId||r.ScoutObserverLost)
@@ -129,9 +140,7 @@ namespace Conquest
                     {
                         // Only migrate a parked Mk I on the ground. Keep the existing
                         // observer until the replacement request succeeds.
-                        int phase=GalaxyScout.Phase(op);
-                        if(phase!=GalaxyScout.Ready&&phase!=GalaxyScout.Service)return 0;
-                        if(((VRage.Game.ModAPI.Ingame.IMyCubeGrid)grid).LinearVelocity.LengthSquared()>4)return 0;
+                        if(!ParkedScoutForPilotSwap(op,grid))return 0;
                         walkingObserver=bot;
                     }
                     else
@@ -154,16 +163,23 @@ namespace Conquest
                 }
                 else
                 {
-                    if(r.ScoutObserverLost)return -1;
-                    int at;
-                    if(!observerRequested.TryGetValue(op.Id,out at)){observerRequested[op.Id]=ticks;return 0;}
-                    if(bot==null&&ticks-at<45)return 0;
-                    r.ScoutObserverLost=true;Save();
-                    log("GALAXY SCOUT "+op.Id+(bot==null?" could not resolve native scout ":" native scout died ")+r.ScoutObserver);
-                    return -1;
+                    // A legacy pilot can be absent after a reload without any death.
+                    // During ship debugging, recover that case once on a parked Mk I.
+                    // Never replace a known casualty or a dedicated pilot previously issued.
+                    if(!r.ScoutObserverLost)
+                    {
+                        int at;
+                        if(!observerRequested.TryGetValue(op.Id,out at)){observerRequested[op.Id]=ticks;return 0;}
+                        if(bot==null&&ticks-at<45)return 0;
+                        r.ScoutObserverLost=true;Save();
+                        log("GALAXY SCOUT "+op.Id+(bot==null?" could not resolve native scout ":" native scout died ")+r.ScoutObserver);
+                    }
+                    recoverMissing=custom&&bot==null&&Entity(r.ScoutObserver)==null&&!r.DedicatedScoutPilot&&
+                        op.DebugFreeShip&&runtime.DebugFreeShipOrders&&ticks>=12&&seat.IsWorking&&ParkedScoutForPilotSwap(op,grid);
+                    if(!recoverMissing)return -1;
                 }
             }
-            if(r.ScoutObserverLost)return -1;
+            if(r.ScoutObserverLost&&!recoverMissing)return -1;
             int next;
             if(observerRequested.TryGetValue(op.Id,out next)&&ticks<next)return 0;
             observerRequested[op.Id]=ticks+10;
@@ -179,8 +195,13 @@ namespace Conquest
             var role=custom?" pilot ":" scout ";
             long id=service.SpawnBot(MyDefinitionId.Parse("MyObjectBuilder_HumanoidBot/"+definition),p,seat.WorldMatrix.Forward,seat.WorldMatrix.Up,
                 "CQ "+f.Tag+role+op.Id+" "+Token(op.Id),f.Tag,null,null,null,custom?0:grid.EntityId);
-            if(id<=0)return 0;
-            r.ScoutObserver=id;observerRequested[op.Id]=ticks;Save();
+            if(id<=0)
+            {
+                if(scoutBoardingLogged.Add(op.Id))log("GALAXY SCOUT "+op.Id+" native spawner rejected "+definition);
+                return 0;
+            }
+            r.ScoutObserver=id;r.ScoutObserverLost=false;r.DedicatedScoutPilot=custom;
+            observerRequested[op.Id]=ticks;Save();
             if(walkingObserver!=null)walkingObserver.Close();
             log("GALAXY SCOUT "+op.Id+" registered "+definition+" "+id+"; waiting for cockpit boarding");
             return 0;

@@ -22,7 +22,7 @@ namespace Conquest
     {
         public long Operation,Grid,Faction,ScoutObserver,PendingPatrolCrew;
         public int SurveyAttempt,CrewLost,OriginalBlocks;
-        public bool Surveyed,Closing,ScoutObserverLost;
+        public bool Surveyed,Closing,ScoutObserverLost,DedicatedScoutPilot;
         public string Snapshot;
         public Vector3D Position;
         public List<long> Crew=new List<long>();

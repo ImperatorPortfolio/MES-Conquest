@@ -115,7 +115,7 @@ namespace Conquest
                     MyAPIGateway.Session.Player!=null&&MyAPIGateway.Utilities!=null;
             }
         }
-        private bool DebugFreeShipOrders
+        internal bool DebugFreeShipOrders
         {get{return OfflineShipDebugAllowed&&MyAPIGateway.Utilities.FileExistsInGlobalStorage(DebugFreeShipFlag);}}
 
         private void DebugShipsChat(string[] args)
