@@ -752,7 +752,11 @@ namespace Conquest
             var p=roster==null?null:roster.People.Find(x=>x.Ship==ship&&!x.Lost&&x.ArrivalComplete&&!x.InTransit);
             var bot=p==null?null:CrewEntity(p);
             var seat=ScoutSeat(grid,ScoutSingleSeat);
-            if(bot==null||bot.IsDead||seat==null||seat.Pilot==null||seat.Pilot.EntityId!=bot.EntityId)return false;
+            if(bot==null||bot.IsDead||seat==null||seat.Pilot==null||seat.Pilot.EntityId!=bot.EntityId||
+                MyAPIGateway.Players==null)return false;
+            if(ScoutSeenByOtherPlayer(grid.GetPosition(),bot.EntityId))return false;
+            var controller=MyAPIGateway.Players.GetPlayerControllingEntity(grid);
+            if(controller!=null&&(controller.Character==null||controller.Character.EntityId!=bot.EntityId))return false;
             if(!GalaxyScoutCrewApi.Disembark(bot.EntityId))return false;
             if(!GalaxyScoutCrewApi.Hide(bot.EntityId))
             {

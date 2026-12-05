@@ -384,9 +384,7 @@ namespace Conquest
             if(r.PendingPatrolCrew!=0)return false;
             bool playerScout=op.Kind==GalaxyOperations.Scout&&op.ScoutPadEntity!=0;
             if(playerScout&&(GalaxyScout.Phase(op)!=GalaxyScout.Outbound&&GalaxyScout.Phase(op)!=GalaxyScout.Return||
-                !scoutField.CanObserve(grid)||MyAPIGateway.Players==null||MyAPIGateway.Players.GetPlayerControllingEntity(grid)!=null||
-                ScoutSeenByOtherPlayer(grid.GetPosition())||
-                !ArchiveFlightCrew(op.Id,grid)))return false;
+                !scoutField.CanObserve(grid)||!ArchiveFlightCrew(op.Id,grid)))return false;
             if(!playerScout&&op.Kind==GalaxyOperations.Scout&&ActiveScoutCrew(op.Id))return false;
                         if(!playerScout&&op.Kind==GalaxyOperations.Scout&&!ReleaseScoutObserverForArchive(r,grid))return false;
             if(!playerScout&&Blocked(grid.GetPosition(),15,grid.EntityId)&&r.Crew.Count==0)return false;
@@ -596,13 +594,13 @@ namespace Conquest
             return fortId!=0;
         }
 
-        private bool ScoutSeenByOtherPlayer(Vector3D position)
+        private bool ScoutSeenByOtherPlayer(Vector3D position,long pilot)
         {
             if(MyAPIGateway.Players==null)return true;
             onlinePatrolPlayers.Clear();
             MyAPIGateway.Players.GetPlayers(onlinePatrolPlayers,p=>!p.IsBot);
             foreach(var p in onlinePatrolPlayers)
-                if(p.Character!=null&&Vector3D.DistanceSquared(p.Character.GetPosition(),position)<=Stop*Stop)return true;
+                if(p.Character!=null&&p.Character.EntityId!=pilot&&Vector3D.DistanceSquared(p.Character.GetPosition(),position)<=Stop*Stop)return true;
             return false;
         }
 
