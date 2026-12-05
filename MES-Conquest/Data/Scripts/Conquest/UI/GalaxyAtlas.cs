@@ -177,10 +177,10 @@ namespace Conquest
         internal void Draw(ConquestCanvas c,ConquestRect chart,SystemMapCamera camera,
             IReadOnlyList<SystemConquestCatalog.Body> bodies,long focus,SystemGlobe globe,GalaxyCampaignSave state,Func<int,Color> tint)
         {
-            var frame=chart.Pixels;var mid=ScreenCentre(frame);
+            var frame=c.Pixels(chart);var mid=ScreenCentre(frame);
             Layout(camera,frame,bodies,focus);labels.Clear();
             c.Rect(chart,Ink);
-            using(MyScreenSpace.UsingScissorRectangle(chart.Bounds,MyScreenSpaceLayer.BelowHud))
+            using(c.Clip(chart))
             {
                 DrawRegions(c,frame,mid,camera,tint);
                 GridAndRings(c,frame,mid,camera);
@@ -193,7 +193,7 @@ namespace Conquest
                         c.LinePixels(s.Anchor,s.Point,new Color(144,166,183,176));
                         c.FillPixels(new Rectangle((int)s.Anchor.X,(int)s.Anchor.Y,2,2),new Color(164,184,199));
                     }
-                    var uv=MyScreenSpace.PixelsToNormalized(s.Point);
+                    var uv=c.FromPixels(s.Point);
                     c.Marker(uv,s.Radius,selected?ConquestCanvas.Gold:new Color(219,232,241),selected);
                     if(selected)globe.Draw(c,s.Point,s.Radius);
                 }
@@ -332,7 +332,7 @@ namespace Conquest
 
         private static void TextPixels(ConquestCanvas c,string value,Vector2 px,Color color,float scale)
         {
-            var p=MyScreenSpace.PixelsToNormalized(px);
+            var p=c.FromPixels(px);
             c.Text(value,p.X,p.Y,.157f,scale,color);
         }
     }

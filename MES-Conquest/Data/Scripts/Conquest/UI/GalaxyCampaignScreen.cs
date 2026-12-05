@@ -33,15 +33,19 @@ namespace Conquest
         private Vector2 press,pan,lastPickPixel;
         private Vector2D cameraOrigin;
         private const int PageSize=9,MapW=GalaxyBorderMap.Width,MapH=GalaxyBorderMap.Height,InfluenceFlag=GalaxyBorderMap.Influence;
-        private static readonly ConquestRect SystemTab=new ConquestRect(.047f,.104f,.139f,.041f),
-            PlanetTab=new ConquestRect(.195f,.104f,.173f,.041f),SettingsTab=new ConquestRect(.667f,.104f,.119f,.041f),
-            AtlasChart=new ConquestRect(.054f,.188f,.892f,.636f),
-            FitButton=new ConquestRect(.853f,.101f,.044f,.047f),Centre=new ConquestRect(.906f,.101f,.044f,.047f),
-            RosterButton=new ConquestRect(.798f,.101f,.044f,.047f),FactionPopup=new ConquestRect(.666f,.169f,.280f,.553f),
+        private static readonly ConquestRect SystemTab=new ConquestRect(.465f,.072f,.104f,.029f),
+            PlanetTab=new ConquestRect(.575f,.072f,.115f,.029f),FactionTab=new ConquestRect(.696f,.072f,.103f,.029f),
+            SettingsTab=new ConquestRect(.805f,.072f,.089f,.029f),
+            AtlasChart=new ConquestRect(.029f,.196f,.942f,.651f),
+            FitButton=new ConquestRect(.890f,.119f,.035f,.040f),Centre=new ConquestRect(.934f,.119f,.035f,.040f),
+            RosterButton=new ConquestRect(.846f,.119f,.035f,.040f),FactionPopup=new ConquestRect(.666f,.169f,.280f,.553f),
             Back=new ConquestRect(.752f,.667f,.035f,.035f),Next=new ConquestRect(.847f,.667f,.035f,.035f),
-            Toggle=new ConquestRect(.059f,.296f,.31f,.043f),Step=new ConquestRect(.059f,.353f,.31f,.043f);
-                private static readonly ConquestRect Dispatch=new ConquestRect(.482f,.104f,.069f,.041f),
-            Recall=new ConquestRect(.555f,.104f,.053f,.041f),ReconGPS=new ConquestRect(.612f,.104f,.051f,.041f);
+            Toggle=new ConquestRect(.532f,.303f,.422f,.045f),Step=new ConquestRect(.532f,.371f,.422f,.045f),
+            WideSetting=new ConquestRect(.045f,.301f,.421f,.045f),
+            Dispatch=new ConquestRect(.583f,.120f,.078f,.038f),
+            Recall=new ConquestRect(.670f,.120f,.067f,.038f),ReconGPS=new ConquestRect(.746f,.120f,.083f,.038f);
+        private bool wideWorkspace=true;
+        private float appliedWorkspaceWidth=1f;
         private static readonly ConquestRect ProductionPopup=new ConquestRect(.635f,.200f,.304f,.526f),
             ProductionClose=new ConquestRect(.892f,.214f,.034f,.036f);
         private static readonly ConquestRect CancelVoyage=new ConquestRect(.730f,.758f,.163f,.042f),
@@ -64,7 +68,7 @@ namespace Conquest
         private static Color Muted=ConquestCanvas.Muted;
 
         internal GalaxyCampaignScreen(GalaxyCampaignRuntime runtime)
-            :base("Conquest.SystemCampaign",new Vector2(.5f),new Vector2(.95f,.91f),Vector4.One)
+            :base("Conquest.SystemCampaign",new Vector2(.5f),new Vector2(.995f,.945f),Vector4.One)
         {
             this.runtime=runtime;EnabledBackgroundFade=true;CloseOnEscape=true;
             CloseButtonEnabled=true;DrawMouseCursor=true;PausesGameInSinglePlayer=false;
@@ -72,7 +76,7 @@ namespace Conquest
 
         protected override void OnOpened()
         {
-            canvas.Prepare();
+            canvas.Prepare();ApplyWorkspaceWidth();
             // The runtime reuses this screen. Keep the tab, planet and cameras;
             // clear only transient interactions so reopening cannot resume an order.
             page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;
@@ -82,14 +86,22 @@ namespace Conquest
                 body=runtime.PreferredBody;
                 viewport.Reset();
             }
-            if(mode==Mode.Settings&&!runtime.CanAdmin)mode=Mode.System;
             if(!fitted||fitBodies!=runtime.Bodies.Count)Reset();
             OnLayoutChanged();
         }
 
         protected override void OnLayoutChanged()
         {
-            map=AtlasChart;
+            map=AtlasChart;ApplyWorkspaceWidth();FitCommandProjection();
+        }
+
+        private void ApplyWorkspaceWidth()
+        {
+            canvas.SetWorkspaceWidth(wideWorkspace);
+            if(Math.Abs(canvas.WidthFactor-appliedWorkspaceWidth)<.001f)return;
+            appliedWorkspaceWidth=canvas.WidthFactor;
+            FitCommandProjection();
+            // The stored centre and zoom remain intact across layout changes.
         }
 
         private SystemConquestCatalog.Body Body()
@@ -108,14 +120,14 @@ namespace Conquest
             {
                 lo=new Vector2D(region.Left,region.Top);hi=lo+new Vector2D(region.Span);
             }
-            var r=AtlasChart.Pixels;
+            var r=canvas.Pixels(AtlasChart);
             camera.Fit(lo,hi,new Vector2(r.Width,r.Height));fitted=runtime.Bodies.Count>0;
             fitBodies=runtime.Bodies.Count;viewport.Reset();
         }
 
         protected override void OnUpdate(bool hasFocus)
         {
-            if(!hasFocus)return;
+            if(!hasFocus)return;ApplyWorkspaceWidth();
             if(mode==Mode.Planet||mode==Mode.Faction&&!commandOrbit)UpdateTerrain();
             if((!fitted||fitBodies!=runtime.Bodies.Count)&&runtime.Bodies.Count>0)Reset();
             if(Body()==null&&runtime.Bodies.Count>0)body=runtime.PreferredBody;
@@ -180,7 +192,7 @@ namespace Conquest
         private static Vector2D Coordinates(SystemConquestCatalog.Body b){return new Vector2D(b.Centre.X,b.Centre.Z);}
         private static Vector2 CentreOf(Rectangle r){return new Vector2(r.X+r.Width*.5f,r.Y+r.Height*.5f);}
         private static Vector2 Local(ConquestRect r,Vector2 p){return new Vector2((p.X-r.X)/r.W,(p.Y-r.Y)/r.H);}
-        private void Switch(Mode m){mode=m;page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;dispatchSweep=false;productionSite=0;}
+        private void Switch(Mode m){commandTarget=false;mode=m;page=0;rosterOpen=false;dragging=false;lastBody=0;dispatchScout=0;dispatchSweep=false;productionSite=0;}
 
         private void Pick(long id,Vector2 pixel)
         {
@@ -193,19 +205,23 @@ namespace Conquest
         protected override void OnHandleInput()
         {
             Vector2 cursor;var input=MyAPIGateway.Input;
-            if(input==null||!MyScreenSpace.TryGetCursorPosition(out cursor))return;
+            if(input==null||!canvas.TryCursor(out cursor))return;
             bool click=input.IsNewLeftMousePressed();
-            if(mode==Mode.Faction){HandleCommandInput(cursor,click);return;}
             if(click)
             {
                 if(voyageSite!=0&&VoyageInput(cursor))return;
                 if(SystemTab.Contains(cursor)){voyageCell=-1;Switch(Mode.System);return;}
                 if(PlanetTab.Contains(cursor)&&body!=0){voyageCell=-1;Switch(Mode.Planet);return;}
                 if(FactionTab.Contains(cursor)){voyageSite=0;voyageCell=-1;Switch(Mode.Faction);return;}
-                if(SettingsTab.Contains(cursor)&&runtime.CanAdmin){voyageSite=0;voyageCell=-1;Switch(Mode.Settings);return;}
+                if(SettingsTab.Contains(cursor)){voyageSite=0;voyageCell=-1;Switch(Mode.Settings);return;}
                 if(mode==Mode.Settings)
-                {if(Toggle.Contains(cursor))runtime.ToggleClock();if(Step.Contains(cursor))runtime.StepAdmin();return;}
-                                if(mode==Mode.Planet)
+                {
+                    if(WideSetting.Contains(cursor)){wideWorkspace=!wideWorkspace;ApplyWorkspaceWidth();}
+                    else if(runtime.CanAdmin){if(Toggle.Contains(cursor))runtime.ToggleClock();if(Step.Contains(cursor))runtime.StepAdmin();}
+                    return;
+                }
+                if(mode==Mode.Faction){HandleCommandInput(cursor,true);return;}
+                if(mode==Mode.Planet)
                 {
                     long scout=runtime.OwnScout(body);
                     if(scout!=0&&Dispatch.Contains(cursor)){dispatchScout=dispatchScout==scout?0:scout;dispatchSweep=false;return;}
@@ -224,6 +240,7 @@ namespace Conquest
                     return;
                 }
             }
+            if(mode==Mode.Faction){HandleCommandInput(cursor,false);return;}
             if(mode==Mode.Settings)return;
             if(mode==Mode.Planet&&rosterOpen&&FactionPopup.Contains(cursor))
             {
@@ -233,7 +250,7 @@ namespace Conquest
                 return;
             }
             var rect=mode==Mode.Planet?map:AtlasChart;
-            var px=MyScreenSpace.NormalizedToPixels(cursor);
+            var px=canvas.ToPixels(cursor);
             if(input.IsNewRightMousePressed()&&rect.Contains(cursor))
             {
                 dragging=true;lastBody=0;press=mode==Mode.Planet?Local(rect,cursor):px;
@@ -251,7 +268,7 @@ namespace Conquest
             {
                 lastBody=0;
                 if(mode==Mode.Planet)viewport.ChangeZoom(Math.Sign(wheel),Local(rect,cursor));
-                else camera.ChangeZoom(Math.Sign(wheel),px,CentreOf(rect.Pixels));
+                else camera.ChangeZoom(Math.Sign(wheel),px,CentreOf(canvas.Pixels(rect)));
             }
             if(click&&mode==Mode.Planet&&voyageSite!=0)
             {
@@ -283,7 +300,7 @@ namespace Conquest
             {
                 if(IsChartDoubleClick(lastBody,lastClick,DateTime.UtcNow.Ticks,lastPickPixel,px))
                 {Switch(Mode.Planet);viewport.Reset();return;}
-                var hit=systemAtlas.Hit(camera,rect.Pixels,runtime.Bodies,body,px);
+                var hit=systemAtlas.Hit(camera,canvas.Pixels(rect),runtime.Bodies,body,px);
                 if(hit!=null&&voyageSite!=0)
                 {body=hit.Id;voyageCell=-1;Switch(Mode.Planet);viewport.Reset();return;}
                 if(hit!=null)Pick(hit.Id,px);else lastBody=0;
@@ -299,23 +316,11 @@ namespace Conquest
         protected override void OnDraw(float transitionAlpha)
         {
             canvas.Alpha=transitionAlpha;Vector2 cursor=Vector2.Zero;
-            canvas.HasCursor=HasFocus&&MyScreenSpace.TryGetCursorPosition(out cursor);canvas.Cursor=cursor;
+            canvas.HasCursor=HasFocus&&canvas.TryCursor(out cursor);canvas.Cursor=cursor;
             var s=runtime.State;var b=Body();
+            DrawWorkspaceHeader(s,b);
             if(mode==Mode.Faction){DrawFactionManagement(s);return;}
-            canvas.Text("CONQUEST",.054f,.053f,.32f,1.14f,Color.White);
-            canvas.Text(s==null?"SURVEYING FOUNDING SITES":s.Winner>=0?"VICTOR: "+s.Factions[s.Winner].Tag:"SYSTEM TURN "+s.Turn+"  /  "+s.Factions.Count+" FACTIONS",.60f,.065f,.345f,.69f,ConquestCanvas.Gold);
-            canvas.Button(SystemTab,"System Map",mode==Mode.System);
-            canvas.Button(PlanetTab,b==null?"Planet Map":"Planet Map / "+b.Name,mode==Mode.Planet,b!=null);
-                        if(mode==Mode.Planet&&runtime.OwnScout(body)!=0)
-            {
-                canvas.Button(Dispatch,dispatchScout==0?"Survey":dispatchSweep?"Pick sweep":"Pick site",dispatchScout!=0);
-                canvas.Button(Recall,"Recall");canvas.Button(ReconGPS,"Intel GPS");
-            }
-            canvas.Button(FactionTab,"Faction",mode==Mode.Faction);
-            if(runtime.CanAdmin)canvas.Button(SettingsTab,"Settings",mode==Mode.Settings);
             if(mode==Mode.Settings){DrawSettings(s);return;}
-            Icon(FitButton,false);
-            Icon(Centre,true);
             if(mode==Mode.System)
             {
                 DrawSystem();
@@ -327,20 +332,58 @@ namespace Conquest
                 if(rosterOpen)DrawFactionPopup(s);
                 else DrawProduction(s);
             }
+            Icon(FitButton,false);Icon(Centre,true);
             if(s==null)canvas.Text(runtime.Status+"  /  "+runtime.Surveyed+" HQs",.600f,.898f,.343f,.60f,Muted);
             if(voyageSite!=0)DrawVoyagePicker(s);
             DrawHover(s);
         }
 
+        private void DrawWorkspaceHeader(GalaxyCampaignSave s,SystemConquestCatalog.Body selected)
+        {
+            canvas.WorkspaceShell();
+            var native=runtime.NativePlayerFaction();
+            var badge=new ConquestRect(.024f,.030f,.053f,.063f);
+            canvas.CommandPanel(badge);
+            CommandCentered(native==null?"CQ":native.Tag,badge,.84f,Color.White);
+            canvas.Text("CONQUEST / "+(mode==Mode.Faction?"FACTION COMMAND":mode==Mode.Planet?"PLANET MAP":
+                mode==Mode.Settings?"SETTINGS":"SYSTEM MAP"),.090f,.027f,.455f,1.00f,Color.White);
+            canvas.Text(native==null?"Strategic command":native.Name,.091f,.066f,.349f,.66f,CommandDim);
+            if(mode==Mode.Faction)
+            {
+                int owner=runtime.ReconOwner();
+                RefreshCommand(s,owner);
+                CommandStatPanel(.563f,.110f,"Credits",owner>=0&&s!=null?CommandNumber(s.Factions[owner].Credits):"--",ConquestCanvas.Gold,"credits");
+                CommandStatPanel(.676f,.096f,"Ore stored",owner>=0?CommandNumber(commandOre):"--",CommandBlue,"cargo");
+                CommandStatPanel(.775f,.102f,"Components",owner>=0?CommandNumber(commandParts):"--",Color.White,"facility");
+            }
+            else canvas.Text(s==null?"Surveying founding sites":s.Winner>=0?"Victor: "+s.Factions[s.Winner].Tag:
+                (s.AutoAdvance?"Live":"Paused")+"  /  Turn "+s.Turn+"  /  "+s.Factions.Count+" factions",
+                .563f,.039f,.350f,.64f,CommandDim);
+            canvas.Button(SystemTab,"System Map",mode==Mode.System);
+            canvas.Button(PlanetTab,"Planet Map",mode==Mode.Planet,selected!=null);
+            canvas.Button(FactionTab,"Faction",mode==Mode.Faction);
+            canvas.Button(SettingsTab,"Settings",mode==Mode.Settings);
+        }
+
         private void DrawAtlasFrame()
-        {canvas.Rect(new ConquestRect(.040f,.165f,.920f,.726f),new Color(15,24,35,245));}
+        {
+            canvas.CommandPanel(new ConquestRect(.019f,.113f,.962f,.740f));
+            canvas.CommandPanel(new ConquestRect(.019f,.862f,.962f,.072f));
+        }
+
+        private void DrawAtlasShade(ConquestRect chart)
+        {
+            canvas.CommandFade(new ConquestRect(chart.X,chart.Y,chart.W,.025f),new Color(5,11,20,104),true);
+            canvas.CommandFade(new ConquestRect(chart.X,chart.Y+chart.H-.052f,chart.W,.052f),new Color(5,11,20,134),false);
+        }
 
         private void DrawSystem()
         {
             DrawAtlasFrame();
-            canvas.Text("STRATEGIC ATLAS    /    X-Z PROJECTION",.058f,.166f,.425f,.58f,new Color(153,177,200));
-            canvas.Text(camera.Zoom.ToString("0.#",CultureInfo.InvariantCulture)+"x",.895f,.166f,.04f,.59f,Muted);
+            canvas.Text("STRATEGIC ATLAS    /    X-Z PROJECTION",.035f,.130f,.476f,.65f,new Color(153,177,200));
+            canvas.Text(camera.Zoom.ToString("0.#",CultureInfo.InvariantCulture)+"x",.531f,.130f,.040f,.57f,Muted);
             systemAtlas.Draw(canvas,AtlasChart,camera,runtime.Bodies,body,globe,painted,Tint);
+            DrawAtlasShade(AtlasChart);
             if(runtime.State!=null)
             {
                 DrawExpeditionTracks(runtime.State);DrawOrbitalGuards(runtime.State);
@@ -348,17 +391,16 @@ namespace Conquest
             if(runtime.State!=null)
             {
                 var point=runtime.PlayerPosition;
-                var pixel=camera.Project(new Vector2D(point.X,point.Z),CentreOf(AtlasChart.Pixels));
-                var r=AtlasChart.Pixels;
+                var pixel=camera.Project(new Vector2D(point.X,point.Z),CentreOf(canvas.Pixels(AtlasChart)));
+                var r=canvas.Pixels(AtlasChart);
                 if(pixel.X>=r.Left&&pixel.X<r.Right&&pixel.Y>=r.Top&&pixel.Y<r.Bottom)
-                    using(MyScreenSpace.UsingScissorRectangle(AtlasChart.Bounds,MyScreenSpaceLayer.BelowHud))
-                        PlayerPin(MyScreenSpace.PixelsToNormalized(pixel),AtlasChart);
+                    using(canvas.Clip(AtlasChart))
+                        PlayerPin(canvas.FromPixels(pixel),AtlasChart);
             }
-            canvas.Rect(new ConquestRect(.054f,.831f,.892f,.001f),ConquestCanvas.Hairline);
             Legend(.059f,"Faction control",new Color(85,139,174));
             Legend(.195f,"Contested",GalaxyAtlas.Contested);
             Legend(.304f,"Unclaimed",new Color(44,55,67));
-            if(runtime.State!=null)canvas.Text("YOU: "+runtime.LocationText,.448f,.845f,.480f,.60f,ConquestCanvas.Accent);
+            if(runtime.State!=null)canvas.Text("YOU: "+runtime.LocationText,.448f,.876f,.480f,.60f,ConquestCanvas.Accent);
         }
 
         private bool ExpeditionVisible(GalaxyCampaignSave s,GalaxyExpedition r)
@@ -370,8 +412,8 @@ namespace Conquest
         private void DrawOrbitalGuards(GalaxyCampaignSave s)
         {
             int own=runtime.ReconOwner();
-            var chart=AtlasChart.Pixels;
-            using(MyScreenSpace.UsingScissorRectangle(AtlasChart.Bounds,MyScreenSpaceLayer.BelowHud))
+            var chart=canvas.Pixels(AtlasChart);
+            using(canvas.Clip(AtlasChart))
             foreach(var op in s.Operations)
             {
                 if(!GalaxyOrbitalGuard.OrbitalCraft(op)||op.GuardWorld==0||op.GuardTurn<s.Turn-1||
@@ -384,8 +426,8 @@ namespace Conquest
 
         private void DrawExpeditionTracks(GalaxyCampaignSave s)
         {
-            var chart=AtlasChart.Pixels;
-            using(MyScreenSpace.UsingScissorRectangle(AtlasChart.Bounds,MyScreenSpaceLayer.BelowHud))
+            var chart=canvas.Pixels(AtlasChart);
+            using(canvas.Clip(AtlasChart))
             foreach(var route in s.Expeditions)
             {
                 Vector3D point;
@@ -402,16 +444,16 @@ namespace Conquest
 
         private void Legend(float x,string label,Color color)
         {
-            canvas.Rect(new ConquestRect(x,.850f,.008f,.009f),color);
-            canvas.Text(label,x+.014f,.842f,.123f,.58f,Muted);
+            canvas.CommandRound(new ConquestRect(x,.882f,.008f,.009f),3,color);
+            canvas.Text(label,x+.014f,.874f,.123f,.58f,Muted);
         }
 
         private void Icon(ConquestRect box,bool centre)
         {
             bool over=canvas.HasCursor&&box.Contains(canvas.Cursor);
             bool enabled=!centre||runtime.State!=null;
-            canvas.Rect(box,!enabled?ConquestCanvas.Panel:over?ConquestCanvas.Hover:ConquestCanvas.Surface);
-            var pixel=CentreOf(box.Pixels);
+            canvas.Button(box,"",false,enabled);
+            var pixel=CentreOf(canvas.Pixels(box));
             Color tint=!enabled?Muted*.48f:over?ConquestCanvas.Accent:new Color(205,226,240);
             if(centre)
             {
@@ -492,7 +534,7 @@ namespace Conquest
             int level=GalaxyFacilityBalance.Level(site);
             var choices=GalaxyProduction.Options(kind);
             int jobs=GalaxyProduction.Jobs(state,site.Id,site.World,site.Owner,site.Home)+GalaxyExpeditions.QueuedAt(state,site.Id);
-            canvas.Rect(ProductionPopup,new Color(19,31,43,251));
+            canvas.CommandPanel(ProductionPopup);
             canvas.Text(AssetCatalogue.Get(kind).Name+" #"+site.Id,.649f,.218f,.236f,.76f,Color.White);
             canvas.Button(ProductionClose,"X");
             var world=GalaxyCampaignRules.Find(state,site.World);
@@ -557,7 +599,7 @@ namespace Conquest
                 return;
             }
             var world=s==null?null:GalaxyCampaignRules.Find(s,body);
-            canvas.Rect(ConfirmVoyageBox,new Color(19,31,43,251));
+            canvas.CommandPanel(ConfirmVoyageBox);
             canvas.Text("CONFIRM VOYAGE",.653f,.653f,.265f,.65f,Color.White);
             canvas.Text((world==null?"Planet":world.Name)+" / Sector "+(voyageCell+1)+" / "+
                 GalaxyExpeditions.Cost(voyageKind)/1000+"k SC",.653f,.693f,.265f,.53f,Muted);
@@ -581,19 +623,19 @@ namespace Conquest
             if(mode==Mode.Planet&&rosterOpen&&FactionPopup.Contains(cursor))return;
             if(mode==Mode.System&&AtlasChart.Contains(cursor))
             {
-                var pixel=MyScreenSpace.NormalizedToPixels(cursor);
+                var pixel=canvas.ToPixels(cursor);
                 if(state!=null)
                 foreach(var route in state.Expeditions)
                 {
                     Vector3D track;
                     if(!ExpeditionVisible(state,route)||!runtime.TryNpcVoyagePosition(route.Id,out track)&&!GalaxyExpeditions.Track(state,route,runtime.ExpeditionRoundFraction,out track))continue;
-                    var contact=camera.Project(new Vector2D(track.X,track.Z),CentreOf(AtlasChart.Pixels));
+                    var contact=camera.Project(new Vector2D(track.X,track.Z),CentreOf(canvas.Pixels(AtlasChart)));
                     if(Vector2.DistanceSquared(pixel,contact)>100)continue;
                     var target=GalaxyCampaignRules.Find(state,route.Destination);
                     Tooltip(state.Factions[route.Owner].Tag+" colony expedition",GalaxyExpeditions.Status(route),
                         "Destination: "+target.Name+" sector "+(route.DestinationCell+1));return;
                 }
-                var b=systemAtlas.Hit(camera,AtlasChart.Pixels,runtime.Bodies,body,pixel);
+                var b=systemAtlas.Hit(camera,canvas.Pixels(AtlasChart),runtime.Bodies,body,pixel);
                 if(b!=null)
                 {
                     int hqs=0,held=0,local=0;
@@ -603,11 +645,11 @@ namespace Conquest
                         var w=GalaxyCampaignRules.Find(state,b.Id);
                         if(w!=null){local=GalaxyOpeningPopulation.Count(w);foreach(int slot in w.Control)if(slot>=0)held++;}
                     }
-                    Tooltip(b.Name,local+" factions  /  "+hqs+" HQs", 
+                    Tooltip(b.Name,local+" factions  /  "+hqs+" HQs",
                         held+" surface sectors held  /  Double-click to open");return;
                 }
                 if(state==null||!GalaxySpaceControl.Valid(state.Space))return;
-                var p=camera.Unproject(pixel,CentreOf(AtlasChart.Pixels));
+                var p=camera.Unproject(pixel,CentreOf(canvas.Pixels(AtlasChart)));
                 string code=GalaxyAtlas.Sector(state.Space,p);
                 if(code.Length==0)return;
                 var space=state.Space;
@@ -623,7 +665,7 @@ namespace Conquest
             if(mode==Mode.Planet&&state!=null&&projection!=null&&map.Contains(cursor))
             {
                 PlanetMarker marker;
-                if(TryPickMarker(state,MyScreenSpace.NormalizedToPixels(cursor),out marker))
+                if(TryPickMarker(state,canvas.ToPixels(cursor),out marker))
                 {
                     if(marker.Headquarters!=null)
                     {
@@ -681,16 +723,16 @@ namespace Conquest
         {
             const float width=.247f;float height=detail?.085f:.062f;
             float x=cursor.X+.014f,y=cursor.Y+.020f;
-            if(x+width>.948f)x=cursor.X-width-.014f;
-            if(y+height>.898f)y=cursor.Y-height-.014f;
-            return new ConquestRect(Math.Max(.052f,x),Math.Max(.107f,y),width,height);
+            if(x+width>.971f)x=cursor.X-width-.014f;
+            if(y+height>.934f)y=cursor.Y-height-.014f;
+            return new ConquestRect(Math.Max(.029f,x),Math.Max(.113f,y),width,height);
         }
 
         private void Tooltip(string title,string detail,string extra)
         {
             var r=TooltipBox(canvas.Cursor,extra!=null);
-            canvas.Rect(r,new Color(9,17,26,252));
-            canvas.Rect(new ConquestRect(r.X,r.Y,.002f,r.H),ConquestCanvas.Accent);
+            canvas.CommandPanel(r);
+            canvas.CommandRound(new ConquestRect(r.X+.003f,r.Y+.009f,.002f,r.H-.018f),2,ConquestCanvas.Accent);
             canvas.Text(title,r.X+.009f,r.Y+.006f,r.W-.016f,.66f,ConquestCanvas.Gold);
             canvas.Text(detail,r.X+.009f,r.Y+.029f,r.W-.016f,.63f,Color.White);
             if(extra!=null)canvas.Text(extra,r.X+.009f,r.Y+.052f,r.W-.016f,.57f,Muted);
@@ -715,7 +757,7 @@ namespace Conquest
         {
             int size=mode==Mode.System?7:4;
             canvas.Marker(at,size,Color.White,mode==Mode.System);
-            canvas.RingPixels(MyScreenSpace.NormalizedToPixels(at),size+3,new Color(94,235,255));
+            canvas.RingPixels(canvas.ToPixels(at),size+3,new Color(94,235,255));
             float x=at.X+.009f;
             if(x+.045f>bounds.X+bounds.W)x=at.X-.043f;
             float y=Math.Max(bounds.Y+.003f,Math.Min(bounds.Y+bounds.H-.020f,at.Y-.015f));
@@ -747,7 +789,7 @@ namespace Conquest
         {
             Vector2 at;
             if(!view.Project(PlanetMapProjection.Coordinates(direction),chart,out at))return;
-            marker.Source=MyScreenSpace.NormalizedToPixels(at);
+            marker.Source=canvas.ToPixels(at);
             if(!GalaxyMapSymbols.TryPlace(marker.Source,marker.Radius,bounds,markerOccupancy,out marker.Point,marker.Preview))return;
             planetMarkers.Add(marker);
         }
@@ -758,7 +800,7 @@ namespace Conquest
             if(w==null)return;
             if(showPlayer)
             {
-                var px=MyScreenSpace.NormalizedToPixels(player);
+                var px=canvas.ToPixels(player);
                 markerOccupancy.Add(new Vector3(px.X,px.Y,7));
             }
             foreach(var h in s.Sites)
@@ -808,8 +850,8 @@ namespace Conquest
         private void RosterIcon()
         {
             bool over=canvas.HasCursor&&RosterButton.Contains(canvas.Cursor);
-            canvas.Rect(RosterButton,rosterOpen?ConquestCanvas.Selected:over?ConquestCanvas.Hover:ConquestCanvas.Surface);
-            var p=CentreOf(RosterButton.Pixels);
+            canvas.Button(RosterButton,"",rosterOpen);
+            var p=CentreOf(canvas.Pixels(RosterButton));
             var tint=rosterOpen||over?ConquestCanvas.Accent:new Color(205,226,240);
             for(int y=-7;y<=7;y+=7)
             {
@@ -821,17 +863,17 @@ namespace Conquest
         private void PopupArrow(ConquestRect button,int sign,bool enabled)
         {
             bool over=enabled&&canvas.HasCursor&&button.Contains(canvas.Cursor);
-            canvas.Rect(button,over?ConquestCanvas.Hover:ConquestCanvas.Surface);
-            var p=CentreOf(button.Pixels);var tip=p+new Vector2(sign*4,0);
-            var tint=enabled?ConquestCanvas.Accent:Muted*.45f;
+            canvas.Button(button,"",false,enabled);
+            var p=CentreOf(canvas.Pixels(button));var tip=p+new Vector2(sign*4,0);
+            var tint=enabled?(over?Color.White:ConquestCanvas.Accent):Muted*.45f;
             canvas.LinePixels(tip,p+new Vector2(sign*-3,-6),tint);
             canvas.LinePixels(tip,p+new Vector2(sign*-3,6),tint);
         }
 
         private void DrawFactionPopup(GalaxyCampaignSave s)
         {
-            canvas.Rect(FactionPopup,new Color(10,18,28,253));
-            canvas.Rect(new ConquestRect(FactionPopup.X,FactionPopup.Y,.002f,FactionPopup.H),ConquestCanvas.Accent);
+            canvas.CommandPanel(FactionPopup);
+
             canvas.Text("LOCAL FACTIONS  /  "+localSlots.Count,.677f,.187f,.240f,.69f,ConquestCanvas.Gold);
             for(int i=0;s!=null&&i<PageSize&&page*PageSize+i<localSlots.Count;i++)
             {
@@ -857,7 +899,7 @@ namespace Conquest
             LegendSymbol(AtlasSymbol.Headquarters,.162f,"Large site / HQ");
             if(viewport.Zoom<GalaxyMapSymbols.UnitDetailZoom)
             {
-                canvas.Text("Zoom in for unit details",.306f,.842f,.260f,.54f,Muted);return;
+                canvas.Text("Zoom in for unit details",.306f,.875f,.260f,.54f,Muted);return;
             }
             LegendSymbol(AtlasSymbol.Troops,.306f,"Troops / grids");
             LegendSymbol(AtlasSymbol.Scout,.446f,"Scout");
@@ -866,35 +908,39 @@ namespace Conquest
 
         private void LegendSymbol(AtlasSymbol shape,float x,string label)
         {
-            var px=MyScreenSpace.NormalizedToPixels(new Vector2(x,.852f));
-            var inset=MyScreenSpace.PixelSizeToNormalized(new Vector2(16,0)).X;
+            var px=canvas.ToPixels(new Vector2(x,.885f));
+            var inset=canvas.PixelSize(new Vector2(16,0)).X;
             GalaxyMapSymbols.Draw(canvas,shape,px,GalaxyMapSymbols.Radius(shape),new Color(139,172,194));
-            canvas.Text(label,x+inset,.842f,.105f,.54f,Muted);
+            canvas.Text(label,x+inset,.875f,.105f,.54f,Muted);
         }
 
         private void DrawPlanet(GalaxyCampaignSave s)
         {
             DrawAtlasFrame();
+            if(runtime.OwnScout(body)!=0)
+            {
+                canvas.Button(Dispatch,dispatchScout==0?"Survey":dispatchSweep?"Pick sweep":"Pick site",dispatchScout!=0);
+                canvas.Button(Recall,"Recall");canvas.Button(ReconGPS,"Intel GPS");
+            }
             canvas.Text("SURFACE ATLAS    /    "+(Body()==null?"PLANET":Body().Name.ToUpperInvariant()),
-                .058f,.166f,.425f,.58f,new Color(153,177,200));
-            canvas.Text(viewport.Zoom.ToString(CultureInfo.InvariantCulture)+"x",.895f,.166f,.04f,.59f,Muted);
+                .035f,.130f,.476f,.65f,new Color(153,177,200));
+            canvas.Text(viewport.Zoom.ToString(CultureInfo.InvariantCulture)+"x",.531f,.130f,.040f,.57f,Muted);
             DrawSurfaceChart(s,map,viewport,false);
-            canvas.Rect(new ConquestRect(.054f,.831f,.892f,.001f),ConquestCanvas.Hairline);
             PlanetMarkerLegend();
-            if(s!=null&&s.GroundRules)canvas.Text("Faint tint: influence only",.061f,.869f,.330f,.52f,Muted);
+            if(s!=null&&s.GroundRules)canvas.Text("Faint tint: influence only",.061f,.901f,.330f,.52f,Muted);
             if(s!=null)
             {
-                canvas.Text("YOU: "+runtime.LocationText,.655f,.841f,.280f,.56f,ConquestCanvas.Accent);
-                canvas.Text(runtime.CoreStatusText,.655f,.863f,.280f,.49f,Muted);
+                canvas.Text("YOU: "+runtime.LocationText,.655f,.875f,.280f,.56f,ConquestCanvas.Accent);
+                canvas.Text(runtime.CoreStatusText,.655f,.902f,.280f,.49f,Muted);
             }
-            if(geography!=null&&!geography.Ready)canvas.Text(geography.Status,.350f,.869f,.280f,.51f,Muted);
+            if(geography!=null&&!geography.Ready)canvas.Text(geography.Status,.350f,.902f,.280f,.51f,Muted);
         }
 
         private void DrawSurfaceChart(GalaxyCampaignSave s,ConquestRect chart,PlanetMapViewport view,bool command)
         {
             canvas.Rect(chart,new Color(17,25,33));
-            var crop=view.Crop(MapW,MapH);var dest=chart.Pixels;
-            using(MyScreenSpace.UsingScissorRectangle(chart.Bounds,MyScreenSpaceLayer.BelowHud))
+            var crop=view.Crop(MapW,MapH);var dest=canvas.Pixels(chart);
+            using(canvas.Clip(chart))
             {
                 bool surface=paintedBody==body&&geography!=null&&geographyBody==body&&geography.Ready;
                 if(surface)
@@ -902,7 +948,7 @@ namespace Conquest
                     var terrain=geography.Texture;
                     canvas.Texture(terrain.MaterialId,chart,view.Crop(terrain.Size.X,terrain.Size.Y));
                 }
-                if(command&&surface&&commandOverlay.Ready)commandOverlay.Draw(canvas,chart,view);
+                if(surface&&smoothFactionColours==command&&commandOverlay.Ready)commandOverlay.Draw(canvas,chart,view);
                 else if(paintedBody==body)foreach(var run in runs)
                 {
                     if(run.Y<crop.Top||run.Y>=crop.Bottom)continue;
@@ -924,6 +970,7 @@ namespace Conquest
                         new Color((int)(tint.R*.53),(int)(tint.G*.53),(int)(tint.B*.53));
                     canvas.FillPixels(new Rectangle(x,y,right-x,bottom-y),run.Edge?(command?Color.Lerp(tint,new Color(194,229,242),.24f):tint):cover);
                 }
+                if(!command)DrawAtlasShade(chart);
                 var w=s==null?null:GalaxyCampaignRules.Find(s,body);
                 Vector2 you=Vector2.Zero;
                 bool showPlayer=w!=null&&runtime.PreferredBody==body&&view.Project(
@@ -936,11 +983,13 @@ namespace Conquest
 
         private readonly GalaxyCommandTerritoryRaster commandOverlay=new GalaxyCommandTerritoryRaster();
         private int[] commandOwnership;
+        private bool smoothFactionColours;
         private void UpdateCommandOverlay(GalaxyCampaignSave state)
         {
-            if(mode!=Mode.Faction||commandOrbit)return;
-            UpdateCommandPalette(state,runtime.ReconOwner());
-            commandOverlay.Update(commandOwnership,commandPalette);
+            if(mode!=Mode.Planet&&(mode!=Mode.Faction||commandOrbit))return;
+            smoothFactionColours=mode==Mode.Faction;
+            if(smoothFactionColours)UpdateCommandPalette(state,runtime.ReconOwner());
+            commandOverlay.Update(commandOwnership,smoothFactionColours?commandPalette:mapColours);
         }
 
         private string PlayerStance(GalaxyFaction f)
@@ -954,13 +1003,28 @@ namespace Conquest
 
         private void DrawSettings(GalaxyCampaignSave s)
         {
-            canvas.Rect(new ConquestRect(.044f,.182f,.622f,.456f),ConquestCanvas.Panel);
-            canvas.Section("ADMIN / CAMPAIGN CLOCK",.061f,.202f,.550f,ConquestCanvas.Gold);
-            canvas.Text("Auto advance: one round per hour of active gameplay.",.061f,.254f,.553f,.72f,Muted);
-            canvas.Button(Toggle,s!=null&&!s.AutoAdvance?"Resume clock":"Pause clock",false,s!=null);
-            canvas.Button(Step,"Advance one system turn",false,s!=null);
-            if(s!=null)canvas.Text("System turn "+s.Turn+"   /   Seed "+s.Seed.ToString(CultureInfo.InvariantCulture),
-                .062f,.432f,.549f,.70f,Muted);
+            canvas.CommandPanel(new ConquestRect(.019f,.123f,.467f,.500f));
+            canvas.Text("WORKSPACE",.045f,.148f,.421f,.87f,Color.White);
+            canvas.Text("Display and map navigation",.045f,.192f,.421f,.61f,CommandDim);
+            canvas.Rect(new ConquestRect(.045f,.236f,.421f,.001f),ConquestCanvas.Hairline);
+            canvas.Button(WideSetting,wideWorkspace?"Wide layout: On":"Wide layout: Off",wideWorkspace);
+            canvas.Wrapped("Use more horizontal space on wide displays. The map and its controls expand together.",
+                new ConquestRect(.047f,.363f,.415f,.065f),.61f,.026f,2,CommandDim);
+            canvas.Text("Mouse wheel: zoom   /   Right-drag: pan",.047f,.470f,.415f,.62f,Color.White);
+            canvas.Text("Ctrl+Shift+Q opens Conquest   /   Esc closes it",.047f,.516f,.415f,.57f,CommandDim);
+
+            canvas.CommandPanel(new ConquestRect(.506f,.123f,.475f,.500f));
+            canvas.Text(runtime.CanAdmin?"CAMPAIGN CLOCK":"CAMPAIGN STATUS",.532f,.148f,.421f,.87f,Color.White);
+            canvas.Text("One round per hour of active gameplay.",.532f,.192f,.421f,.61f,CommandDim);
+            canvas.Rect(new ConquestRect(.532f,.236f,.422f,.001f),ConquestCanvas.Hairline);
+            if(s!=null)canvas.Text("System turn "+s.Turn+"  /  "+(s.AutoAdvance?"Live":"Paused"),.532f,.257f,.421f,.67f,CommandBlue);
+            if(runtime.CanAdmin)
+            {
+                canvas.Button(Toggle,s!=null&&!s.AutoAdvance?"Resume clock":"Pause clock",false,s!=null);
+                canvas.Button(Step,"Advance one system turn",false,s!=null);
+                if(s!=null)canvas.Text("Seed  "+s.Seed.ToString(CultureInfo.InvariantCulture),.532f,.462f,.421f,.58f,CommandDim);
+            }
+            else canvas.Text("Only the campaign host can change the clock.",.532f,.315f,.421f,.62f,CommandDim);
         }
     }
 }

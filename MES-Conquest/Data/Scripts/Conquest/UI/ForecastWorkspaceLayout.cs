@@ -22,7 +22,8 @@ namespace Conquest
             {
                 ConquestRect r=MenuRow(i);
                 bool selected=(int)active==i,hover=c.HasCursor&&r.Contains(c.Cursor);
-                c.Rect(r,hover?ConquestCanvas.Hover:selected?ConquestCanvas.Selected:ConquestCanvas.Surface);
+                c.CommandRound(r,6,hover?ConquestCanvas.Hover:selected?ConquestCanvas.Selected:ConquestCanvas.Surface);
+                if(selected)c.CommandFade(r.Inset(.002f,.003f),new VRageMath.Color(48,142,180,118),false);
                 if(selected)c.Rect(new ConquestRect(r.X,r.Y,.003f,r.H),ConquestCanvas.Accent);
                 c.Text(Names[i],r.X+.011f,r.Y+.008f,r.W-.021f,.79f,ColorFor(selected));
                 c.Text(Details[i],r.X+.011f,r.Y+.038f,r.W-.021f,.61f,ConquestCanvas.Muted);

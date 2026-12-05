@@ -209,7 +209,7 @@ namespace Conquest
             c.Section("STAR SYSTEM / POLITICAL ATLAS",.045f,.177f,.38f,ConquestCanvas.Gold);
             c.Text("X/Z chart   /   "+camera.Zoom.ToString("0.#",CultureInfo.InvariantCulture)+"x",
                 .439f,.186f,.217f,.67f,ConquestCanvas.Muted);
-            c.Rect(new ConquestRect(.039f,.218f,.636f,.687f),ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.039f,.218f,.636f,.687f));
             c.Rect(Chart,new Color(10,16,24));
             var frame=Chart.Pixels;
             using(MyScreenSpace.UsingScissorRectangle(Chart.Bounds,MyScreenSpaceLayer.BelowHud))
@@ -230,7 +230,7 @@ namespace Conquest
             c.Button(Centre,"Centre selected",false,Selected()!=null);
             c.Button(Hemisphere,farSide?"Show near side":"Show far side",farSide,atlasState!=null);
             c.Text("Wheel zoom  /  RMB pan  /  Double-click to open",.047f,.873f,.615f,.63f,ConquestCanvas.Muted);
-            c.Rect(new ConquestRect(.689f,.174f,.272f,.732f),ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.689f,.174f,.272f,.732f));
             c.Text("PLANETS / MOONS",.704f,.195f,.246f,.84f,Color.White);
             for(int i=0;i<PageSize&&page*PageSize+i<catalog.Bodies.Count;i++)
             {

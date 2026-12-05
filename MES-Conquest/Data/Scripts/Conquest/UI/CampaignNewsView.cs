@@ -121,7 +121,7 @@ namespace Conquest
                         ?factions.StarterColor(data.Territories[e.ActorSlot]):ConquestCanvas.Muted;
                     Color severity=e.Severity==CampaignEventSeverity.Critical?CriticalColor:
                         e.Severity==CampaignEventSeverity.Significant?ConquestCanvas.Gold:ConquestCanvas.Muted;
-                    c.Rect(row,c.HasCursor&&row.Contains(c.Cursor)&&e.ActorSlot>=0?ConquestCanvas.Hover:ConquestCanvas.Surface*.75f);
+                    c.CommandRound(row,5,c.HasCursor&&row.Contains(c.Cursor)&&e.ActorSlot>=0?ConquestCanvas.Hover:ConquestCanvas.Surface*.75f);
                     c.Rect(new ConquestRect(row.X,row.Y+.004f,.003f,.045f),actor);
                     c.Text(e.TimeLabel+" / "+e.Category+" / "+e.Severity,row.X+.010f,row.Y+.003f,row.W-.017f,.58f,severity);
                     c.Wrapped(e.Message,new ConquestRect(row.X+.010f,row.Y+.022f,row.W-.017f,.034f),.68f,.016f,2,Color.White);

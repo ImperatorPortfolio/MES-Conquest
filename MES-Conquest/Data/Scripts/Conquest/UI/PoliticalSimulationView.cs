@@ -252,8 +252,8 @@ namespace Conquest
         {
             bool admin=simulation.Authorized;
             bool running=advanceRemaining>0;
-            c.Rect(new ConquestRect(.040f,.159f,.630f,.080f),ConquestCanvas.Panel);
-            c.Rect(ForecastWorkspaceLayout.Rail,ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.040f,.159f,.630f,.080f));
+            c.CommandPanel(ForecastWorkspaceLayout.Rail);
 
             if(admin)
             {
@@ -341,7 +341,7 @@ namespace Conquest
             }
             var winner=state.StrategicWinner==0||perspective&&state.StrategicWinner!=state.Colonies[selected].Id?null:state.Colonies.Find(colony=>colony.Id==state.StrategicWinner);
             c.Text(winner==null?viewport.Zoom+"x  /  Scroll to zoom   |   Right-drag to pan   |   Click to inspect":winner.Tag+" controls all "+TerritorialControl.Count+" regions",.047f,.674f,.615f,.63f,winner==null?ConquestCanvas.Muted:ConquestCanvas.Gold);
-            c.Rect(new ConquestRect(.040f,.747f,.630f,.160f),ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.040f,.747f,.630f,.160f));
             c.Button(PrevFaction,"< Faction",false,selected>0);
             c.Button(NextFaction,"Faction >",false,selected+1<state.Colonies.Count);
             if(siteGps==null)c.Button(Focus,"Focus HQ");

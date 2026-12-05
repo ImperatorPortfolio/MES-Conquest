@@ -39,7 +39,7 @@ namespace Conquest
 
         public void Draw(ConquestCanvas c)
         {
-            c.Rect(new ConquestRect(.045f,.167f,.421f,.738f),ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.045f,.167f,.421f,.738f));
             c.Section("MAP & WAYPOINTS",.055f,.182f,.40f,Color.White);
             for(int i=0;i<PlayerLabels.Length;i++)
             {
@@ -51,7 +51,7 @@ namespace Conquest
             c.Wrapped(playerFeedback,new ConquestRect(.055f,.795f,.40f,.057f),.68f,.022f,2,ConquestCanvas.Gold);
             c.Text("Ctrl+Shift+Q opens this workspace.",.055f,.866f,.40f,.63f,ConquestCanvas.Muted);
             if(!canAdmin()){adminFeedback="";return;}
-            c.Rect(new ConquestRect(.504f,.167f,.450f,.738f),ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.504f,.167f,.450f,.738f));
             c.Section("ADMINISTRATION",.515f,.182f,.425f,ConquestCanvas.Gold);
             c.Text("Turn controls are on the Planet Map.",.515f,.215f,.425f,.62f,ConquestCanvas.Muted);
             for(int i=0;i<AdminLabels.Length;i++)

@@ -26,17 +26,15 @@ namespace Conquest
         private int commandOwner=-2,commandOre,commandParts,commandHqs;
         private static readonly Color CommandBlue=new Color(107,222,247),CommandGreen=new Color(114,221,159),
             CommandOrange=new Color(246,164,92),CommandDim=new Color(147,171,192),CommandBg=new Color(9,17,26);
-        private static readonly ConquestRect CommandLeft=new ConquestRect(.019f,.175f,.377f,.610f),
-            CommandMid=new ConquestRect(.403f,.175f,.225f,.610f),CommandRight=new ConquestRect(.635f,.175f,.346f,.610f),
-            CommandFoot=new ConquestRect(.019f,.796f,.962f,.153f),CommandChart=new ConquestRect(.022f,.224f,.371f,.558f),
+        private static readonly ConquestRect CommandLeft=new ConquestRect(.009f,.175f,.387f,.610f),
+            CommandMid=new ConquestRect(.403f,.175f,.225f,.610f),CommandRight=new ConquestRect(.635f,.175f,.356f,.610f),
+            CommandFoot=new ConquestRect(.009f,.796f,.982f,.153f),CommandChart=new ConquestRect(.012f,.224f,.381f,.558f),
             CommandOrbit=new ConquestRect(.281f,.184f,.050f,.032f),CommandPlanet=new ConquestRect(.337f,.184f,.050f,.032f),
-            CommandSettings=new ConquestRect(.884f,.040f,.075f,.037f),
             CommandBuild=new ConquestRect(.516f,.186f,.104f,.032f),
             CommandPrimary=new ConquestRect(.647f,.573f,.192f,.044f),CommandLocate=new ConquestRect(.847f,.573f,.121f,.044f),
             CommandRecall=new ConquestRect(.647f,.700f,.152f,.035f),CommandPad=new ConquestRect(.808f,.700f,.160f,.035f),
             CommandPrev=new ConquestRect(.414f,.740f,.054f,.032f),CommandNext=new ConquestRect(.562f,.740f,.054f,.032f);
-        private static readonly ConquestRect FactionTab=new ConquestRect(.376f,.104f,.101f,.041f),
-            CommandExpand=new ConquestRect(.244f,.184f,.031f,.032f),CommandNewScout=new ConquestRect(.414f,.713f,.202f,.023f);
+        private static readonly ConquestRect CommandExpand=new ConquestRect(.244f,.184f,.031f,.032f),CommandNewScout=new ConquestRect(.414f,.713f,.202f,.023f);
         private const int CommandRows=8;
         private static readonly string[] CommandTabs={"Overview","Orders","Facilities","Forces","Logistics","Diplomacy","Intel","Active Orders"};
         private static readonly string[] CommandTabIcons={"home","list","facility","forces","cargo","link","intel","list"};
@@ -140,7 +138,7 @@ namespace Conquest
 
         private void FitCommandProjection()
         {
-            var px=CommandChart.Pixels;
+            var px=canvas.Pixels(CommandChart);
             commandView.SetHorizontalFactor(px.Width/(2.0*px.Height));
         }
 
@@ -174,7 +172,7 @@ namespace Conquest
             var state=runtime.State;var region=state==null?null:state.Space;
             if(GalaxySpaceControl.Valid(region)){lo=new Vector2D(region.Left,region.Top);hi=lo+new Vector2D(region.Span);}
             else if(runtime.Bodies.Count==0){lo=Vector2D.Zero;hi=new Vector2D(1);}
-            var rect=CommandChart.Pixels;
+            var rect=canvas.Pixels(CommandChart);
             commandCamera.Fit(lo,hi,new Vector2(rect.Width,rect.Height));
         }
 
@@ -185,7 +183,6 @@ namespace Conquest
             var input=MyAPIGateway.Input;int wheel=input.DeltaMouseScrollWheelValue();
             if(click)
             {
-                if(CommandSettings.Contains(cursor)&&runtime.CanAdmin){commandTarget=false;Switch(Mode.Settings);return;}
                 if(CommandExpand.Contains(cursor))
                 {
                     if(!commandOrbit)
@@ -233,7 +230,7 @@ namespace Conquest
             }
             if(CommandMid.Contains(cursor)&&wheel!=0){commandScroll-=Math.Sign(wheel);CommandFirst();return;}
             var rect=CommandChart;
-            var px=MyScreenSpace.NormalizedToPixels(cursor);
+            var px=canvas.ToPixels(cursor);
             if(input.IsNewRightMousePressed()&&rect.Contains(cursor))
             {
                 dragging=true;press=commandOrbit?px:Local(rect,cursor);
@@ -249,13 +246,13 @@ namespace Conquest
             if(!rect.Contains(cursor))return;
             if(wheel!=0)
             {
-                if(commandOrbit)commandCamera.ChangeZoom(Math.Sign(wheel),px,CentreOf(rect.Pixels));
+                if(commandOrbit)commandCamera.ChangeZoom(Math.Sign(wheel),px,CentreOf(canvas.Pixels(rect)));
                 else commandView.ChangeZoom(Math.Sign(wheel),Local(rect,cursor));
             }
             if(!click||s==null)return;
             if(commandOrbit)
             {
-                var hit=systemAtlas.Hit(commandCamera,rect.Pixels,runtime.Bodies,body,px);
+                var hit=systemAtlas.Hit(commandCamera,canvas.Pixels(rect),runtime.Bodies,body,px);
                 if(hit!=null){body=hit.Id;SwitchCommandOrbit(false);}
                 return;
             }

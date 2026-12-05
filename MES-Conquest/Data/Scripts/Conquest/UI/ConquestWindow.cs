@@ -24,9 +24,9 @@ namespace Conquest
         private PoliticalSimulationView secondary;
         private string secondaryName;
         private bool earthSelected;
-        private static readonly ConquestRect SystemTab=new ConquestRect(.045f,.109f,.22f,.040f),
-            PlanetTab=new ConquestRect(.274f,.109f,.30f,.040f),
-            SettingsTab=new ConquestRect(.735f,.109f,.22f,.040f);
+        private static readonly ConquestRect SystemTab=new ConquestRect(.575f,.072f,.104f,.029f),
+            PlanetTab=new ConquestRect(.685f,.072f,.115f,.029f),
+            SettingsTab=new ConquestRect(.805f,.072f,.089f,.029f);
         private readonly ConquestCanvas canvas=new ConquestCanvas();
         public bool HasDrawn {get;private set;}
 
@@ -34,7 +34,7 @@ namespace Conquest
             PlanetGeography geography,CampaignVictory victory,HeadquartersStreamer headquarters,
             Func<Vector3D> playerDirection,Func<TerritoryRecord,bool> markHQ,Action showVictory,
             ConquestControlsView settings,PoliticalSimulation campaign,Func<Installation,bool> siteGps,
-            Action<string> log,SystemCampaign universe=null,string homeName="EarthLike"):base("Conquest.StrategicWorkspace",new Vector2(.5f,.5f),new Vector2(.95f,.91f),Vector4.One)
+            Action<string> log,SystemCampaign universe=null,string homeName="EarthLike"):base("Conquest.StrategicWorkspace",new Vector2(.5f,.5f),new Vector2(.995f,.945f),Vector4.One)
         {
             this.data=data;this.geography=geography;this.settings=settings;this.campaign=campaign;this.factions=factions;this.universe=universe;this.homeName=homeName;
             EnabledBackgroundFade=true;CloseOnEscape=true;CloseButtonEnabled=true;DrawMouseCursor=true;
@@ -132,14 +132,19 @@ namespace Conquest
             HasDrawn=true;canvas.Alpha=transitionAlpha;
             Vector2 cursor=Vector2.Zero;canvas.HasCursor=HasFocus&&MyScreenSpace.TryGetCursorPosition(out cursor);
             if(canvas.HasCursor)canvas.Cursor=cursor;
-            canvas.Rect(new ConquestRect(.045f,.061f,.004f,.035f),ConquestCanvas.Accent);
-            canvas.Text("CONQUEST",.058f,.059f,.31f,1.18f,Color.White);
+            canvas.WorkspaceShell();
+            canvas.CommandPanel(new ConquestRect(.024f,.030f,.053f,.063f));
+            canvas.Text("CQ",.040f,.045f,.036f,.87f,Color.White);
+            canvas.Text("CONQUEST / "+(scope==Scope.System?"SYSTEM MAP":scope==Scope.Planet?"PLANET MAP":"SETTINGS"),
+                .090f,.027f,.455f,1.00f,Color.White);
+            canvas.Text(scope==Scope.Planet?(earthSelected?homeName:secondaryName??terrain.Name):"Strategic command",.091f,.066f,.349f,.66f,ConquestCanvas.Muted);
             canvas.Text(universe!=null&&universe.Turn>=0?"SYSTEM TURN "+universe.Turn+"  /  "+universe.FrontCount+" FRONTS":campaign!=null&&campaign.Available?homeName.ToUpperInvariant()+"  /  LIVE":data.VictoryAchieved?"EARTHLIKE  /  VICTORY":"STRATEGIC COMMAND",
-                .65f,.071f,.30f,.70f,ConquestCanvas.Muted);
+                .563f,.043f,.350f,.64f,ConquestCanvas.Muted);
             canvas.Rect(new ConquestRect(.045f,.151f,.91f,.001f),ConquestCanvas.Hairline);
             canvas.Button(SystemTab,"System Map",scope==Scope.System);
             if(earthSelected||secondary!=null||terrain.HasBody)
-                canvas.Button(PlanetTab,"Planet Map / "+(earthSelected?homeName:secondaryName??terrain.Name),scope==Scope.Planet);
+                canvas.Button(PlanetTab,"Planet Map",scope==Scope.Planet);
+            else canvas.Button(PlanetTab,"Planet Map",false,false);
             canvas.Button(SettingsTab,"Settings",scope==Scope.Settings);
             if(scope==Scope.System)system.Draw(canvas);
             else if(scope==Scope.Settings)settings.Draw(canvas);
@@ -198,6 +203,7 @@ namespace Conquest
         public void Draw(ConquestCanvas c)
         {
             if(body==null)return;
+            c.CommandPanel(new ConquestRect(.023f,.164f,.954f,.741f));
             c.Section(body.Name+" / TERRAIN MAP",.045f,.176f,.91f,Color.White);
             c.Rect(map,ConquestCanvas.Ink);
             if(geography!=null&&geography.Ready)

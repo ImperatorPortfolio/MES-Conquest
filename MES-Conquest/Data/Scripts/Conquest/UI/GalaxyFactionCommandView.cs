@@ -11,19 +11,7 @@ namespace Conquest
         {
             int owner=runtime.ReconOwner();
             RefreshCommand(s,owner);
-            var native=runtime.NativePlayerFaction();
-            canvas.Rect(new ConquestRect(.008f,.020f,.984f,.947f),CommandBg);
-            canvas.CommandFade(new ConquestRect(.009f,.021f,.982f,.153f),new Color(33,47,63,230),true);
-            canvas.CommandRound(new ConquestRect(.027f,.032f,.053f,.063f),9,new Color(94,117,138));
-            canvas.CommandRound(new ConquestRect(.028f,.033f,.051f,.061f),8,new Color(20,33,49));
-            CommandCentered(native==null?"CQ":native.Tag,new ConquestRect(.027f,.032f,.053f,.063f),.86f,Color.White);
-            canvas.Text("CONQUEST / FACTION COMMAND",.093f,.029f,.469f,1.04f,Color.White);
-            canvas.Text(native==null?"Unaffiliated":native.Name,.094f,.069f,.460f,.70f,CommandDim);
-            CommandStatPanel(.563f,.110f,"Credits",owner>=0&&s!=null?CommandNumber(s.Factions[owner].Credits):"--",ConquestCanvas.Gold,"credits");
-            CommandStatPanel(.676f,.096f,"Ore stored",owner>=0?CommandNumber(commandOre):"--",CommandBlue,"cargo");
-            CommandStatPanel(.775f,.102f,"Components",owner>=0?CommandNumber(commandParts):"--",Color.White,"facility");
-            canvas.CommandButton(CommandSettings,"Settings",false,runtime.CanAdmin);
-            canvas.Rect(new ConquestRect(.019f,.103f,.962f,.001f),ConquestCanvas.Hairline);
+            bool hasNative=runtime.NativePlayerFaction()!=null;
             for(int i=0;i<CommandTabs.Length;i++)
             {
                 var tab=CommandTab(i);bool active=(int)commandPage==i,over=canvas.HasCursor&&tab.Contains(canvas.Cursor);
@@ -42,28 +30,28 @@ namespace Conquest
             canvas.CommandPanel(CommandLeft);canvas.CommandPanel(CommandMid);canvas.CommandPanel(CommandRight);
             DrawCommandMap(s,owner);
             DrawCommandList(s,owner);
-            DrawCommandDetail(s,owner,native!=null);
+            DrawCommandDetail(s,owner,hasNative);
             DrawCommandFooter(s,owner);
         }
 
         private void CommandStatPanel(float x,float width,string label,string value,Color color,string icon)
         {
-            canvas.Rect(new ConquestRect(x,.039f,.001f,.041f),ConquestCanvas.Hairline);
-            CommandIcon(icon,x+.013f,.058f,color);
-            canvas.Text(label,x+.025f,.033f,width-.029f,.51f,CommandDim);
-            canvas.Text(value,x+.025f,.057f,width-.029f,.73f,Color.White);
+            canvas.Rect(new ConquestRect(x,.028f,.001f,.040f),ConquestCanvas.Hairline);
+            CommandIcon(icon,x+.013f,.047f,color);
+            canvas.Text(label,x+.025f,.025f,width-.029f,.51f,CommandDim);
+            canvas.Text(value,x+.025f,.047f,width-.029f,.73f,Color.White);
         }
 
         private void CommandCentered(string label,ConquestRect r,float scale,Color color)
         {
-            Vector2 size=MyScreenSpaceText.Measure("White",label,scale);
-            if(size.X>r.W-.008f){scale*=(r.W-.008f)/size.X;size=MyScreenSpaceText.Measure("White",label,scale);}
+            Vector2 size=canvas.Measure(label,scale);
+            if(size.X>r.W-.008f){scale*=(r.W-.008f)/size.X;size=canvas.Measure(label,scale);}
             canvas.Text(label,r.X+(r.W-size.X)/2,r.Y+(r.H-size.Y)/2,r.W-.008f,scale,color);
         }
 
         private void CommandIcon(string name,float x,float y,Color colour)
         {
-            var p=MyScreenSpace.NormalizedToPixels(new Vector2(x,y));
+            var p=canvas.ToPixels(new Vector2(x,y));
             switch(name)
             {
                 case "home":
@@ -130,7 +118,7 @@ namespace Conquest
                 {
                     var vector=commandView.Direction(Local(CommandChart,canvas.Cursor));
                     int cell=TerritorialControl.Region(vector),slot=world.Control[cell];
-                    var p=MyScreenSpace.NormalizedToPixels(canvas.Cursor);
+                    var p=canvas.ToPixels(canvas.Cursor);
                     PlanetMarker m;
                     string label=TryPickMarker(s,p,out m)?m.Operation!=null?CommandName(m.Operation)+" #"+m.Operation.Id:
                         m.Headquarters!=null?"Headquarters":m.Market!=null?"Trade station":"Claim site":
@@ -157,8 +145,8 @@ namespace Conquest
             double magnitude=Math.Pow(10,Math.Floor(Math.Log10(available)));
             double km=(available/magnitude>=5?5:available/magnitude>=2?2:1)*magnitude;
             float span=(float)(.12*km/available),x=.369f-span,y=.750f;
-            var a=MyScreenSpace.NormalizedToPixels(new Vector2(x,y));
-            var b=MyScreenSpace.NormalizedToPixels(new Vector2(x,y-span));
+            var a=canvas.ToPixels(new Vector2(x,y));
+            var b=canvas.ToPixels(new Vector2(x,y-span));
             canvas.LinePixels(a,b,Color.White);
             canvas.LinePixels(a-new Vector2(4,0),a+new Vector2(4,0),Color.White);
             canvas.LinePixels(b-new Vector2(4,0),b+new Vector2(4,0),Color.White);
@@ -174,7 +162,7 @@ namespace Conquest
                 if(m.Headquarters==null&&m.Operation==null||m.Preview||named>=12)continue;
                 if(m.Headquarters==null&&(m.Operation.Owner!=commandOwner||
                     !GalaxyOperations.Facility(m.Operation)&&m.Operation.Id!=commandAsset))continue;
-                var at=MyScreenSpace.PixelsToNormalized(m.Point);
+                var at=canvas.FromPixels(m.Point);
                 if(at.Y<chart.Y+.062f||at.Y>chart.Y+chart.H-.072f)continue;
                 string label=m.Headquarters!=null?(m.Headquarters.Owner==commandOwner?"Faction HQ":"HQ "+painted.Factions[m.Headquarters.Owner].Tag):
                     CommandName(m.Operation);
@@ -480,7 +468,7 @@ namespace Conquest
             CommandIcon("forces",.706f,.302f,CommandBlue);
             CommandCentered(pilot,new ConquestRect(.650f,.329f,.113f,.035f),.63f,Color.White);
             CommandCentered(duty,new ConquestRect(.650f,.368f,.113f,.024f),.46f,CommandDim);
-            var p=CentreOf(hull.Pixels);
+            var p=CentreOf(canvas.Pixels(hull));
             for(int i=-2;i<=2;i++)
             {
                 canvas.LinePixels(p+new Vector2(-60,i*9),p+new Vector2(60,i*9),new Color(49,79,98));

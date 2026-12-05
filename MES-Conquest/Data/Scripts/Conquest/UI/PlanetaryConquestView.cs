@@ -135,7 +135,7 @@ namespace Conquest
         {
             c.Section("EARTHLIKE  /  LIVE TERRITORY",.045f,.176f,.68f,Color.White);
             c.Button(IntelButton,showIntel?"Hide territory panel":"Show territory panel",showIntel);
-            c.Rect(new ConquestRect(.040f,.210f,showIntel?.69f:.92f,.555f),ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.040f,.210f,showIntel?.69f:.92f,.555f));
             c.Rect(map,ConquestCanvas.Ink);
             if(geography.Ready)
             {
@@ -221,7 +221,7 @@ namespace Conquest
         }
         private void DrawSidebar(ConquestCanvas c)
         {
-            c.Rect(new ConquestRect(.743f,.210f,.220f,.696f),ConquestCanvas.Panel);
+            c.CommandPanel(new ConquestRect(.743f,.210f,.220f,.696f));
             c.Text(data.Starter?"FACTIONS":"TERRITORIES",.755f,.219f,.20f,.83f,Color.White);
             for(int i=0;i<PageSize&&page*PageSize+i<visible.Count;i++)
             {
