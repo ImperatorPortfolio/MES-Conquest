@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Sandbox.Definitions;
+using VRage.Game;
 using Sandbox.ModAPI;
 using Sandbox.ModAPI.Ingame;
 using VRage.Game.ModAPI;
@@ -29,7 +30,7 @@ namespace Conquest
         private sealed class CrewVisit
         {
             public bool Awaiting;
-            public int MissingSince=-1,NextSpawn,NextWalk,SeatedSince=-1,TravelSince=-1;
+            public int MissingSince=-1,NextSpawn,NextWalk,SeatedSince=-1,TravelSince=-1,CabinStarted=-1,CabinAttempts;
             public string Status;
         }
         private readonly Dictionary<long,CrewVisit> crewVisits=new Dictionary<long,CrewVisit>();
@@ -368,6 +369,29 @@ namespace Conquest
             if(request<0){visit.Awaiting=false;visit.Status="Waiting for AiEnabled crew spawner";}
         }
 
+        private bool RequestScoutSeat(GalaxyScoutPerson p,IMyCharacter bot,Sandbox.ModAPI.IMyCockpit seat,bool direct)
+        {
+            if(seat==null||seat.Closed||!seat.IsFunctional||seat.Pilot!=null||bot.Parent!=null||
+                !GalaxyScoutCrewApi.Owns(bot,p.Identity)||!CrewOwns(seat,p.Faction))return false;
+            if(!direct&&GalaxyScoutCrewApi.Board(bot.EntityId,seat))return true;
+
+            // AiEnabled helpers use a companion faction. Preserve the cockpit's
+            // original share mode, granting access only for the native attach
+            // call on a local game, never changing the ship or block owner.
+            var multiplayer=MyAPIGateway.Multiplayer;
+            var native=seat as Sandbox.Game.Entities.MyCubeBlock;
+            if(multiplayer==null||!multiplayer.IsServer||multiplayer.MultiplayerActive||
+                native==null||native.IDModule==null)return false;
+            var mode=native.IDModule.ShareMode;
+            try
+            {
+                native.IDModule.ShareMode=MyOwnershipShareModeEnum.All;
+                seat.AttachPilot(bot);
+            }
+            finally{native.IDModule.ShareMode=mode;}
+            return true;
+        }
+
         private void QueueScoutArrival(GalaxyScoutPerson p,IMyCubeGrid grid,Sandbox.ModAPI.IMyCockpit cockpit,IMyCubeGrid station)
         {
             var visit=Visit(p);
@@ -376,8 +400,8 @@ namespace Conquest
             if(cockpit==null||!cockpit.IsFunctional){visit.Status="Delivery waiting: cockpit offline";return;}
             if(cockpit.Pilot!=null){visit.Status="Delivery waiting: cockpit occupied";return;}
 
-            // Create the AiEnabled character just above the hull and attach it in
-            // the same callback. No walk, fall, or pathfinding leg in mid-air.
+            // Spawn above the hull, then let the native cockpit attach settle
+            // on a later update before accepting or removing the helper.
             var up=grid.WorldMatrix.Up;
             var bounds=grid.WorldAABB;
             var extent=bounds.HalfExtents;
@@ -400,27 +424,11 @@ namespace Conquest
                 if(p.Bot!=0||p.Lost||p.ArrivalComplete||grid.Closed||grid.MarkedForClose||
                     cockpit.Closed||cockpit.MarkedForClose||!cockpit.IsFunctional||cockpit.Pilot!=null)
                 {GalaxyScoutCrewApi.Hide(bot.EntityId);visit.Status="Delivery cockpit became unavailable; retrying";return;}
-                try
-                {
-                    GalaxyScoutCrewApi.DisableTools(bot.EntityId);
-                    cockpit.AttachPilot(bot);
-                    if(cockpit.Pilot==null||cockpit.Pilot.EntityId!=bot.EntityId)
-                    {
-                        GalaxyScoutCrewApi.Hide(bot.EntityId);
-                        visit.Status="Could not seat delivery pilot; retrying";
-                        log("GALAXY SCOUT "+p.Ship+" cockpit did not retain the delivery pilot");
-                        return;
-                    }
-                    p.Bot=bot.EntityId;visit.MissingSince=-1;visit.SeatedSince=ticks;
-                    visit.Status="Pilot seated for delivery";SaveRoster();
-                    log("GALAXY SCOUT "+p.Ship+" delivery pilot seated: "+CrewName(p));
-                }
-                catch(Exception e)
-                {
-                    if(p.Bot==0)GalaxyScoutCrewApi.Hide(bot.EntityId);
-                    visit.Status="Could not seat delivery pilot; retrying";
-                    log("GALAXY SCOUT "+p.Ship+" delivery seat failed: "+e.Message);
-                }
+                p.Bot=bot.EntityId;visit.MissingSince=-1;visit.SeatedSince=-1;
+                visit.CabinStarted=ticks;visit.CabinAttempts=0;
+                visit.Status="Pilot created / waiting for cockpit";SaveRoster();
+                GalaxyScoutCrewApi.DisableTools(bot.EntityId);
+                log("GALAXY SCOUT "+p.Ship+" "+CrewName(p)+" created for cockpit handoff");
             });
             if(request<0){visit.Awaiting=false;visit.Status="Waiting for AiEnabled crew spawner";}
         }
@@ -475,12 +483,41 @@ namespace Conquest
                     }
                     if(seat!=null&&seat.Pilot!=null&&seat.Pilot.EntityId==bot.EntityId)
                     {
-                        if(!docked)continue;
+                        if(visit.SeatedSince<0)
+                        {
+                            visit.SeatedSince=ticks;
+                            visit.Status="Pilot seated for delivery";
+                            log("GALAXY SCOUT "+p.Ship+" confirmed "+CrewName(p)+" in the delivery cockpit");
+                        }
+                        if(!docked||ticks<=visit.SeatedSince)continue;
                         p.Delivered=p.ArrivalComplete=true;
                         visit.NextWalk=ticks+4;
                         visit.Status="Arrived aboard Mk I";
                         SaveRoster();
                         log("GALAXY SCOUT "+p.Ship+" arrived with "+CrewName(p)+" aboard");
+                        continue;
+                    }
+                    visit.SeatedSince=-1;
+                    if(!p.Delivered&&!LegacyCrewNameMatches(p,bot))
+                    {
+                        if(visit.CabinStarted<0){visit.CabinStarted=ticks;visit.CabinAttempts=0;}
+                        int elapsed=ticks-visit.CabinStarted;
+                        if(elapsed>=8)
+                        {
+                            if(bot.Parent==null&&GalaxyScoutCrewApi.Hide(bot.EntityId))
+                            {
+                                p.Bot=0;visit.CabinStarted=-1;visit.NextSpawn=ticks+6;SaveRoster();
+                                visit.Status="Cockpit did not confirm seating; retrying";
+                                log("GALAXY SCOUT "+p.Ship+" "+visit.Status);
+                            }
+                        }
+                        else if(elapsed>=1&&ticks>=visit.NextWalk)
+                        {
+                            visit.NextWalk=ticks+2;
+                            bool requested=RequestScoutSeat(p,bot,seat,visit.CabinAttempts++>0);
+                            visit.Status=requested?"Checking delivery cockpit":"Delivery cockpit refused boarding";
+                            log("GALAXY SCOUT "+p.Ship+" "+visit.Status+" attempt "+visit.CabinAttempts);
+                        }
                         continue;
                     }
                     if(p.Delivered&&docked&&!LegacyCrewNameMatches(p,bot))
@@ -581,7 +618,7 @@ namespace Conquest
                 if(ticks>=visit.NextWalk)
                 {
                     visit.NextWalk=ticks+4;
-                    visit.Status=GalaxyScoutCrewApi.Board(bot.EntityId,seat)?"Checking cockpit seat":"Waiting for cockpit seat";
+                    visit.Status=RequestScoutSeat(crew,bot,seat,false)?"Checking cockpit seat":"Waiting for cockpit seat";
                 }
                 return 0;
             }
