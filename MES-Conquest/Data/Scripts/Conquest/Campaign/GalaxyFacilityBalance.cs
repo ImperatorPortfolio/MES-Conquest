@@ -156,12 +156,17 @@ namespace Conquest
             }
             return best==int.MaxValue?-1:best;
         }
+        internal static int FacilityUpgradeComponents(GalaxyCampaignSave s,GalaxyOperation a)
+        {return Math.Max(1,Level(a)+1-s.Factions[a.Owner].IndustryResearch);}
+        internal static long FacilityUpgradePrice(GalaxyOperation a)
+        {return a.Occupation&&!a.Fortified?80000:AssetCatalogue.Get((InstallationKind)a.Kind).Cost*UpgradePrice[Level(a)]/100;}
+
         internal static bool TryUpgrade(GalaxyCampaignSave s,GalaxyWorld w,GalaxyOperation a)
         {
             if(!Managed((InstallationKind)a.Kind)||!Active(s,w,a)||Level(a)>=5||a.UpgradeReady!=0)return false;
             if(Is(a,InstallationKind.Mine)&&a.Stock<120)return false;
-            int level=Level(a),materials=Math.Max(1,level+1-s.Factions[a.Owner].IndustryResearch);
-            long price=a.Occupation&&!a.Fortified?80000:AssetCatalogue.Get((InstallationKind)a.Kind).Cost*UpgradePrice[level]/100;
+            int level=Level(a),materials=FacilityUpgradeComponents(s,a);
+            long price=FacilityUpgradePrice(a);
             var faction=s.Factions[a.Owner];
             if(!GalaxyOperations.CanPay(faction,price))return false;
             var parts=ComponentSource(s,w,a.Owner,a.Home,materials);if(parts==null)return false;

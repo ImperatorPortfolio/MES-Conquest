@@ -7,9 +7,9 @@ using VRageMath;
 
 namespace Conquest
 {
-    internal sealed class GalaxyCampaignScreen : MyModScreen
+    internal sealed partial class GalaxyCampaignScreen : MyModScreen
     {
-        private enum Mode{System,Planet,Settings}
+        private enum Mode{System,Planet,Faction,Settings}
         private Mode mode;
         private readonly GalaxyCampaignRuntime runtime;
         private readonly ConquestCanvas canvas=new ConquestCanvas();
@@ -32,8 +32,8 @@ namespace Conquest
         private Vector2 press,pan,lastPickPixel;
         private Vector2D cameraOrigin;
         private const int PageSize=9,MapW=GalaxyBorderMap.Width,MapH=GalaxyBorderMap.Height,InfluenceFlag=GalaxyBorderMap.Influence;
-        private static readonly ConquestRect SystemTab=new ConquestRect(.047f,.104f,.176f,.041f),
-            PlanetTab=new ConquestRect(.235f,.104f,.238f,.041f),SettingsTab=new ConquestRect(.667f,.104f,.119f,.041f),
+        private static readonly ConquestRect SystemTab=new ConquestRect(.047f,.104f,.139f,.041f),
+            PlanetTab=new ConquestRect(.195f,.104f,.173f,.041f),SettingsTab=new ConquestRect(.667f,.104f,.119f,.041f),
             AtlasChart=new ConquestRect(.054f,.188f,.892f,.636f),
             FitButton=new ConquestRect(.853f,.101f,.044f,.047f),Centre=new ConquestRect(.906f,.101f,.044f,.047f),
             RosterButton=new ConquestRect(.798f,.101f,.044f,.047f),FactionPopup=new ConquestRect(.666f,.169f,.280f,.553f),
@@ -114,7 +114,7 @@ namespace Conquest
 
         protected override void OnUpdate(bool hasFocus)
         {
-            if(!hasFocus)return;
+            if(!hasFocus||mode==Mode.Faction)return;
             if(mode==Mode.Planet)UpdateTerrain();
             if((!fitted||fitBodies!=runtime.Bodies.Count)&&runtime.Bodies.Count>0)Reset();
             if(Body()==null&&runtime.Bodies.Count>0)body=runtime.PreferredBody;
@@ -198,7 +198,9 @@ namespace Conquest
                 if(voyageSite!=0&&VoyageInput(cursor))return;
                 if(SystemTab.Contains(cursor)){voyageCell=-1;Switch(Mode.System);return;}
                 if(PlanetTab.Contains(cursor)&&body!=0){voyageCell=-1;Switch(Mode.Planet);return;}
+                if(FactionTab.Contains(cursor)){voyageSite=0;voyageCell=-1;Switch(Mode.Faction);return;}
                 if(SettingsTab.Contains(cursor)&&runtime.CanAdmin){voyageSite=0;voyageCell=-1;Switch(Mode.Settings);return;}
+                if(mode==Mode.Faction){FactionInput(cursor);return;}
                 if(mode==Mode.Settings)
                 {if(Toggle.Contains(cursor))runtime.ToggleClock();if(Step.Contains(cursor))runtime.StepAdmin();return;}
                                 if(mode==Mode.Planet)
@@ -220,7 +222,7 @@ namespace Conquest
                     return;
                 }
             }
-            if(mode==Mode.Settings)return;
+            if(mode==Mode.Settings||mode==Mode.Faction)return;
             if(mode==Mode.Planet&&rosterOpen&&FactionPopup.Contains(cursor))
             {
                 dragging=false;
@@ -306,8 +308,10 @@ namespace Conquest
                 canvas.Button(Dispatch,dispatchScout==0?"Dispatch":"Pick site",dispatchScout!=0);
                 canvas.Button(Recall,"Recall");canvas.Button(ReconGPS,"Intel GPS");
             }
+            canvas.Button(FactionTab,"Faction",mode==Mode.Faction);
             if(runtime.CanAdmin)canvas.Button(SettingsTab,"Settings",mode==Mode.Settings);
             if(mode==Mode.Settings){DrawSettings(s);return;}
+            if(mode==Mode.Faction){DrawFactionManagement(s);return;}
             Icon(FitButton,false);
             Icon(Centre,true);
             if(mode==Mode.System)
@@ -499,7 +503,7 @@ namespace Conquest
                 bool enabled=recipe.Level<=level&&(voyage?runtime.CanPlanVoyage(recipe.Voyage):recipe.Kind<0&&recipe.Player);
                 string detail=recipe.Level>level?" [T"+recipe.Level+"]":
                     voyage?(enabled?"  "+GalaxyExpeditions.Cost(recipe.Voyage)/1000+"k":" [unavailable]"):
-                    recipe.Kind>=0||!recipe.Player?" [unavailable]":"  "+recipe.Cost/1000+"k / "+recipe.Rounds+"h";
+                    recipe.Kind>=0||!recipe.Player?" [unavailable]":"  "+(runtime.DebugFreeShipOrders&&recipe.Kind!=GalaxyOperations.Troops?0:recipe.Cost/1000)+"k";
                 canvas.Button(ProductionRow(i),recipe.Name+detail,false,enabled);
             }
             int row=0;
@@ -636,7 +640,7 @@ namespace Conquest
                         if(GalaxyOperations.Facility(op)&&op.Owner==runtime.ReconOwner()&&GalaxyProduction.Producer((InstallationKind)op.Kind))
                         {
                             int jobs=GalaxyProduction.Jobs(state,op.Id,op.World,op.Owner,op.Home);
-                            next="Build queue: "+jobs+" jobs / use /cq recruit "+op.Id;
+                            next=jobs+" queued / select this facility to place orders";
                         }
                         Tooltip(state.Factions[op.Owner].Tag+"  /  "+GalaxyOperations.Name(op)+
                             (" #"+op.Id),detail,next);return;

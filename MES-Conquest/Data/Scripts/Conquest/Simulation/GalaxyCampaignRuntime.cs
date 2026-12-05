@@ -67,7 +67,7 @@ namespace Conquest
 
         internal GalaxyCampaignRuntime(FactionRegistry factions,Func<bool> isAdmin,Action<string> log,Action<string> say,Func<string,string,Vector3D,bool> mark,Func<string,string,Vector3D,bool> refreshMarker,Func<string> spawnStatus)
         {
-            this.factions=factions;this.isAdmin=isAdmin;this.log=log;this.say=say;this.mark=mark;this.refreshMarker=refreshMarker;this.spawnStatus=spawnStatus;
+            this.factions=factions;this.isAdmin=isAdmin;this.log=log;this.say=message=>{if(capturingFactionAction)factionActionResult=message;else say(message);};this.mark=mark;this.refreshMarker=refreshMarker;this.spawnStatus=spawnStatus;
             cores=new GalaxyCoreObserver(this);placements=new GalaxyCorePlacement(this);streamer=new GalaxySiteStreamer(this,log);physicalAssets=new GalaxyPhysicalAssets(this,log);
             surfaceBorders=new GalaxySurfaceBorders(this,log);
             Status="Discovering planets and factions";
@@ -234,13 +234,7 @@ namespace Conquest
                 int owner=faction==null?-1:GalaxyFronts.Slot(State,faction.FactionId);
                 if(headquarters)
                 {
-                    if(owner<0||!State.Factions[owner].Player||State.Winner>=0){say("You need an active player faction.");return;}
-                    var capitalDraft=GalaxyCampaignRules.Copy(State);
-                    var head=capitalDraft.Sites.Find(x=>x.Owner==owner&&x.Primary);
-                    if(head==null||!GalaxyFacilityBalance.TryHeadquartersUpgrade(capitalDraft,GalaxyCampaignRules.Find(capitalDraft,head.World),head))
-                    {say("HQ upgrade unavailable: check power, level, treasury and a connected component stockpile.");return;}
-                    GalaxyCampaignRules.Validate(capitalDraft);Persist(capitalDraft);State=capitalDraft;
-                    say("Capital upgrade ordered. Ready in "+(head.UpgradeReady-capitalDraft.Turn)+" rounds.");return;
+                    say("Player HQ tiers come from your Core station. Open Conquest > Faction to see what to build next.");return;
                 }
                 var site=State.Operations.Find(x=>x.Id==id&&x.Owner==owner&&GalaxyOperations.Facility(x));
                 if(site==null||owner<0||!State.Factions[owner].Player){say("That site is not owned by your faction.");return;}
@@ -381,6 +375,9 @@ namespace Conquest
                     }
                     // Construction and power are live events, not campaign turns.
                     if(draft==null&&State!=null&&frame%60==0)cores.Scan(State,player,identity);
+                    if(draft==null&&State!=null&&frame%180==0)
+                        try{RefreshPlayerHq();}
+                        catch(Exception e){log("GALAXY PLAYER HQ SURVEY DEFERRED "+e.Message);}
                     if(draft==null&&State!=null&&State.AutoAdvance&&State.Winner<0&&++elapsedClockTicks>=AutoPeriod)CommitTurn();
                 }
                 catch(Exception e){Fail("Conquest initialization or advance failed; see game log.",e);}
