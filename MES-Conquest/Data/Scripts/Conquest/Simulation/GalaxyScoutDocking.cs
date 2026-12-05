@@ -15,6 +15,7 @@ namespace Conquest
         private const string ActivateBehavior="ActivateBehavior";
         private const double PadClearance=36;
         private const double LowerGateHeight=12;
+        private const int CruiseApproach=1, PrecisionDescent=2, HoverAlignment=3;
         private sealed class Waypoint : IMyAutopilotWaypoint
         {
             public MatrixD Matrix{get;private set;}
@@ -110,7 +111,7 @@ namespace Conquest
                 pendingCount=0;
                 if(!route.IsPlaying)
                     return Hold(recorder,move,"Docking held: vanilla AI Recorder refused to play");
-                return stage==2?"AI Flight descending to Scout Pad":"AI Flight approaching Scout Pad";
+                return stage==PrecisionDescent?"AI Flight descending to Scout Pad":stage==HoverAlignment?"AI Flight lining up with Scout Pad":"AI Flight approaching Scout Pad";
             }
 
             // The game records the Recorder's own world matrix, not the
@@ -124,6 +125,25 @@ namespace Conquest
             bool resumeClose=stage==0&&!retried&&height>=mateGap+4&&height<PadClearance
                 &&side<=3&&aligned&&headingAligned&&speed<.75;
             if(resumeClose)approachHeight=height;
+
+            // Cross the last few meters and turn at constant altitude. Do not
+            // ask the same short waypoint to brake, turn and descend at once.
+            bool canAlignHere=!retried&&height>=mateGap+5&&height<=PadClearance+3
+                &&side<=10&&aligned&&speed<=1.5;
+            if(!resumeClose&&(stage==0||stage==CruiseApproach)&&canAlignHere&&
+                ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
+            {
+                approachHeight=height;
+                var center=mate;center.Translation=pad.GetPosition()+up*height;
+                var start=mate;start.Translation=dock.GetPosition();
+                // Both points command the same heading; only the second
+                // translates sideways. This route never commands a climb.
+                QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*start,"CQ Pad / Turn at hover"),
+                    new Waypoint(recorderFromDock*center,"CQ Pad / Center at hover"));
+                stage=HoverAlignment;started=ticks;deadline=ticks+35;
+                log("AI Recorder lining up at current height over Scout Pad "+pad.EntityId);
+                return "AI Flight lining up with Scout Pad";
+            }
             if(stage==0&&!resumeClose)
             {
                 approachHeight=PadClearance;
@@ -131,14 +151,16 @@ namespace Conquest
                 var entry=recorder.WorldMatrix;
                 entry.Translation+=up*(approachHeight-height);
                 bool climb=approachHeight-height>4&&side>3;
-                QueueRoute(move,route,true,5,climb?new Waypoint(entry,"CQ Pad / Clear apron"):null,
+                QueueRoute(move,route,true,3,climb?new Waypoint(entry,"CQ Pad / Clear apron"):null,
                     new Waypoint(recorderFromDock*approach,"CQ Pad / Overhead"));
-                stage=1;started=ticks;deadline=ticks+(int)Math.Ceiling((Math.Abs(approachHeight-height)+side)/3+35);
+                stage=CruiseApproach;started=ticks;deadline=ticks+(int)Math.Ceiling((Math.Abs(approachHeight-height)+side)/2+45);
                 log("AI Recorder approaching Scout Pad "+pad.EntityId);
                 return "AI Flight approaching Scout Pad";
             }
 
-            if(resumeClose||(stage==1&&side<1.5&&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&speed<.75))
+            bool atAlignment=(stage==CruiseApproach||stage==HoverAlignment)&&side<1.5
+                &&Math.Abs(height-approachHeight)<2&&aligned&&headingAligned&&speed<.75;
+            if(resumeClose||atAlignment)
             {
                 if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
                     return Hold(recorder,move,"Docking held: Scout Pad descent lane is obstructed");
@@ -154,11 +176,23 @@ namespace Conquest
                 QueueRoute(move,route,false,1,new Waypoint(recorderFromDock*gate,"CQ Pad / Precision alignment"),
                     new Waypoint(recorderFromDock*lower,"CQ Pad / Lower approach"),
                     new Waypoint(recorderFromDock*capture,"CQ Pad / Connector center"));
-                stage=2;log(resumeClose?"AI Recorder resuming precision descent from current hover at Scout Pad "+pad.EntityId:
+                stage=PrecisionDescent;log(resumeClose?"AI Recorder resuming precision descent from current hover at Scout Pad "+pad.EntityId:
                     "AI Recorder staged precision descent to Scout Pad "+pad.EntityId);
                 return "AI Flight descending to Scout Pad";
             }
-            if(stage==1)
+            if(stage==HoverAlignment)
+            {
+                if(side>12||Math.Abs(height-approachHeight)>4||!aligned)
+                    return Hold(recorder,move,"Docking held: scout drifted out of the hover alignment area");
+                if(ticks>deadline)
+                {
+                    var f=System.Globalization.CultureInfo.InvariantCulture;
+                    return Hold(recorder,move,"Docking held: scout did not settle at approach height (lateral="+
+                        side.ToString("F1",f)+" m, heading="+headingAligned+", speed="+speed.ToString("F1",f)+" m/s)");
+                }
+                return "AI Flight lining up with Scout Pad";
+            }
+            if(stage==CruiseApproach)
             {
                 if(ticks>deadline)
                 {
