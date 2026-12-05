@@ -338,6 +338,7 @@ namespace Conquest
                     }
                     if(draft!=null)Survey(identity);
                     if(draft==null&&State!=null&&(frame==301||frame%900==0))RefreshMarkets();
+                    if(frame%6==0&&!physicalAssetsFailed)physicalAssets.TickScoutDrops();
                     placements.Start();
                     if(State!=null&&draft==null&&frame%6==0)placements.Check();
                     if(draft==null&&State!=null&&frame%60==0)
@@ -355,7 +356,7 @@ namespace Conquest
                             CommitRecon(copy);
                         }
                         if(!physicalAssetsFailed)try{physicalAssets.Tick(State,view,player,elapsedClockTicks/(double)AutoPeriod);}
-                        catch(Exception e){physicalAssetsFailed=true;log("GALAXY ASSET STREAM FAILED "+e);say("Conquest field asset streaming stopped; see game log.");}
+                        catch(Exception e){physicalAssetsFailed=true;physicalAssets.StopScoutDrops();log("GALAXY ASSET STREAM FAILED "+e);say("Conquest field asset streaming stopped; see game log.");}
                         if(!physicalAssetsFailed&&frame%300==0&&frame>=nextFixedSiteGpsAttempt)
                         {
                             try{SyncFixedSiteGps();}
@@ -1020,6 +1021,7 @@ namespace Conquest
             var next=GalaxyCampaignRules.Copy(State);next.AutoAdvance=!State.AutoAdvance;
             Persist(next);State=next;
         }
-        public void Dispose(){surfaceBorders.Clear();placements.Dispose();if(screen!=null){if(screen.IsOpen)screen.CloseNow();screen.ClearTerrain();}screen=null;}
+        internal void SuspendScoutDrops(){physicalAssets.SuspendScoutDrops();}
+        public void Dispose(){physicalAssets.StopScoutDrops();surfaceBorders.Clear();placements.Dispose();if(screen!=null){if(screen.IsOpen)screen.CloseNow();screen.ClearTerrain();}screen=null;}
     }
 }

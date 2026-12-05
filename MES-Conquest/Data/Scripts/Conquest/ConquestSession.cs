@@ -760,7 +760,7 @@ namespace Conquest
         {
             if(galaxy!=null)
             {
-                try { galaxy.SaveClock(); } catch(Exception ex) { Fail(ex); }
+                try { galaxy.SuspendScoutDrops(); galaxy.SaveClock(); } catch(Exception ex) { Fail(ex); }
                 return;
             }
             if (ready && !failed)

@@ -14,7 +14,7 @@ namespace Conquest
     {
         private const double ScoutDeliveryClearance=10;
 
-        private bool TryScoutPadDelivery(GalaxyWorld world,GalaxyOperation scout,MyObjectBuilder_CubeGrid builder,
+        private bool TryScoutPadDelivery(GalaxyWorld world,EarthPlanet planet,GalaxyOperation scout,MyObjectBuilder_CubeGrid builder,
             long faction,out MatrixD pose,out string waiting)
         {
             pose=MatrixD.Identity;
@@ -61,7 +61,10 @@ namespace Conquest
 
             var fromDock=recorder*MatrixD.Invert(connector);
             double mateGap=.5*(pad.CubeGrid.GridSize+cell)+.05;
-            var target=GalaxyScoutDocking.ConnectorPose(frame,center,true,fromDock,mateGap+ScoutDeliveryClearance);
+            double padHeight=Vector3D.Dot(center-planet.ProjectSurface(center),axis);
+            double deliveryHeight=GalaxyScoutDocking.LowPad(padHeight)?
+                GalaxyScoutDocking.HandoffFromPad(padHeight,mateGap):mateGap+ScoutDeliveryClearance;
+            var target=GalaxyScoutDocking.ConnectorPose(frame,center,true,fromDock,deliveryHeight);
             pose=MatrixD.Invert(connector)*target;
             double loRight=double.MaxValue,hiRight=double.MinValue,loAlong=double.MaxValue,hiAlong=double.MinValue,top=0;
             for(int i=0;i<8;i++)

@@ -27,8 +27,30 @@ namespace Conquest
         internal void Forget(long id)
         {
             Sample sample;
-            if(samples.TryGetValue(id,out sample))ReleasePad(id,sample);
+            if(samples.TryGetValue(id,out sample)){sample.Docking.StopDrop();ReleasePad(id,sample);}
             samples.Remove(id);
+        }
+
+        internal void TickDrops()
+        {
+            foreach(var pair in samples)
+                if(pair.Value.Docking.Dropping)pair.Value.Docking.TickDrop(line=>runtime.RecordScoutDock(pair.Key,line));
+        }
+
+        internal void SuspendDrop(long id)
+        {
+            Sample sample;
+            if(samples.TryGetValue(id,out sample))sample.Docking.SuspendDrop();
+        }
+
+        internal void SuspendDrops()
+        {
+            foreach(var sample in samples.Values)sample.Docking.SuspendDrop();
+        }
+
+        internal void StopDrops()
+        {
+            foreach(var sample in samples.Values)sample.Docking.StopDrop();
         }
 
         private void ReleasePad(long id,Sample sample)
@@ -163,7 +185,7 @@ namespace Conquest
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 return "Flight controller unavailable; no observation";
             }
-            remote.DampenersOverride=true;
+            if(!sample.Docking.Dropping)remote.DampenersOverride=true;
             var here=grid.GetPosition();
             var direction=Vector3D.Normalize(here-world.Centre);
             if(sample.Ticks==1||sample.Ticks==5)
@@ -351,7 +373,7 @@ namespace Conquest
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 return HoldDock(remote,"Waiting: assigned Scout Pad is occupied or reserved");
             }
-            var status=sample.Docking.Follow(remote,recorder,move,dock,pad,dockTimer,autoConnect,singleSeat,ticks,
+            var status=sample.Docking.Follow(remote,recorder,move,dock,pad,dockTimer,autoConnect,singleSeat&&player,planet,ticks,
                 line=>runtime.RecordScoutDock(op.Id,line));
             if(status.StartsWith("Docking held:",StringComparison.Ordinal)||
                 status=="Waiting outside automatic docking range")ReleasePad(op.Id,sample);

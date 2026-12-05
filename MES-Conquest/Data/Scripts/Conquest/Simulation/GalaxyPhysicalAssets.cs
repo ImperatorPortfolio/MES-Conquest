@@ -261,6 +261,9 @@ namespace Conquest
             return f!=null&&f.FactionId==faction&&(playerScout||f.IsEveryoneNpc());
         }
 
+        internal void TickScoutDrops(){scoutField.TickDrops();}
+        internal void StopScoutDrops(){scoutField.StopDrops();}
+        internal void SuspendScoutDrops(){scoutField.SuspendDrops();}
         internal void RestartScoutDocking(long id){scoutField.Forget(id);}
 
         internal bool ScoutInVisualRange(long id,Vector3D observer)
@@ -375,6 +378,7 @@ namespace Conquest
             if(r.PendingPatrolCrew!=0)return false;
                         if(op.Kind==GalaxyOperations.Scout&&!ReleaseScoutObserverForArchive(r,grid))return false;
             if(Blocked(grid.GetPosition(),15,grid.EntityId)&&r.Crew.Count==0)return false;
+            if(op.Kind==GalaxyOperations.Scout)scoutField.SuspendDrop(op.Id);
             var builder=grid.GetObjectBuilder() as MyObjectBuilder_CubeGrid;
             if(builder==null||builder.CubeBlocks==null||builder.CubeBlocks.Count==0)return false;
             var xml=MyAPIGateway.Utilities.SerializeToXML(builder);
@@ -621,7 +625,7 @@ namespace Conquest
             else if(padDelivery)
             {
                 string waiting;
-                if(!TryScoutPadDelivery(w,op,builder,f.FactionId,out pose,out waiting))
+                if(!TryScoutPadDelivery(w,planet,op,builder,f.FactionId,out pose,out waiting))
                 {
                     notices[op.Id]=waiting;retry[op.Id]=ticks+4;return;
                 }

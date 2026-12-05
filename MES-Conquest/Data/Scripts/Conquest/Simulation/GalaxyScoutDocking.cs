@@ -17,7 +17,12 @@ namespace Conquest
         private const double DescentGateClearance=12;
         private const double BrakeGateClearance=4;
         private const float CruiseSpeed=8, LineupSpeed=2, CaptureSpeed=1;
-        private const int CruiseApproach=1, PrecisionDescent=2, HoverAlignment=3;
+        private const int CruiseApproach=1, PrecisionDescent=2, HoverAlignment=3, DropHandoff=4;
+        internal const double GroundHandoff=20;
+        private GalaxyScoutDrop drop;
+        private bool measuredGround;
+        private double padAboveGround;
+        internal bool Dropping{get{return drop!=null;}}
         private sealed class Waypoint : IMyAutopilotWaypoint
         {
             public MatrixD Matrix{get;private set;}
@@ -39,12 +44,30 @@ namespace Conquest
         private Sandbox.ModAPI.IMyFunctionalBlock activeAutoConnect;
         private int captureStarted=-1, attemptStarted=-1;
 
+        internal void StopDrop()
+        {
+            if(drop==null)return;
+            drop.Stop();drop=null;
+        }
+
+        internal void TickDrop(Action<string> log)
+        {
+            if(drop==null)return;
+            string failure;
+            try{failure=drop.Step();}
+            catch(Exception e){failure=e.Message;}
+            if(failure==null)return;
+            StopDrop();stage=-1;reason="Docking held: controlled drop aborted: "+failure;
+            log(reason);
+        }
+
         internal int Elapsed(int ticks){return attemptStarted<0?-1:ticks-attemptStarted;}
 
         internal bool Active{get{return stage>0||retried&&stage==0;}}
         internal void Cancel(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
             Sandbox.ModAPI.IMyFlightMovementBlock move)
         {
+            StopDrop();
             DisarmCapture();
             Stop(recorder,move);
             if(remote!=null&&remote.CurrentWaypoint.Name=="CQ Pad / Remote capture")
@@ -53,7 +76,7 @@ namespace Conquest
                 remote.ClearWaypoints();
                 remote.SetDockingMode(false);
             }
-            stage=0;padId=0;reason=null;pendingCount=0;retried=false;quietSince=0;attemptStarted=-1;
+            stage=0;padId=0;reason=null;pendingCount=0;retried=false;quietSince=0;attemptStarted=-1;measuredGround=false;
         }
 
         private static void Stop(Sandbox.ModAPI.IMyPathRecorderBlock recorder,Sandbox.ModAPI.IMyFlightMovementBlock move)
@@ -72,7 +95,7 @@ namespace Conquest
         internal string Follow(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
             Sandbox.ModAPI.IMyFlightMovementBlock move,Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,
             Sandbox.ModAPI.IMyTerminalBlock timer,Sandbox.ModAPI.IMyFunctionalBlock autoConnect,
-            bool mk1,int ticks,Action<string> log)
+            bool mk1,EarthPlanet planet,int ticks,Action<string> log)
         {
             if(padId!=pad.EntityId){Cancel(remote,recorder,move);padId=pad.EntityId;}
             if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
@@ -84,6 +107,7 @@ namespace Conquest
                 return exact?"Connected to Scout Pad":"Home Scout Pad is occupied";
             }
 
+            if(drop!=null)return "Controlled drop to Scout Pad";
             var padMatrix=pad.WorldMatrix;
             var up=padMatrix.Forward;
             var offset=dock.GetPosition()-pad.GetPosition();
@@ -141,6 +165,7 @@ namespace Conquest
                 pendingCount=0;
                 if(!route.IsPlaying)
                     return Hold(recorder,move,"Docking held: vanilla AI Recorder refused to play");
+                if(stage==DropHandoff)return "AI Flight to controlled-drop handoff";
                 return stage==PrecisionDescent?"AI Flight descending to Scout Pad":stage==HoverAlignment?"AI Flight lining up with Scout Pad":"AI Flight approaching Scout Pad";
             }
 
@@ -149,6 +174,45 @@ namespace Conquest
             var recorderFromDock=recorder.WorldMatrix*MatrixD.Invert(dock.WorldMatrix);
             var mate=ConnectorPose(padMatrix,pad.GetPosition(),mk1,recorderFromDock,mateGap);
             double speed=remote.GetShipSpeed();
+            if(!measuredGround&&mk1&&planet!=null)
+            {
+                var point=pad.GetPosition();
+                padAboveGround=Vector3D.Dot(point-planet.ProjectSurface(point),up);
+                measuredGround=true;
+            }
+            if(measuredGround&&LowPad(padAboveGround)&&
+                (stage==0||stage==DropHandoff))
+            {
+                // Add tolerance to the target, not to the required 20 m floor.
+                double targetHeight=HandoffFromPad(padAboveGround,mateGap);
+                if(height+padAboveGround>=GroundHandoff&&height>=mateGap+.65&&height<=targetHeight+15&&
+                    side<=.8&&aligned&&speed<=.55)
+                {
+                    if(!ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
+                        return Hold(recorder,move,"Docking held: controlled-drop lane is obstructed");
+                    var ready=GalaxyScoutDrop.TryStart(remote,dock,pad,mateGap,log);
+                    if(ready==null)return Hold(recorder,move,"Docking held: controlled drop needs spare lift and no manual thrust overrides");
+                    Stop(recorder,move);
+                    drop=ready;stage=DropHandoff;
+                    log("Controlled drop started "+(height+padAboveGround).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+
+                        " m above local ground; pad "+pad.EntityId);
+                    return "Controlled drop to Scout Pad";
+                }
+                if(stage==0)
+                {
+                    var target=mate;target.Translation=pad.GetPosition()+up*targetHeight;
+                    var entry=recorder.WorldMatrix;entry.Translation+=up*Math.Max(0,targetHeight-height);
+                    bool climb=height<targetHeight-2&&side>3;
+                    QueueRoute(move,route,true,ApproachSpeed(side,targetHeight-height),
+                        climb?new Waypoint(entry,"CQ Pad / Clear terrain"):null,
+                        new Waypoint(recorderFromDock*target,"CQ Pad / Controlled drop handoff"));
+                    stage=DropHandoff;started=ticks;deadline=ticks+(int)Math.Ceiling((side+Math.Abs(height-targetHeight))/2+45);
+                    return "AI Flight to controlled-drop handoff";
+                }
+                SetSpeed(move,ApproachSpeed(side,targetHeight-height));
+                if(ticks>deadline)return Hold(recorder,move,"Docking held: could not settle at the controlled-drop handoff");
+                return "AI Flight to controlled-drop handoff";
+            }
             // The close drop can keep its current yaw. The mate axis and
             // verified connector pair matter; a dock timer is not an airframe ID.
             bool shortEntry=mk1&&!retried&&(stage==0||stage==HoverAlignment)
@@ -328,6 +392,13 @@ namespace Conquest
             captureStarted=-1;
         }
 
+        internal static bool LowPad(double height){return height>=-.25&&height<GroundHandoff-.1;}
+
+        internal static double HandoffFromPad(double padAboveGround,double mateGap)
+        {return Math.Max(GroundHandoff+.85-padAboveGround,mateGap+2.25);}
+
+        internal void SuspendDrop(){if(drop!=null)drop.Suspend();}
+
         internal static MatrixD ConnectorPose(MatrixD pad,Vector3D center,bool mk1,MatrixD recorderFromDock,double height)
         {
             var axis=pad.Forward;
@@ -366,7 +437,7 @@ namespace Conquest
             speedCap=target;
         }
 
-        private static bool ClearLane(Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,
+        internal static bool ClearLane(Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,
             Vector3D up,double mateGap,Vector3D forward,Vector3D right)
         {
             var position=dock.GetPosition();
