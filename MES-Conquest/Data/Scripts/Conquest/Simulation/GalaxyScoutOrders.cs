@@ -188,6 +188,20 @@ namespace Conquest
                 string failure=physicalAssets.RetireLegacyScout(State,current,PlayerPosition);
                 say(failure??"Refitted Scout #"+id+" will appear on clear ground near its pad; the old hull is left as salvage.");return;
             }
+            if(cmd=="release"&&args.Length==4&&long.TryParse(args[3],out id))
+            {
+                if(!ReconCanOrder(owner)){say("Scout orders require your player faction.");return;}
+                var copy=GalaxyCampaignRules.Copy(State);
+                var scout=copy.Operations.Find(x=>x.Id==id&&x.Owner==owner&&x.Kind==GalaxyOperations.Scout);
+                if(scout==null||GalaxyExpeditions.HoldsCargo(copy,id)||!GalaxyScout.IsOwnReady(scout,copy.Turn))
+                {say("Only your idle, deployed scout can be released from Conquest.");return;}
+                string failure=physicalAssets.ReleasePlayerScout(State,scout,PlayerPosition);
+                if(failure!=null){say(failure);return;}
+                copy.Operations.Remove(scout);
+                CommitRecon(copy);
+                say("Scout #"+id+" released. The grid was kept; you can now order a replacement.");
+                return;
+            }
             if(cmd=="buy")
             {
                 if(!ReconCanOrder(owner)){say("Scout orders require a player faction and the campaign host.");return;}
@@ -234,7 +248,7 @@ namespace Conquest
                     }
                 say("No personal GPS with that name.");return;
             }
-            say("/cq scout buy | /cq scout board ID | /cq scout drop ID GPS name | /cq scout recall ID | /cq scout gps ID | /cq scout retrofit ID");
+            say("/cq scout buy | /cq scout board ID | /cq scout drop ID GPS name | /cq scout recall ID | /cq scout gps ID | /cq scout retrofit ID | /cq scout release ID");
         }
     }
 }

@@ -231,6 +231,51 @@ namespace Conquest
             r.ScoutObserver=0;observerRequested.Remove(r.Operation);scoutBoardingLogged.Remove(r.Operation);scoutSeatSeen.Remove(r.Operation);scoutNextBoard.Remove(r.Operation);
         }
 
+        internal string ReleasePlayerScout(GalaxyCampaignSave s,GalaxyOperation op,Vector3D player)
+        {
+            Ensure(s);
+            GalaxyPhysicalAssetRecord r;
+            if(!byId.TryGetValue(op.Id,out r)||Grid(r)==null)return "This scout must be deployed before it can be released.";
+            var grid=Grid(r);
+            if(grid==null||Vector3D.DistanceSquared(player,grid.GetPosition())>120*120)
+                return "Move within 120 m of your scout.";
+            if(!SafeOwner(grid,r.Faction,true,true))return "This scout no longer belongs to your faction.";
+            if(((VRage.Game.ModAPI.Ingame.IMyCubeGrid)grid).LinearVelocity.LengthSquared()>4)
+                return "Stop the scout before releasing it.";
+
+            // A release drops Conquest tracking, not the physical grid, pilot,
+            // cargo, or player-authored Recorder routes.
+            var parts=new List<IMySlimBlock>();
+            grid.GetBlocks(parts);
+            Sandbox.ModAPI.IMyFlightMovementBlock move=null;
+            bool stopMove=false;
+            foreach(var part in parts)
+            {
+                var flightBlock=part.FatBlock as Sandbox.ModAPI.IMyFlightMovementBlock;
+                if(flightBlock!=null&&flightBlock.CustomName=="CQ Scout | Flight / gravity and obstacle avoidance")move=flightBlock;
+                var rc=part.FatBlock as Sandbox.ModAPI.IMyRemoteControl;
+                if(rc!=null&&rc.IsAutoPilotEnabled&&rc.CurrentWaypoint.Name=="CQ Pad / Remote capture")rc.SetAutoPilotEnabled(false);
+                var recorder=part.FatBlock as Sandbox.ModAPI.IMyPathRecorderBlock;
+                Sandbox.ModAPI.IMyPathRecorderComponent path;
+                if(recorder==null||!recorder.GetComponent(out path)||!path.IsPlaying)continue;
+                var points=new List<IMyAutopilotWaypoint>();
+                path.GetWaypoints(points);
+                if(!points.Exists(w=>w.Name!=null&&w.Name.StartsWith("CQ Pad / ",StringComparison.Ordinal)))continue;
+                path.StopPlay();stopMove=true;
+            }
+            if(stopMove&&move!=null)
+            {
+                var active=move.GetProperty("ActivateBehavior") as Sandbox.ModAPI.Interfaces.ITerminalProperty<bool>;
+                if(active!=null&&active.GetValue(move))active.SetValue(move,false);
+            }
+            grid.DisplayName="Released Conquest Scout "+op.Id;
+            ReleaseLostScout(r);
+            r.Grid=0;r.Snapshot=null;r.Closing=false;
+            retry.Remove(op.Id);notices.Remove(op.Id);flight.Forget(op.Id);scoutField.Forget(op.Id);Save();
+            log("GALAXY SCOUT "+op.Id+" released physical hull "+grid.EntityId);
+            return null;
+        }
+
         internal string RetireLegacyScout(GalaxyCampaignSave s,GalaxyOperation op,Vector3D player)
         {
             Ensure(s);
