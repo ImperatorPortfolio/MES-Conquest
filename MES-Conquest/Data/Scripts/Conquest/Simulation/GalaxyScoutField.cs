@@ -351,7 +351,7 @@ namespace Conquest
                 CancelDocking(op.Id,sample,remote,recorder,move);
                 return HoldDock(remote,"Waiting: assigned Scout Pad is occupied or reserved");
             }
-            var status=sample.Docking.Follow(remote,recorder,move,dock,pad,dockTimer,autoConnect,ticks,
+            var status=sample.Docking.Follow(remote,recorder,move,dock,pad,dockTimer,autoConnect,singleSeat,ticks,
                 line=>runtime.RecordScoutDock(op.Id,line));
             if(status.StartsWith("Docking held:",StringComparison.Ordinal)||
                 status=="Waiting outside automatic docking range")ReleasePad(op.Id,sample);

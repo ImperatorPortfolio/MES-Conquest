@@ -72,11 +72,10 @@ namespace Conquest
         internal string Follow(Sandbox.ModAPI.IMyRemoteControl remote,Sandbox.ModAPI.IMyPathRecorderBlock recorder,
             Sandbox.ModAPI.IMyFlightMovementBlock move,Sandbox.ModAPI.IMyShipConnector dock,Sandbox.ModAPI.IMyShipConnector pad,
             Sandbox.ModAPI.IMyTerminalBlock timer,Sandbox.ModAPI.IMyFunctionalBlock autoConnect,
-            int ticks,Action<string> log)
+            bool mk1,int ticks,Action<string> log)
         {
             if(padId!=pad.EntityId){Cancel(remote,recorder,move);padId=pad.EntityId;}
             if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
-            bool recorded=timer!=null;
             activeTimer=timer;activeAutoConnect=autoConnect;
             if(pad.Status==MyShipConnectorStatus.Connected)
             {
@@ -98,7 +97,7 @@ namespace Conquest
                 dock.OtherConnector!=null&&dock.OtherConnector.EntityId==pad.EntityId;
             if(exactCapture)
             {
-                if(recorded&&stage==PrecisionDescent)
+                if(timer!=null&&stage==PrecisionDescent)
                 {
                     if(captureStarted<0)
                     {
@@ -148,22 +147,28 @@ namespace Conquest
             // The game records the Recorder's own world matrix, not the
             // connector's. Preserve that rigid offset at every target.
             var recorderFromDock=recorder.WorldMatrix*MatrixD.Invert(dock.WorldMatrix);
-            var mate=ConnectorPose(padMatrix,pad.GetPosition(),recorded,recorderFromDock,mateGap);
-            bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,mate.Up)>.96;
+            var mate=ConnectorPose(padMatrix,pad.GetPosition(),mk1,recorderFromDock,mateGap);
             double speed=remote.GetShipSpeed();
+            // The close drop can keep its current yaw. The mate axis and
+            // verified connector pair matter; a dock timer is not an airframe ID.
+            bool shortEntry=mk1&&!retried&&(stage==0||stage==HoverAlignment)
+                &&height>=mateGap+2&&height<=mateGap+13&&side<=2.25&&aligned&&speed<.85;
+            if(shortEntry)
+                mate=MatrixD.CreateWorld(mate.Translation,-up,dock.WorldMatrix.Up);
+            bool headingAligned=Vector3D.Dot(dock.WorldMatrix.Up,mate.Up)>.96;
             // An already hovering scout can enter precision from its present height.
             // A failed descent still gets the existing full overhead recovery once.
-            bool resumeClose=stage==0&&!retried&&height>=mateGap+2&&height<PadClearance
+            bool resumeClose=shortEntry||stage==0&&!retried&&height>=mateGap+2&&height<PadClearance
                 &&side<=(height>=14?3:.8)&&aligned&&headingAligned&&speed<.75;
             if(resumeClose)approachHeight=height;
 
             // Cross the last few meters and turn at constant altitude. Do not
             // ask the same short waypoint to brake, turn and descend at once.
             bool canAlignHere=!retried&&height>=mateGap+5&&height<=PadClearance+3
-                &&side<=10&&aligned&&speed<=1.5&&(!recorded||height>=14);
+                &&side<=10&&aligned&&speed<=1.5&&(!mk1||height>=14);
             // The authored descent itself supplies orientation. Permit its
             // first high waypoint to finish lining up a settled, upright ship.
-            bool recordedEntry=recorded&&(stage==0||stage==CruiseApproach||stage==HoverAlignment)
+            bool recordedEntry=mk1&&(stage==0||stage==CruiseApproach||stage==HoverAlignment)
                 &&height>=14&&height<=PadClearance+4&&side<=2.5&&facing>.85&&speed<.85;
             if(!recordedEntry&&!resumeClose&&(stage==0||stage==CruiseApproach)&&canAlignHere&&
                 ClearLane(dock,pad,up,mateGap,padMatrix.Up,padMatrix.Right))
@@ -210,7 +215,7 @@ namespace Conquest
                 var brake=mate;brake.Translation=capture.Translation+up*(mateGap+BrakeGateClearance);
                 var descent=mate;descent.Translation=capture.Translation+up*(mateGap+DescentGateClearance);
                 var lineup=mate;lineup.Translation=capture.Translation+up*height;
-                bool needsLineup=side>1.25||!aligned||!headingAligned;
+                bool needsLineup=!shortEntry&&(side>1.25||!aligned||!headingAligned);
                 var first=needsLineup?new Waypoint(recorderFromDock*lineup,"CQ Pad / Precision alignment"):null;
                 var upper=height>mateGap+DescentGateClearance+3?
                     new Waypoint(recorderFromDock*descent,"CQ Pad / Descent gate"):null;
@@ -222,7 +227,7 @@ namespace Conquest
                 QueueRoute(move,route,false,DescentSpeed(height-mateGap,side,aligned&&headingAligned,retried),
                     first,upper,lower,final);
                 stage=PrecisionDescent;
-                log("AI Recorder flying connector-axis descent to Scout Pad "+pad.EntityId+
+                log((shortEntry?"AI Recorder starting straight-down delivery to Scout Pad ":"AI Recorder flying connector-axis descent to Scout Pad ")+pad.EntityId+
                     " with "+pendingCount+" points; stock avoidance off inside checked lane");
                 return "AI Flight descending to Scout Pad";
             }
@@ -274,7 +279,7 @@ namespace Conquest
             string missed=null;
             // Keep the exact lock gate strict. At the top of an authored
             // descent, allow the Recorder to settle its own recorded pose.
-            bool highAlignment=recorded&&height>=14&&facing>.85;
+            bool highAlignment=mk1&&height>=14&&facing>.85;
             if(side>5||height<.1||(!aligned&&!highAlignment))missed="scout left the precision docking lane";
             else if(height<mateGap-.35)missed="scout passed the expected capture height without connector lock";
             else if(quietSince!=0&&ticks-quietSince>=2)missed="AI Flight ended its waypoint without connector lock";
