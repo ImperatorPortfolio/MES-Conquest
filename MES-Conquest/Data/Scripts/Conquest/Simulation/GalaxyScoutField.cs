@@ -431,17 +431,25 @@ namespace Conquest
                 var offset=here-padAt;
                 double height=Vector3D.Dot(offset,up);
                 double lateral=(offset-up*height).Length();
-                if(lateral>45||height>105)
+                double arrivalSpeed=remote.GetShipSpeed();
+                if(lateral<=12&&height<=92&&arrivalSpeed>1.2)
+                {
+                    if(remote.IsAutoPilotEnabled)remote.SetAutoPilotEnabled(false);
+                    return "Braking before precision docking";
+                }
+                if(lateral>12||height>92)
                 {
                     if(pad.Status==MyShipConnectorStatus.Connected)
                         return HoldDock(remote,"Crewed delivery holding: Scout Pad is occupied");
+                    if(remote.IsAutoPilotEnabled&&lateral<105&&remote.SpeedLimit>6)
+                        remote.SpeedLimit=6;
                     if(!remote.IsAutoPilotEnabled&&ticks>=sample.InboundRetry)
                     {
                         sample.InboundRetry=ticks+10;
                         double radius=GalaxyPhysicalAssets.ScoutArrivalRadius(planet,here,padAt);
                         remote.ClearWaypoints();
                         remote.Direction=Base6Directions.Direction.Forward;
-                        remote.SpeedLimit=22;remote.SetCollisionAvoidance(true);
+                        remote.SpeedLimit=lateral<105?6:22;remote.SetCollisionAvoidance(true);
                         remote.FlightMode=FlightMode.OneWay;
                         if(lateral>120)
                         {
@@ -460,7 +468,8 @@ namespace Conquest
                 if(sample.InboundActive)
                 {
                     remote.SetAutoPilotEnabled(false);
-                    runtime.RecordScoutDock(op.Id,"Crewed arrival reached docking handoff");
+                                        runtime.RecordScoutDock(op.Id,string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "Crewed arrival handed off at {0:F1} m above pad, {1:F1} m lateral, {2:F1} m/s",height,lateral,arrivalSpeed));
                 }
                 sample.InboundComplete=true;
             }
